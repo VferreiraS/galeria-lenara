@@ -1,0 +1,20 @@
+rules_version = '2';
+// Galeria Vitor & Lenara — só os dois e-mails abaixo leem e publicam.
+// TROQUE pelos e-mails reais do Vitor e da Lenara antes de publicar as regras.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function ehDoCasal() {
+      return request.auth != null
+        && request.auth.token.email in [
+          'email-do-vitor@exemplo.com',
+          'email-da-lenara@exemplo.com'
+        ];
+    }
+    match /photos/{photoId} {
+      allow read, write: if ehDoCasal();
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

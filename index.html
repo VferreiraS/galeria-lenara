@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14264c">
+<meta name="description" content="Galeria de Vitor e Lenara — fotos inspiradas em Van Gogh e girassóis. Funciona offline.">
+<title>Vitor &amp; Lenara — Galeria 🌻</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- Fundo: céu em espirais + girassóis (SVG decorativo) -->
+<div class="sky" aria-hidden="true">
+  <svg class="sky-svg" viewBox="0 0 800 500" preserveAspectRatio="xMidYMin slice">
+    <defs>
+      <radialGradient id="swirl" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="#f7d154" stop-opacity=".9"/>
+        <stop offset="55%" stop-color="#7fb2e5" stop-opacity=".55"/>
+        <stop offset="100%" stop-color="#14264c" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+    <circle cx="150" cy="110" r="150" fill="url(#swirl)"/>
+    <circle cx="620" cy="80" r="190" fill="url(#swirl)"/>
+    <circle cx="430" cy="210" r="120" fill="url(#swirl)"/>
+    <g fill="#ffe9a8">
+      <circle cx="90" cy="60" r="3"/><circle cx="300" cy="40" r="2.5"/>
+      <circle cx="520" cy="150" r="3"/><circle cx="720" cy="190" r="2.5"/>
+      <circle cx="210" cy="200" r="2"/><circle cx="660" cy="30" r="2"/>
+    </g>
+  </svg>
+</div>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-flower" aria-hidden="true">🌻</span>
+    <div>
+      <h1>Vitor <span class="amp">&amp;</span> LENARA</h1>
+      <p class="subtitle">nossa galeria · girassóis de Van Gogh</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span id="netStatus" class="net-badge" title="Estado da conexão">●</span>
+    <button id="authBtn" class="chip-btn" type="button" hidden>Entrar</button>
+  </div>
+</header>
+
+<div id="syncBanner" class="sync-banner" hidden>
+  <span id="syncText"></span>
+  <button id="syncNowBtn" class="sync-btn" type="button">Sincronizar agora</button>
+</div>
+
+<main id="main">
+  <div class="search-row">
+    <label class="search-box">
+      <span aria-hidden="true">🔍</span>
+      <input id="searchInput" type="search" placeholder="Buscar por legenda ou lugar…" autocomplete="off">
+    </label>
+  </div>
+
+  <section id="gallery" aria-live="polite"></section>
+
+  <section id="emptyState" class="empty" hidden>
+    <div class="empty-flower" aria-hidden="true">🌻</div>
+    <h2>Nenhuma foto ainda</h2>
+    <p>Toque no botão <strong>+</strong> aqui embaixo e publique a primeira foto de vocês.</p>
+    <p class="empty-note">Sem internet? Pode publicar do mesmo jeito — fica guardado no aparelho e sincroniza quando a conexão voltar.</p>
+  </section>
+
+  <footer class="foot">
+    <p>Feito para <strong>LENARA</strong> 🌻 · Vitor &amp; Lenara</p>
+  </footer>
+</main>
+
+<!-- Navegação inferior estilo Material (Android) -->
+<nav class="bottom-nav" aria-label="Navegação principal">
+  <button id="tabGallery" class="nav-item active" type="button">
+    <span class="nav-icon" aria-hidden="true">🖼️</span><span>Galeria</span>
+  </button>
+  <button id="publishFab" class="fab" type="button" aria-label="Publicar foto">+</button>
+  <button id="tabFavs" class="nav-item" type="button">
+    <span class="nav-icon" aria-hidden="true">⭐</span><span>Favoritas</span>
+    <span id="favCount" class="fav-count" hidden>0</span>
+  </button>
+</nav>
+
+<!-- Folha inferior: publicar -->
+<div id="sheetBackdrop" class="backdrop" hidden></div>
+<section id="publishSheet" class="sheet" hidden aria-label="Publicar foto">
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <h2>Publicar foto 🌻</h2>
+
+  <div class="sheet-choices">
+    <label class="choice-card">
+      <span class="choice-icon" aria-hidden="true">📷</span>
+      <span>Tirar foto</span>
+      <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>
+    </label>
+    <label class="choice-card">
+      <span class="choice-icon" aria-hidden="true">🖼️</span>
+      <span>Da galeria</span>
+      <input id="galleryInput" type="file" accept="image/*" multiple hidden>
+    </label>
+  </div>
+
+  <div id="previewRow" class="preview-row" hidden></div>
+
+  <label class="field">Legenda
+    <input id="captionInput" type="text" maxlength="140" placeholder="Ex.: nosso dia no parque 🌻">
+  </label>
+  <div class="field-row">
+    <label class="field">Lugar
+      <input id="placeInput" type="text" maxlength="80" placeholder="Ex.: Cuiabá">
+    </label>
+    <label class="field">Data
+      <input id="dateInput" type="date">
+    </label>
+  </div>
+  <label class="field">Quem está publicando?
+    <select id="authorInput">
+      <option value="Vitor">Vitor</option>
+      <option value="Lenara">Lenara</option>
+    </select>
+  </label>
+
+  <button id="publishBtn" class="primary-btn" type="button" disabled>Publicar</button>
+  <button id="cancelSheetBtn" class="ghost-btn" type="button">Cancelar</button>
+</section>
+
+<!-- Foto ampliada -->
+<section id="lightbox" class="lightbox" hidden aria-label="Foto ampliada">
+  <button id="lbClose" class="lb-btn lb-close" type="button" aria-label="Fechar">✕</button>
+  <button id="lbPrev" class="lb-btn lb-prev" type="button" aria-label="Foto anterior">‹</button>
+  <figure class="lb-figure">
+    <img id="lbImg" alt="">
+    <figcaption id="lbCaption"></figcaption>
+  </figure>
+  <button id="lbNext" class="lb-btn lb-next" type="button" aria-label="Próxima foto">›</button>
+  <div class="lb-actions">
+    <button id="lbFav" type="button">⭐ Favoritar</button>
+    <button id="lbShare" type="button">↗ Compartilhar</button>
+    <button id="lbEdit" type="button">✏️ Editar legenda</button>
+    <button id="lbDelete" type="button" class="danger">🗑️ Apagar</button>
+  </div>
+</section>
+
+<div id="snackbar" class="snackbar" role="status" hidden></div>
+
+<script src="firebase-config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
