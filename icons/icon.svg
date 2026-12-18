@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#14264c"/>
+  <circle cx="140" cy="120" r="90" fill="#2e5aa8" opacity=".65"/>
+  <circle cx="390" cy="90" r="70" fill="#7fb2e5" opacity=".5"/>
+  <g fill="#f5b921">
+    <ellipse cx="256" cy="120" rx="42" ry="86"/>
+    <ellipse cx="256" cy="392" rx="42" ry="86"/>
+    <ellipse cx="120" cy="256" rx="86" ry="42"/>
+    <ellipse cx="392" cy="256" rx="86" ry="42"/>
+    <ellipse cx="160" cy="160" rx="42" ry="80" transform="rotate(-45 160 160)"/>
+    <ellipse cx="352" cy="352" rx="42" ry="80" transform="rotate(-45 352 352)"/>
+    <ellipse cx="352" cy="160" rx="42" ry="80" transform="rotate(45 352 160)"/>
+    <ellipse cx="160" cy="352" rx="42" ry="80" transform="rotate(45 160 352)"/>
+  </g>
+  <circle cx="256" cy="256" r="92" fill="#6b4423"/>
+  <circle cx="256" cy="256" r="66" fill="#4a2d15"/>
+  <g fill="#8a5a2b">
+    <circle cx="226" cy="230" r="10"/><circle cx="268" cy="216" r="10"/>
+    <circle cx="292" cy="254" r="10"/><circle cx="244" cy="282" r="10"/>
+    <circle cx="212" cy="268" r="9"/><circle cx="282" cy="292" r="9"/>
+  </g>
+</svg>
