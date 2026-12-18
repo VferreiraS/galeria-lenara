@@ -4,16 +4,15 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14264c">
-<meta name="description" content="Galeria de Vitor e Lenara — fotos inspiradas em Van Gogh e girassóis. Funciona offline.">
+<meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
 <title>Vitor &amp; Lenara — Galeria 🌻</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon.svg">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 
-<!-- Fundo: céu em espirais + girassóis (SVG decorativo) -->
 <div class="sky" aria-hidden="true">
   <svg class="sky-svg" viewBox="0 0 800 500" preserveAspectRatio="xMidYMin slice">
     <defs>
@@ -44,7 +43,7 @@
   </div>
   <div class="top-actions">
     <span id="netStatus" class="net-badge" title="Estado da conexão">●</span>
-    <button id="authBtn" class="chip-btn" type="button" hidden>Entrar</button>
+    <button id="authBtn" class="chip-btn" type="button">Entrar</button>
   </div>
 </header>
 
@@ -52,12 +51,18 @@
   <span id="syncText"></span>
   <button id="syncNowBtn" class="sync-btn" type="button">Sincronizar agora</button>
 </div>
+<div id="modeBanner" class="mode-banner" hidden></div>
 
 <main id="main">
+  <!-- Stories -->
+  <section class="stories-wrap" aria-label="Stories">
+    <div id="storyBar" class="story-bar"></div>
+  </section>
+
   <div class="search-row">
     <label class="search-box">
       <span aria-hidden="true">🔍</span>
-      <input id="searchInput" type="search" placeholder="Buscar por legenda ou lugar…" autocomplete="off">
+      <input id="searchInput" type="search" placeholder="Buscar foto, texto ou lugar…" autocomplete="off">
     </label>
   </div>
 
@@ -65,8 +70,8 @@
 
   <section id="emptyState" class="empty" hidden>
     <div class="empty-flower" aria-hidden="true">🌻</div>
-    <h2>Nenhuma foto ainda</h2>
-    <p>Toque no botão <strong>+</strong> aqui embaixo e publique a primeira foto de vocês.</p>
+    <h2>Nada por aqui ainda</h2>
+    <p>Toque no botão <strong>+</strong> aqui embaixo e publique a primeira foto ou texto de vocês.</p>
     <p class="empty-note">Sem internet? Pode publicar do mesmo jeito — fica guardado no aparelho e sincroniza quando a conexão voltar.</p>
   </section>
 
@@ -75,50 +80,91 @@
   </footer>
 </main>
 
-<!-- Navegação inferior estilo Material (Android) -->
 <nav class="bottom-nav" aria-label="Navegação principal">
   <button id="tabGallery" class="nav-item active" type="button">
     <span class="nav-icon" aria-hidden="true">🖼️</span><span>Galeria</span>
   </button>
-  <button id="publishFab" class="fab" type="button" aria-label="Publicar foto">+</button>
+  <button id="publishFab" class="fab" type="button" aria-label="Publicar">+</button>
   <button id="tabFavs" class="nav-item" type="button">
     <span class="nav-icon" aria-hidden="true">⭐</span><span>Favoritas</span>
     <span id="favCount" class="fav-count" hidden>0</span>
   </button>
 </nav>
 
-<!-- Folha inferior: publicar -->
 <div id="sheetBackdrop" class="backdrop" hidden></div>
-<section id="publishSheet" class="sheet" hidden aria-label="Publicar foto">
+
+<!-- Folha inferior: publicar foto / texto / story -->
+<section id="publishSheet" class="sheet" hidden aria-label="Publicar">
   <div class="sheet-handle" aria-hidden="true"></div>
-  <h2>Publicar foto 🌻</h2>
+  <h2>Publicar 🌻</h2>
 
-  <div class="sheet-choices">
-    <label class="choice-card">
-      <span class="choice-icon" aria-hidden="true">📷</span>
-      <span>Tirar foto</span>
-      <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>
+  <div class="type-tabs" role="tablist" aria-label="Tipo de publicação">
+    <button type="button" class="type-tab active" data-type="photo">📷 Foto</button>
+    <button type="button" class="type-tab" data-type="text">✍️ Texto</button>
+    <button type="button" class="type-tab" data-type="story">⭕ Story</button>
+  </div>
+
+  <div id="photoPane">
+    <div class="sheet-choices">
+      <label class="choice-card">
+        <span class="choice-icon" aria-hidden="true">📷</span>
+        <span>Tirar foto</span>
+        <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>
+      </label>
+      <label class="choice-card">
+        <span class="choice-icon" aria-hidden="true">🖼️</span>
+        <span>Da galeria</span>
+        <input id="galleryInput" type="file" accept="image/*" multiple hidden>
+      </label>
+    </div>
+    <div id="previewRow" class="preview-row" hidden></div>
+    <label class="field">Legenda
+      <input id="captionInput" type="text" maxlength="140" placeholder="Ex.: nosso dia no parque 🌻">
     </label>
-    <label class="choice-card">
-      <span class="choice-icon" aria-hidden="true">🖼️</span>
-      <span>Da galeria</span>
-      <input id="galleryInput" type="file" accept="image/*" multiple hidden>
+    <div class="field-row">
+      <label class="field">Lugar
+        <input id="placeInput" type="text" maxlength="80" placeholder="Ex.: Cuiabá">
+      </label>
+      <label class="field">Data
+        <input id="dateInput" type="date">
+      </label>
+    </div>
+  </div>
+
+  <div id="textPane" hidden>
+    <label class="field">Seu texto
+      <textarea id="textInput" rows="5" maxlength="1000" placeholder="Escreva algo para a Lenara… 🌻"></textarea>
+    </label>
+    <div class="field-row">
+      <label class="field">Lugar (opcional)
+        <input id="textPlaceInput" type="text" maxlength="80" placeholder="Ex.: Cuiabá">
+      </label>
+      <label class="field">Data
+        <input id="textDateInput" type="date">
+      </label>
+    </div>
+  </div>
+
+  <div id="storyPane" hidden>
+    <p class="pane-note">Story dura <strong>24 horas</strong> e some sozinho. Foto ou vídeo curto.</p>
+    <div class="sheet-choices">
+      <label class="choice-card">
+        <span class="choice-icon" aria-hidden="true">🎥</span>
+        <span>Câmera</span>
+        <input id="storyCameraInput" type="file" accept="image/*,video/*" capture="environment" hidden>
+      </label>
+      <label class="choice-card">
+        <span class="choice-icon" aria-hidden="true">🖼️</span>
+        <span>Da galeria</span>
+        <input id="storyGalleryInput" type="file" accept="image/*,video/*" hidden>
+      </label>
+    </div>
+    <div id="storyPreview" class="story-preview" hidden></div>
+    <label class="field">Texto do story (opcional)
+      <input id="storyCaptionInput" type="text" maxlength="100" placeholder="Ex.: bom dia, Lenara 🌻">
     </label>
   </div>
 
-  <div id="previewRow" class="preview-row" hidden></div>
-
-  <label class="field">Legenda
-    <input id="captionInput" type="text" maxlength="140" placeholder="Ex.: nosso dia no parque 🌻">
-  </label>
-  <div class="field-row">
-    <label class="field">Lugar
-      <input id="placeInput" type="text" maxlength="80" placeholder="Ex.: Cuiabá">
-    </label>
-    <label class="field">Data
-      <input id="dateInput" type="date">
-    </label>
-  </div>
   <label class="field">Quem está publicando?
     <select id="authorInput">
       <option value="Vitor">Vitor</option>
@@ -128,6 +174,45 @@
 
   <button id="publishBtn" class="primary-btn" type="button" disabled>Publicar</button>
   <button id="cancelSheetBtn" class="ghost-btn" type="button">Cancelar</button>
+</section>
+
+<!-- Folha inferior: conta -->
+<section id="authSheet" class="sheet" hidden aria-label="Conta">
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <h2 id="authTitle">Sua conta 🌻</h2>
+  <p id="authModeNote" class="pane-note"></p>
+
+  <div id="authForm">
+    <div class="type-tabs" role="tablist" aria-label="Entrar ou criar conta">
+      <button type="button" class="type-tab active" data-auth="login">Entrar</button>
+      <button type="button" class="type-tab" data-auth="register">Criar conta</button>
+    </div>
+    <label class="field" id="nameField" hidden>Seu nome
+      <input id="authName" type="text" maxlength="40" placeholder="Ex.: Lenara" autocomplete="name">
+    </label>
+    <label class="field">Quem é você?
+      <select id="authRole">
+        <option value="Vitor">Vitor</option>
+        <option value="Lenara">Lenara</option>
+      </select>
+    </label>
+    <label class="field">E-mail
+      <input id="authEmail" type="email" placeholder="voce@exemplo.com" autocomplete="email">
+    </label>
+    <label class="field">Senha
+      <input id="authPassword" type="password" placeholder="••••••••" autocomplete="current-password">
+    </label>
+    <p id="authError" class="auth-error" hidden></p>
+    <button id="authSubmitBtn" class="primary-btn" type="button">Entrar</button>
+    <button id="googleBtn" class="google-btn" type="button">Entrar com Google</button>
+    <button id="localModeBtn" class="ghost-btn" type="button">Continuar sem conta (só neste aparelho)</button>
+  </div>
+
+  <div id="authLogged" hidden>
+    <p id="authWho" class="pane-note"></p>
+    <button id="signOutBtn" class="primary-btn" type="button">Sair da conta</button>
+  </div>
+  <button id="cancelAuthBtn" class="ghost-btn" type="button">Fechar</button>
 </section>
 
 <!-- Foto ampliada -->
@@ -145,6 +230,21 @@
     <button id="lbEdit" type="button">✏️ Editar legenda</button>
     <button id="lbDelete" type="button" class="danger">🗑️ Apagar</button>
   </div>
+</section>
+
+<!-- Story tela cheia -->
+<section id="storyViewer" class="story-viewer" hidden aria-label="Story">
+  <div id="storyProgress" class="story-progress"></div>
+  <div class="story-head">
+    <span id="storyAuthor"></span>
+    <span id="storyTime"></span>
+    <button id="storyClose" type="button" aria-label="Fechar story">✕</button>
+  </div>
+  <div id="storyMedia" class="story-media"></div>
+  <p id="storyCaptionView" class="story-caption-view"></p>
+  <button id="storyPrevZone" class="story-zone left" type="button" aria-label="Story anterior"></button>
+  <button id="storyNextZone" class="story-zone right" type="button" aria-label="Próximo story"></button>
+  <button id="storyDelete" class="story-delete" type="button">🗑️ Apagar story</button>
 </section>
 
 <div id="snackbar" class="snackbar" role="status" hidden></div>

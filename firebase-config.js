@@ -8,7 +8,9 @@
 //    (são os únicos que poderão entrar e publicar)
 //
 // Enquanto estiver com "COLE_AQUI", o site funciona em MODO LOCAL:
-// as fotos ficam salvas só neste aparelho (IndexedDB), sem login.
+// tudo fica salvo só neste aparelho (IndexedDB), conta só local.
+// Ao configurar: ative Authentication (E-mail/senha E Google) e
+// adicione vferreiras.github.io em Authorized domains.
 // Nenhuma credencial real está neste arquivo.
 // ============================================================
 
@@ -21,7 +23,7 @@ window.GALERIA_FIREBASE_CONFIG = {
   appId: "COLE_AQUI_O_APP_ID",
 };
 
-// Só estes dois e-mails podem entrar e publicar (login com Google).
+// Só estes dois e-mails podem entrar e publicar (contas com e-mail+senha ou Google).
 window.GALERIA_ALLOWED_EMAILS = [
   "email-do-vitor@exemplo.com",
   "email-da-lenara@exemplo.com",
