@@ -3,11 +3,13 @@
 Galeria compartilhada do casal, inspirada em **Van Gogh e girassóis**, feita para o
 Android da Lenara (interface estilo Material: navegação inferior, botão central de
 publicar, folha inferior com câmera/galeria, fotos agrupadas por mês, deslizar entre
-fotos, favoritas). Funciona **offline tipo o StoK**: as fotos ficam no aparelho
+fotos, favoritas). Dá para publicar **fotos, textos e stories** (foto/vídeo curto,
+some em 24h, tela cheia com progresso) e **criar conta** no próprio site. Funciona **offline tipo o StoK**: as fotos ficam no aparelho
 (IndexedDB + service worker) e sincronizam sozinhas quando a internet volta.
 
 Hospedagem pensada para o **Firebase Hosting do Google (plano grátis Spark)**,
-com login Google só para os dois, fotos no Storage e dados no Firestore.
+com contas (e-mail+senha ou Google) só para os dois, mídia no Storage e dados no
+Firestore, com atualização em tempo real entre os aparelhos.
 Sem Firebase configurado, o site roda em **modo local** (só neste aparelho).
 
 > ⚠️ Nenhuma credencial real está neste repositório. O `firebase-config.js` vem
@@ -21,7 +23,9 @@ Sem Firebase configurado, o site roda em **modo local** (só neste aparelho).
 2. No projeto, clique no ícone **`</>`** (Web), dê um nome (ex.: `galeria`) e
    registre o app. Copie o objeto `firebaseConfig` que aparece.
 3. Ative os serviços no menu lateral:
-   - **Authentication → Começar → Google → Ativar** (login dos dois).
+   - **Authentication → Começar → E-mail/senha → Ativar** e também **Google → Ativar**.
+   - Em **Authentication → Settings → Authorized domains**, adicione
+     `vferreiras.github.io` (senão o login Google é recusado).
    - **Firestore Database → Criar banco** (modo produção, região `southamerica-east1` se aparecer).
    - **Storage → Começar** (modo produção).
 
@@ -49,7 +53,8 @@ firebase deploy           # Hosting + regras do Firestore e do Storage
 
 No fim, a CLI mostra a URL do site, algo como
 `https://galeria-lenara.web.app`. Mande esse link para a Lenara: ela abre no
-Android, toca em **Entrar** (login Google dela) e já pode publicar também.
+Android, toca em **Entrar → Criar conta** (nome, quem ela é, e-mail e senha —
+ou Google) e já pode publicar fotos, textos e stories também.
 Dica: no Chrome do Android, menu **⋮ → Adicionar à tela inicial** instala a
 galeria como app.
 
@@ -71,7 +76,7 @@ sincronização entre os dois aparelhos passa a valer.
 |---|---|
 | `index.html` | Página da galeria |
 | `styles.css` | Visual Van Gogh/girassóis + interface Material |
-| `app.js` | Publicar, favoritas, busca, foto ampliada, offline e sincronização |
+| `app.js` | Contas, publicar foto/texto/story, favoritas, busca, offline, tempo real e sincronização |
 | `sw.js` | Service worker (app abre sem internet) |
 | `manifest.webmanifest` + `icons/` | Instalável como app no Android |
 | `firebase-config.js` | **Você preenche** com a config do seu projeto |

@@ -10,11 +10,13 @@ service cloud.firestore {
           'email-da-lenara@exemplo.com'
         ];
     }
-    match /photos/{photoId} {
-      allow read, write: if ehDoCasal();
+    match /posts/{postId}   { allow read, write: if ehDoCasal(); }
+    match /stories/{storyId} { allow read, write: if ehDoCasal(); }
+    match /photos/{photoId} { allow read, write: if ehDoCasal(); } // legado v1
+    match /users/{uid} {
+      allow read: if ehDoCasal();
+      allow write: if ehDoCasal() && request.auth.uid == uid;
     }
-    match /{document=**} {
-      allow read, write: if false;
-    }
+    match /{document=**} { allow read, write: if false; }
   }
 }

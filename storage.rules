@@ -1,5 +1,5 @@
 rules_version = '2';
-// Galeria Vitor & Lenara — só os dois e-mails abaixo leem e enviam fotos.
+// Galeria Vitor & Lenara — só os dois e-mails abaixo leem e enviam mídia.
 // TROQUE pelos e-mails reais do Vitor e da Lenara antes de publicar as regras.
 service firebase.storage {
   match /b/{bucket}/o {
@@ -10,14 +10,24 @@ service firebase.storage {
           'email-da-lenara@exemplo.com'
         ];
     }
-    match /photos/{photoId} {
+    match /posts/{fileId} {
       allow read: if ehDoCasal();
       allow write: if ehDoCasal()
         && request.resource.size < 10 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
     }
-    match /{allPaths=**} {
-      allow read, write: if false;
+    match /stories/{fileId} {
+      allow read: if ehDoCasal();
+      allow write: if ehDoCasal()
+        && request.resource.size < 25 * 1024 * 1024
+        && request.resource.contentType.matches('(image|video)/.*');
     }
+    match /photos/{fileId} { // legado v1
+      allow read: if ehDoCasal();
+      allow write: if ehDoCasal()
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+    match /{allPaths=**} { allow read, write: if false; }
   }
 }
