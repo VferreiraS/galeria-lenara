@@ -1,5 +1,8 @@
 # Vitor & Lenara — Galeria 🌻
 
+- 🌐 **Site no ar:** <https://vferreiras.github.io/galeria-lenara/>
+- 💻 **Repositório:** <https://github.com/VferreiraS/galeria-lenara>
+
 Galeria compartilhada do casal, inspirada em **Van Gogh e girassóis**, feita para o
 Android da Lenara (interface estilo Material: navegação inferior, botão central de
 publicar, folha inferior com câmera/galeria, fotos agrupadas por mês, deslizar entre
