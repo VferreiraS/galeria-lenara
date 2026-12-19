@@ -694,9 +694,8 @@ function onAuth(email, ok) {
   authorized = !!ok;
   email = String(email || "").trim().toLowerCase();
   document.body.classList.toggle("locked", !authorized);
-  const bar = $("connectedBar"), ce = $("connectedEmail");
-  if (bar) bar.hidden = !authorized;
-  if (ce && authorized) ce.textContent = "Conectado como " + email + " ·";
+  const se = $("settingsEmail");
+  if (se) se.textContent = email ? "Conectado como " + email : "Nenhuma conta conectada.";
   const gateMsg = $("gateMsg");
   if (authorized) {
     profile.role = String(email || "").trim().toLowerCase() === "santoslenara71@gmail.com" ? "Lenara" : "Vitor";
@@ -786,8 +785,6 @@ function bind() {
   };
   $("gateSwitchBtn").addEventListener("click", switchAccount);
   $("googleSwitchBtn").addEventListener("click", switchAccount);
-  const topSwitch = $("topSwitchBtn");
-  if (topSwitch) topSwitch.addEventListener("click", switchAccount);
   const banner = $("inAppBanner");
   if (banner && isInAppBrowser()) banner.hidden = false;
   const copyBtn = $("copyLinkBtn");

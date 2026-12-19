@@ -9,7 +9,7 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.svg">
-<link rel="stylesheet" href="../styles.css?v=18">
+<link rel="stylesheet" href="../styles.css?v=19">
 </head>
 <body class="locked">
 
@@ -36,7 +36,7 @@
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v18</p>
+  <p class="app-version">versão v19</p>
 </section>
 
 <div class="sky" aria-hidden="true">
@@ -71,10 +71,6 @@
   <div class="top-actions">
     <span class="local-seal" id="syncSeal" title="Estado da sincronização">🔐 Entrar para sincronizar</span>
     <button id="profileBtn" class="chip-btn" type="button">Quem sou eu</button>
-  </div>
-  <div id="connectedBar" class="connected-bar" hidden>
-    <span id="connectedEmail">Conectado como</span>
-    <button id="topSwitchBtn" class="connected-switch" type="button">Trocar conta</button>
   </div>
 </header>
 
@@ -236,9 +232,13 @@
   <hr class="sheet-sep">
   <h2>Sincronização entre aparelhos</h2>
   <p class="pane-note" id="syncInfo">☁️ Entre com Google para sincronizar. Para liberar de vez, as regras do Firestore precisam ser publicadas no console com os e-mails reais do casal.</p>
-  <button id="googleLoginBtn" class="google-btn" type="button">Entrar com Google</button>
-  <button id="googleSwitchBtn" class="google-btn" type="button">Trocar de conta / Entrar com outro e-mail</button>
-  <button id="googleLogoutBtn" class="ghost-btn" type="button">Sair</button>
+  <details class="settings-account">
+    <summary>⚙️ Configurações da conta</summary>
+    <p id="settingsEmail" class="pane-note settings-email">Nenhuma conta conectada.</p>
+    <button id="googleLoginBtn" class="google-btn" type="button">Entrar com Google</button>
+    <button id="googleSwitchBtn" class="google-btn" type="button">Trocar de conta / Entrar com outro e-mail</button>
+    <button id="googleLogoutBtn" class="ghost-btn" type="button">Sair</button>
+  </details>
   <hr class="sheet-sep">
   <h2>Trocar com o outro aparelho</h2>
   <p class="pane-note">Exporte uma cópia (fotos e textos), mande o arquivo para o outro celular e importe lá. Importar junta sem apagar nada e sem duplicar.</p>
@@ -288,8 +288,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="../firebase-config.js?v=18"></script>
-<script src="../firebase-sync.js?v=18"></script>
-<script src="../app.js?v=18"></script>
+<script src="../firebase-config.js?v=19"></script>
+<script src="../firebase-sync.js?v=19"></script>
+<script src="../app.js?v=19"></script>
 </body>
 </html>

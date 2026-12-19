@@ -15,7 +15,7 @@
 
   function diag() {
     var u = auth && auth.currentUser;
-    return "e-mail: " + ((u && u.email) || "?") +
+    return "conta conectada" +
       ", verificado: " + (u ? String(!!u.emailVerified) : "?") +
       ", projeto: " + (cfg.projectId || "?");
   }
@@ -229,7 +229,7 @@
           return;
         }
         notifyAuth(u.email, true);
-        status("☁️ Sincronizando como " + u.email, "☁️ Sincronizando");
+        status("☁️ Sincronizando entre vocês", "☁️ Sincronizando");
         /* Força token novo: sessão antiga pode não trazer
            email_verified/provedor atualizados para as regras. */
         u.getIdToken(true).then(function () { listen(); flush(); }, function () { listen(); flush(); });
