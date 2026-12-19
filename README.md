@@ -127,10 +127,6 @@ python3 -m http.server 8000
 4. Conferir se a conta Google dela está com o e-mail verificado e se ela sabe a senha / aprova a confirmação no celular.
 5. Depois de entrar uma vez no Chrome, instalar de novo na tela inicial pelo menu ⋮.
 
-## v26 — localização e Spotify 🌻
-- Foto: botão **📍 Usar minha localização** (opcional, pede permissão do GPS). Salva lugar + latitude/longitude e sincroniza só entre Vitor e Lenara; no post, tocar no lugar abre o mapa.
-- Spotify: cole link de música/playlist no publicar (foto/texto) ou no seu perfil (**🎧 Nossa música**). Toca dentro do app pelo player oficial do Spotify, sem login/senha no app; botão **Abrir no Spotify** como alternativa. Só links `open.spotify.com` são aceitos.
-
-- Playlist padrão do casal vinculada no app (Início e perfil): https://open.spotify.com/playlist/6IDE81OurG5dVzggM6gauu
-
-- Músicas completas: entrar com Spotify Premium; sem login o embed oficial mostra prévia de 30s (limitação do Spotify, sem contorno).
+## v30 — sem Spotify 🌻
+- Localização nas fotos continua opcional e só entre o casal.
+- Spotify removido do app (mini-player, playlist, campos e embeds). O som ambiente gerado 🎵 continua.
