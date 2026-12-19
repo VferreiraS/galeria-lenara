@@ -4,7 +4,7 @@
 - 🌻 **Galeria (app):** <https://vferreiras.github.io/galeria-lenara/app/>
 - 💻 **Repositório:** <https://github.com/VferreiraS/galeria-lenara>
 
-## v44 — Efeitos premium dentro do app ✨
+## v45 — Girassol 3D + efeitos premium dentro do app ✨🌻
 
 - **Parallax** na capa, no céu e na tela de login; **scroll reveal**
   nos posts, títulos de mês e cartão de poesia; **tilt 3D + spotlight**

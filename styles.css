@@ -784,3 +784,32 @@ button{-webkit-tap-highlight-color:transparent}
   .cursor-glow{display:none}
   .fab:hover{transform:none}
 }
+
+/* v45: girassol 3D procedural (capa + login) */
+.fx-noanim{transition:none!important}
+.sunfx-flower{position:absolute;pointer-events:none;transform-style:preserve-3d;contain:layout paint;z-index:3}
+.hero-art{position:relative}
+.hero-art .sunfx-flower{width:104px;height:104px;right:12px;top:12px}
+#authGate .sunfx-flower{width:128px;height:128px;top:calc(14px + env(safe-area-inset-top));right:max(14px,calc(50% - 235px));z-index:0}
+.sunfx-in{position:absolute;inset:0;transform-style:preserve-3d;animation:sunfxFloat 7s ease-in-out infinite alternate}
+.sunfx-in::before{content:"";position:absolute;inset:-24%;border-radius:50%;transform:translateZ(-50px);
+  background:radial-gradient(circle,rgba(245,185,33,.38),transparent 65%)}
+@keyframes sunfxFloat{from{transform:translateY(-4px) rotate(-2deg)}to{transform:translateY(5px) rotate(2.5deg)}}
+.sunfx-petals{position:absolute;inset:0;transform-style:preserve-3d}
+.sunfx-petals.back{transform:translateZ(-26px) scale(.94)}
+.sunfx-petals.front{transform:translateZ(24px) scale(.82)}
+.sunfx-petal{position:absolute;left:42%;top:5%;width:16%;height:45%;transform-origin:50% 100%;
+  transform:rotate(var(--a)) rotateX(16deg);border-radius:50% 50% 50% 50%/62% 62% 38% 38%;
+  background:linear-gradient(180deg,#ffe066,#ffcf3f 55%,#e8890c);
+  box-shadow:inset 0 -6px 8px rgba(160,80,0,.35)}
+.sunfx-petals.back .sunfx-petal{background:linear-gradient(180deg,#f7d154,#f5b921 55%,#c96a06)}
+.sunfx-leaf{position:absolute;bottom:4%;width:40%;height:19%;transform:translateZ(-34px) rotate(-26deg);
+  border-radius:100% 6px 100% 6px;background:linear-gradient(120deg,#4d7c2a,#2e5518)}
+.sunfx-leaf.l{left:0}
+.sunfx-leaf.r{right:0;transform:translateZ(-34px) rotate(26deg) scaleX(-1)}
+.sunfx-core{position:absolute;inset:30.5%;border-radius:50%;transform:translateZ(40px);
+  background:radial-gradient(rgba(46,28,5,.85) 1.2px,transparent 1.7px) 0 0/7px 7px,
+  radial-gradient(circle at 38% 34%,#96651f,#5b3a12 55%,#3d2708);
+  box-shadow:inset 0 -8px 14px rgba(0,0,0,.55),inset 0 6px 10px rgba(255,210,120,.35),0 10px 24px rgba(0,0,0,.35)}
+@media (max-width:560px){.hero-art .sunfx-flower{width:84px;height:84px}}
+@media (prefers-reduced-motion:reduce){.sunfx-flower{display:none}}
