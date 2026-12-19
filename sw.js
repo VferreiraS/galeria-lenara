@@ -1,10 +1,11 @@
-/* Service worker — landing em / e app em /app/, 100% local, abre offline tipo StoK.
+/* Service worker — landing em / e app em /app/, local-first, abre offline tipo StoK.
    Suba a versão do CACHE a cada publicação para o aparelho atualizar. */
-const CACHE = "galeria-lenara-v6";
+const CACHE = "galeria-lenara-v7";
 const ASSETS = [
   "./", "./index.html", "./landing.css", "./landing.js",
   "./app/", "./app/index.html",
   "./styles.css", "./app.js", "./art.js",
+  "./firebase-config.js", "./firebase-sync.js",
   "./manifest.webmanifest",
   "./icons/icon.svg", "./icons/icon-192.svg",
   "./icons/icon-maskable-512.svg", "./icons/apple-touch-icon.svg",
@@ -26,7 +27,7 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
-  if (url.origin !== location.origin) return; // nada externo: app local
+  if (url.origin !== location.origin) return; // Firebase/CDN: rede direta, sem cache
   if (req.mode === "navigate") {
     const isApp = url.pathname.includes("/app/");
     const fallback = isApp ? "./app/index.html" : "./index.html";

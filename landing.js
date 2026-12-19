@@ -30,20 +30,23 @@ document.documentElement.classList.add("js");
   });
 })();
 
-/* Entrada suave ao rolar */
-(function () {
-  var items = document.querySelectorAll(".reveal");
-  if (!("IntersectionObserver" in window) ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    items.forEach(function (el) { el.classList.add("in"); });
-    return;
-  }
-  var io = new IntersectionObserver(function (entries) {
-    entries.forEach(function (e) {
-      if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
-    });
-  }, { threshold: 0.12 });
-  items.forEach(function (el) { io.observe(el); });
+/* Animação premium: stagger 80ms, parallax, pausa oculta */
+(function(){
+ var reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+ var items=document.querySelectorAll(".reveal");
+ if(reduced||!("IntersectionObserver" in window)){items.forEach(function(e){e.classList.add("in")});return;}
+ var io=new IntersectionObserver(function(es){es.forEach(function(e,i){
+  if(e.isIntersecting){e.target.style.setProperty("--d",(i%6)*80+"ms");
+   e.target.classList.add("in");io.unobserve(e.target);}});},{threshold:.12});
+ items.forEach(function(e){io.observe(e)});
+ var px=document.querySelectorAll("[data-parallax]"),tick=false;
+ addEventListener("scroll",function(){if(tick)return;tick=true;
+  requestAnimationFrame(function(){tick=false;var y=scrollY;
+   px.forEach(function(e){var m=+e.dataset.parallax||20;
+    e.style.transform="translateY("+Math.max(-m,Math.min(m,y*.04))+"px)";});});
+ },{passive:true});
+ document.addEventListener("visibilitychange",function(){
+  document.body.classList.toggle("paused",document.hidden);});
 })();
 
 /* Offline também na landing */

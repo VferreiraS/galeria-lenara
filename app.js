@@ -1,7 +1,9 @@
-/* Galeria Vitor & Lenara 🌻 v3 — 100% local (plano do Claude, CEO)
-   - Sem servidor: tudo fica neste aparelho (IndexedDB + service worker).
-   - Perfil local sem senha (Vitor/Lenara) só diz quem publicou.
-   - Troca entre aparelhos: Exportar cópia / Importar cópia (arquivo JSON). */
+/* Galeria Vitor & Lenara 🌻 v4 (plano do Claude, CEO)
+   - Local-first: IndexedDB + service worker, publica offline.
+   - Sincronização Firebase pronta (firebase-sync.js): Auth Google,
+     Firestore, Storage, chat do casal e fila offline. Sem a
+     configuração real, segue local e avisa que aguarda configuração.
+   - Exportar/Importar cópia continua como caminho alternativo. */
 "use strict";
 
 /* ---------------- IndexedDB (store única: foto/texto/story) ---------------- */
@@ -133,7 +135,7 @@ const isStory = (i) => i.type === "story";
 const storyAlive = (i) => isStory(i) && !i.deleted && (i.expiresAt || 0) > Date.now();
 function timelineItems() {
   return items
-    .filter((i) => !i.deleted && !isStory(i))
+    .filter((i) => !i.deleted && !isStory(i) && i.type !== "chat")
     .filter((i) => view === "gallery" || i.favorite)
     .filter((i) => {
       if (!search) return true;
@@ -324,7 +326,7 @@ function baseItem(type) {
   return {
     id: uid(), type, caption: "", text: "", place: "", date: todayLocal(),
     author: profile.role || "Vitor",
-    favorite: false, deleted: false,
+    favorite: false, deleted: false, pendingSync: true, updatedAt: Date.now(),
     dataUrl: "", thumb: "", mediaType: "", expiresAt: 0,
     createdAt: Date.now(),
   };
@@ -373,16 +375,24 @@ async function publish() {
     }
   } catch (e) { snackbar("Não consegui publicar. Tente de novo."); }
   render(); vibrate(25);
-  if (saved) snackbar("Guardado neste aparelho 🌻");
+  if (saved) snackbar(window.GaleriaSync && GaleriaSync.configured ? "Publicado 🌻 sincronizando…" : "Guardado neste aparelho 🌻");
+  if (window.GaleriaSync) GaleriaSync.flush();
 }
 async function touchItem(item) {
+  item.updatedAt = Date.now(); item.pendingSync = true;
   await idbPut(item); render();
+  if (window.GaleriaSync) GaleriaSync.flush();
 }
 async function deleteItem(item, msg) {
   if (!confirm(msg)) return;
-  items = items.filter((x) => x.id !== item.id);
-  await idbDelete(item.id);
-  render();
+  if (window.GaleriaSync && GaleriaSync.configured) {
+    item.deleted = true; item.updatedAt = Date.now(); item.pendingSync = true;
+    await idbPut(item); GaleriaSync.flush();
+  } else {
+    items = items.filter((x) => x.id !== item.id);
+    await idbDelete(item.id);
+  }
+  render(); renderChat();
   snackbar("Apagado.");
 }
 
@@ -529,7 +539,7 @@ async function chooseProfile(role) {
 
 /* ---------------- Exportar / importar cópia ---------------- */
 function exportableItems() {
-  return items.filter((i) => !i.deleted && !isStory(i));
+  return items.filter((i) => !i.deleted && !isStory(i) && i.type !== "chat");
 }
 function copySummary() {
   const list = exportableItems();
@@ -606,6 +616,7 @@ async function importCopy(input) {
       dataUrl: typeof r.dataUrl === "string" ? r.dataUrl : "",
       thumb: typeof r.thumb === "string" ? r.thumb : "",
       mediaType: "image", expiresAt: 0, createdAt: r.createdAt || Date.now(),
+      pendingSync: true, updatedAt: Date.now(),
     };
     items.push(item);
     await idbPut(item);
@@ -626,6 +637,74 @@ function purgeExpiredStories() {
   if (changed) render();
 }
 
+/* ---------------- Chat do casal + sincronização ---------------- */
+function chatMessages() {
+  return items.filter((i) => i.type === "chat" && !i.deleted)
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+}
+function renderChat() {
+  const box = $("chatMessages"); if (!box) return;
+  const list = chatMessages();
+  box.innerHTML = "";
+  if (!list.length) {
+    const empty = document.createElement("p");
+    empty.className = "chat-empty";
+    empty.textContent = window.GaleriaSync && GaleriaSync.configured
+      ? "Nenhuma mensagem ainda. Manda a primeira 🌻"
+      : "Chat só de vocês dois 💬 As mensagens ficam neste aparelho até a sincronização ser configurada; depois, aparecem nos dois celulares.";
+    box.appendChild(empty); return;
+  }
+  for (const m of list) {
+    const el = document.createElement("div");
+    el.className = "chat-msg" + (m.author === profile.role ? " mine" : "");
+    el.textContent = m.text || "";
+    const meta = document.createElement("small");
+    const d = new Date(m.createdAt || Date.now());
+    meta.textContent = (m.author || "") + " · " +
+      String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") +
+      (m.pendingSync && window.GaleriaSync && GaleriaSync.configured ? " · enviando…" : "");
+    el.appendChild(meta); box.appendChild(el);
+  }
+  box.scrollTop = box.scrollHeight;
+}
+async function sendChat(text) {
+  if (!profile.role) { openProfile(true); return; }
+  const item = { ...baseItem("chat"), text, author: profile.role };
+  items.push(item); await idbPut(item);
+  renderChat(); vibrate(10);
+  if (window.GaleriaSync) GaleriaSync.flush();
+}
+function openChat() {
+  $("chatPanel").hidden = false; renderChat();
+  history.pushState({ chat: true }, "");
+  setTimeout(() => $("chatInput").focus(), 60);
+}
+function closeChat(fromPop) {
+  $("chatPanel").hidden = true;
+  if (!fromPop && history.state && history.state.chat) history.back();
+}
+function syncStatus(text, seal) {
+  const info = $("syncInfo"); if (info) info.textContent = text;
+  const s = $("syncSeal"); if (s && seal) { s.textContent = seal; s.title = text; }
+  const note = $("syncNote");
+  if (note && window.GaleriaSync && GaleriaSync.configured)
+    note.textContent = "☁️ " + text;
+  const cs = $("chatStatus");
+  if (cs) cs.textContent = window.GaleriaSync && GaleriaSync.configured
+    ? "sincronizado entre vocês" : "aguardando configuração";
+}
+async function applyRemote(remote) {
+  if (!remote || !remote.id) return;
+  const local = items.find((i) => i.id === remote.id);
+  if (local && (local.updatedAt || 0) > (remote.updatedAt || 0) && local.pendingSync) return;
+  const merged = { ...(local || {}), ...remote, pendingSync: false };
+  if (local && local.dataUrl && !merged.dataUrl) merged.dataUrl = local.dataUrl;
+  if (local && local.blob && !merged.blob) merged.blob = local.blob;
+  if (local) Object.assign(local, merged); else items.push(merged);
+  await idbPut(merged);
+  render(); renderChat();
+}
+
 /* ---------------- Eventos ---------------- */
 function bind() {
   $("publishFab").addEventListener("click", () => { vibrate(); openSheet(); });
@@ -643,6 +722,18 @@ function bind() {
   $("publishBtn").addEventListener("click", publish);
 
   $("profileBtn").addEventListener("click", () => openProfile(false));
+  $("tabChat").addEventListener("click", () => { vibrate(); openChat(); });
+  $("chatClose").addEventListener("click", () => closeChat());
+  $("chatForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = $("chatInput").value.trim();
+    if (!text) return;
+    $("chatInput").value = "";
+    sendChat(text);
+  });
+  $("googleLoginBtn").addEventListener("click", () => {
+    if (window.GaleriaSync) GaleriaSync.login();
+  });
   $("cancelProfileBtn").addEventListener("click", () => closeProfile());
   $("profileVitor").addEventListener("click", () => chooseProfile("Vitor"));
   $("profileLenara").addEventListener("click", () => chooseProfile("Lenara"));
@@ -738,7 +829,8 @@ function bind() {
   });
 
   window.addEventListener("popstate", () => {
-    if (!$("storyViewer").hidden) closeStory(true);
+    if (!$("chatPanel").hidden) closeChat(true);
+    else if (!$("storyViewer").hidden) closeStory(true);
     else if (!$("lightbox").hidden) closeLightbox(true);
     else if (!$("profileSheet").hidden) closeProfile(true);
     else if (!$("publishSheet").hidden) closeSheet(true);
@@ -782,13 +874,18 @@ function setView(v) {
     if (!i.type) i.type = "photo";
     if (i.remoteUrl && !i.dataUrl && !i.thumb) i.srcUrl = i.remoteUrl;
     let dirty = false;
-    for (const k of ["pending", "localOnly", "remoteUrl", "authorName"]) {
+    for (const k of ["pending", "localOnly", "authorName"]) {
       if (k in i) { delete i[k]; dirty = true; }
     }
     if (dirty) await idbPut(i);
   }
   purgeExpiredStories();
-  render();
+  render(); renderChat();
+  if (window.GaleriaSync) GaleriaSync.init({
+    getItems: () => items,
+    saveItem: (item) => idbPut(item),
+    applyRemote, onStatus: syncStatus,
+  });
   setInterval(purgeExpiredStories, 60000);
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("../sw.js").catch(() => {});
