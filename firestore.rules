@@ -14,13 +14,39 @@ service cloud.firestore {
           'santoslenara71@gmail.com'
         ];
     }
-    // Fotos, textos e stories sincronizados
+    function tamStr(d, campo) {
+      return (campo in d && d[campo] is string) ? d[campo].size() : 0;
+    }
+    function midiaOk() {
+      let novo = tamStr(request.resource.data, 'dataUrl')
+               + tamStr(request.resource.data, 'thumb');
+      let antigo = resource == null ? 0
+        : tamStr(resource.data, 'dataUrl') + tamStr(resource.data, 'thumb');
+      return novo <= 950 * 1024 || novo <= antigo;
+    }
+    function textoTotal(d) {
+      return tamStr(d,'text') + tamStr(d,'caption') + tamStr(d,'replyText')
+           + tamStr(d,'bio') + tamStr(d,'place') + tamStr(d,'fileName')
+           + tamStr(d,'spotifyUrl') + tamStr(d,'spotifyTitle');
+    }
+    function textosOk() {
+      let d = request.resource.data;
+      return (tamStr(d,'text') <= 5000 && tamStr(d,'caption') <= 1000
+           && tamStr(d,'replyText') <= 1000 && tamStr(d,'bio') <= 500
+           && tamStr(d,'place') <= 500 && tamStr(d,'fileName') <= 255
+           && tamStr(d,'spotifyUrl') <= 500 && tamStr(d,'spotifyTitle') <= 200)
+          || (resource != null && textoTotal(d) <= textoTotal(resource.data));
+    }
+    // Fotos, textos e stories sincronizados (tamanho preparado v52;
+    // publicar no console só após conferir regras atuais/backup)
     match /photos/{itemId} {
-      allow read, write: if ehDoCasal();
+      allow read, delete: if ehDoCasal();
+      allow create, update: if ehDoCasal() && midiaOk() && textosOk();
     }
     // Chat privado do casal
     match /chat/{messageId} {
-      allow read, write: if ehDoCasal();
+      allow read, delete: if ehDoCasal();
+      allow create, update: if ehDoCasal() && midiaOk() && textosOk();
     }
     // Perfil de cada um (nome/papel)
     match /users/{uid} {

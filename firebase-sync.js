@@ -146,7 +146,7 @@
        Mídia já sincronizada não re-sobe no "visto" (readBy): só os campos leves. */
     if (item.mediaSynced && !item.deleted && (item.kind === "audio" || item.mediaType === "file" || item.mediaType === "image") && item.type === "chat") {
       delete data.dataUrl; delete data.thumb;
-    } else if (item.deleted && item.type === "chat") {
+    } else if (item.deleted) {
       data.dataUrl = ""; data.thumb = "";
     } else if (data.dataUrl && item.kind !== "audio" && item.mediaType !== "file") {
       data.dataUrl = await compressDataUrl(data.dataUrl);
@@ -250,17 +250,46 @@
       if (esperas.length) agendarRetry(Math.min.apply(null, esperas));
     }
   }
+  var chatCursor = null, chatHasMore = true, chatLoadingOlder = false;
+  function deliverBatch(snap) {
+    var batch = [];
+    snap.docChanges().forEach(function (ch) {
+      if (ch.type === "removed") return; // fora da janela != apagado
+      batch.push(ch.doc.data());
+    });
+    if (!batch.length) return;
+    if (hooks.applyRemoteBatch) hooks.applyRemoteBatch(batch);
+    else batch.forEach(function (d) { hooks.applyRemote(d); });
+  }
+  async function loadOlderChat() {
+    if (!db || !chatCursor || !chatHasMore || chatLoadingOlder) return false;
+    chatLoadingOlder = true;
+    try {
+      var snap = await db.collection("chat").orderBy("createdAt", "desc")
+        .startAfter(chatCursor).limit(50).get();
+      if (snap.docs.length) chatCursor = snap.docs[snap.docs.length - 1];
+      chatHasMore = snap.docs.length === 50;
+      var batch = snap.docs.map(function (d) { return d.data(); });
+      if (batch.length && hooks.applyRemoteBatch) await hooks.applyRemoteBatch(batch);
+      return batch.length > 0;
+    } catch (e) { return false; } finally { chatLoadingOlder = false; }
+  }
   function listen() {
     unsub.forEach(function (u) { u(); }); unsub = [];
     ["photos", "chat"].forEach(function (col) {
-      unsub.push(db.collection(col).onSnapshot(function (snap) {
+      var query = col === "chat"
+        ? db.collection(col).orderBy("createdAt", "desc").limit(100)
+        : db.collection(col);
+      unsub.push(query.onSnapshot(function (snap) {
         syncRetried = false;
+        if (col === "chat" && snap.docs.length) {
+          var last = snap.docs[snap.docs.length - 1];
+          if (!chatCursor || (last.data().createdAt || 0) < (chatCursor.data().createdAt || 0)) chatCursor = last;
+          if (snap.docs.length < 100) chatHasMore = false;
+        }
         if (!hooks.getItems().some(function (i) { return i.pendingSync; }))
           status("☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado");
-        snap.docChanges().forEach(function (ch) {
-          if (ch.type === "removed") return; // exclusão vai como deleted:true
-          hooks.applyRemote(ch.doc.data());
-        });
+        deliverBatch(snap);
       }, function (e) {
         if (!syncRetried && auth && auth.currentUser) {
           syncRetried = true;
@@ -486,6 +515,7 @@
     configured: configured, init: init, login: login, flush: flush,
     switchAccount: switchAccount, logout: logout,
     emailLink: emailLink, clearOldSession: clearOldSession,
+    loadOlderChat: loadOlderChat, chatHasMore: function () { return chatHasMore; },
     userEmail: function () { return auth && auth.currentUser ? auth.currentUser.email : ""; },
     getIdToken: function () {
       return (auth && auth.currentUser) ? auth.currentUser.getIdToken() : Promise.reject(new Error("sem login"));

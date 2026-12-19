@@ -375,6 +375,17 @@ function dataCuiaba() {
     return m.year + "-" + m.month + "-" + m.day;
   } catch (e) { return todayLocal(); }
 }
+let poesiasPromise = null;
+function loadPoesias() {
+  if (window.POESIAS_365) return Promise.resolve(window.POESIAS_365);
+  if (!poesiasPromise) poesiasPromise = new Promise((resolve) => {
+    const s = document.createElement("script"); s.src = "../poesias.js?v=52";
+    s.onload = () => resolve(window.POESIAS_365 || null);
+    s.onerror = () => { poesiasPromise = null; resolve(null); };
+    document.head.appendChild(s);
+  });
+  return poesiasPromise;
+}
 function poesiaDoDia() {
   const dados = window.POESIAS_365;
   if (!dados || !dados.poesias || !dados.poesias.length) return null;
@@ -420,9 +431,17 @@ function acrosticoEl(textoAcrostico) {
   });
   return box;
 }
+let poesiaRenderKey = "";
 function renderPoesia() {
   const card = $("poesiaCard");
   if (!card) return;
+  if (!window.POESIAS_365) {
+    if (authorized && view === "home") loadPoesias().then(() => { poesiaRenderKey = ""; renderPoesia(); publicarPoesiaDoDia(); });
+    card.hidden = true; return;
+  }
+  const key = dataCuiaba() + "|" + view + "|" + authorized;
+  if (key === poesiaRenderKey && card.children.length) { card.hidden = !authorized || view !== "home"; return; }
+  poesiaRenderKey = key;
   const info = poesiaDoDia();
   card.hidden = !authorized || view !== "home" || !info;
   if (card.hidden) return;
@@ -464,6 +483,9 @@ function renderPoesia() {
     const resumo = document.createElement("summary");
     resumo.textContent = "💌 Poesias anteriores";
     arquivo.appendChild(resumo);
+    let arquivoPronto = false;
+    arquivo.addEventListener("toggle", () => {
+      if (!arquivo.open || arquivoPronto) return; arquivoPronto = true;
     for (let i = atual - 1; i >= 0; i--) {
       const antiga = dados.poesias[i];
       const art = document.createElement("article");
@@ -476,7 +498,40 @@ function renderPoesia() {
       if (arteAntiga) { const c = document.createElement("p"); c.className = "poesia-credito"; c.textContent = "🎨 " + arteAntiga.credito; art.appendChild(c); }
       arquivo.appendChild(art);
     }
+    });
     card.appendChild(arquivo);
+  }
+}
+function feedIndex() {
+  const likes = new Map(), comments = new Map(), photos = new Map();
+  const push = (m, k, v) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]); };
+  for (const i of items) {
+    if (i.deleted) continue;
+    if (i.type === "like") push(likes, i.targetId, i.id + i.author);
+    else if (i.type === "comment") push(comments, i.targetId, i.id + ":" + (i.updatedAt || 0));
+    else if (i.type === "profile") photos.set(i.author, (i.updatedAt || 0) + ":" + (i.dataUrl || i.thumb || "").length);
+  }
+  return { likes, comments, photos };
+}
+function postSig(p, thumb, idx) {
+  if (thumb) return "t|" + (p.thumb || "").length + "|" + (p._slides ? p._slides.length : 0);
+  const slides = p._slides || [p];
+  return ["p", profile.role, p.type, p.author, p.caption, p.text, p.place, p.lat, p.lng,
+    p.date, p.pinned, p.favorite, p.hideLikes, p.commentsOff, timeAgo(p.createdAt, p.date),
+    slides.map((s) => s.id + ":" + (s.updatedAt || 0) + ":" + (s.dataUrl || s.thumb || "").length).join(","),
+    (idx.likes.get(p.id) || []).slice().sort().join(","),
+    (idx.comments.get(p.id) || []).slice().sort().join(","),
+    idx.photos.get(p.author) || ""].join("|");
+}
+function preserveCardState(oldEl, newEl) {
+  [...oldEl.classList].filter((c) => c.startsWith("fx")).forEach((c) => newEl.classList.add(c));
+  if (oldEl.dataset.fx46Seen) newEl.dataset.fx46Seen = oldEl.dataset.fx46Seen;
+  const t0 = oldEl.querySelector(".carousel-track"), t1 = newEl.querySelector(".carousel-track");
+  if (t0 && t1 && t0.scrollLeft) requestAnimationFrame(() => { t1.scrollLeft = t0.scrollLeft; });
+  const i0 = oldEl.querySelector(".comment-form input"), i1 = newEl.querySelector(".comment-form input");
+  if (i0 && i1 && i0.value) {
+    i1.value = i0.value;
+    if (document.activeElement === i0) { i1.focus(); try { i1.setSelectionRange(i0.selectionStart, i0.selectionEnd); } catch (e) {} }
   }
 }
 function render() {
@@ -490,12 +545,28 @@ function render() {
   document.querySelector(".search-row").hidden = view !== "search";
   const list = timelineItems();
   const gallery = $("gallery");
-  gallery.innerHTML = "";
-  gallery.className = view === "search" ? "search-grid" : "feed";
+  const mode = view === "search" ? "search-grid" : "feed";
+  if (gallery.className !== mode) gallery.className = mode;
   $("emptyState").hidden = isProfile || list.length > 0;
   if (!list.length) $("emptyState").querySelector("h2").textContent =
     view === "search" ? "Nada encontrado" : "Nada por aqui ainda";
-  for (const p of groupCarousel(list)) gallery.appendChild(view === "search" && p.type !== "text" ? searchThumb(p) : postCard(p));
+  const idx = feedIndex(), keep = new Set();
+  const existing = new Map([...gallery.children].map((el) => [el.dataset.key, el]));
+  groupCarousel(list).forEach((p, i) => {
+    const thumb = view === "search" && p.type !== "text";
+    const key = thumb ? "t:" + (p.carouselId || p.id) : p.carouselId && p._slides ? "c:" + p.carouselId : "p:" + p.id;
+    keep.add(key);
+    const sig = postSig(p, thumb, idx);
+    let el = existing.get(key);
+    if (!el || el._sig !== sig) {
+      const novo = thumb ? searchThumb(p) : postCard(p);
+      novo.dataset.key = key; novo._sig = sig;
+      if (el) { preserveCardState(el, novo); el.replaceWith(novo); }
+      el = novo;
+    }
+    if (gallery.children[i] !== el) gallery.insertBefore(el, gallery.children[i] || null);
+  });
+  [...gallery.children].forEach((el) => { if (!keep.has(el.dataset.key)) el.remove(); });
   updateProfileBtn();
 }
 function searchThumb(p) {
@@ -1190,6 +1261,16 @@ function renderChat() {
     empty.textContent = "Nenhuma mensagem ainda. Manda a primeira 🌻";
     box.appendChild(empty); return;
   }
+  if (window.GaleriaSync && GaleriaSync.chatHasMore && GaleriaSync.chatHasMore()) {
+    const older = document.createElement("button");
+    older.type = "button"; older.className = "chat-older"; older.textContent = "Ver mensagens anteriores";
+    older.onclick = async () => {
+      const h = box.scrollHeight, y = box.scrollTop; older.disabled = true;
+      await GaleriaSync.loadOlderChat();
+      requestAnimationFrame(() => { box.scrollTop = y + Math.max(0, box.scrollHeight - h); });
+    };
+    box.appendChild(older);
+  }
   let lastDay = "";
   for (const m of list) {
     const d = new Date(m.createdAt || Date.now());
@@ -1511,16 +1592,20 @@ function syncStatus(text, seal) {
   if (cs) cs.textContent = window.GaleriaSync && GaleriaSync.configured
     ? "sincronizado entre vocês" : "aguardando configuração";
 }
-async function applyRemote(remote) {
+async function applyRemoteCore(remote) {
   if (!remote || !remote.id) return;
   const local = items.find((i) => i.id === remote.id);
-  if (local && (local.updatedAt || 0) > (remote.updatedAt || 0) && local.pendingSync) return;
+  if (local && (local.updatedAt || 0) > (remote.updatedAt || 0)) return;
   const merged = { ...(local || {}), ...remote, pendingSync: false };
   if (local && local.dataUrl && !merged.dataUrl) merged.dataUrl = local.dataUrl;
   if (local && local.blob && !merged.blob) merged.blob = local.blob;
   if (merged.type === "chat" && merged.dataUrl) merged.mediaSynced = true;
   if (local) Object.assign(local, merged); else items.push(merged);
   await idbPut(merged);
+}
+async function applyRemote(remote) { await applyRemoteCore(remote); render(); renderChat(); }
+async function applyRemoteBatch(list) {
+  for (const remote of list || []) await applyRemoteCore(remote);
   render(); renderChat();
 }
 
@@ -1940,8 +2025,10 @@ function openMapPicker() {
     $("mapStatus").textContent = "📍 " + place + " no Google Maps — confira o pin e confirme 🌻";
   } else {
     $("mapConfirmBtn").disabled = true;
-    showGoogleMap("Cuiabá, MT", 12);
-    $("mapStatus").textContent = "Busque o lugar no Google Maps ou use sua localização 📍";
+    const frame = $("mapFrame"); frame.removeAttribute("src"); delete frame.dataset.src;
+    $("mapStatus").textContent = navigator.onLine === false
+      ? "Sem internet para carregar o Google Maps. Conecte e busque o lugar 📍"
+      : "Busque o lugar, use o GPS ou cole o pin para carregar o Google Maps 📍";
   }
 }
 function openMapView(p) {
@@ -2389,7 +2476,7 @@ function setupPullRefresh() {
   if (window.GaleriaSync) GaleriaSync.init({
     getItems: () => items,
     saveItem: (item) => idbPut(item),
-    applyRemote, onStatus: syncStatus, onAuth,
+    applyRemote, applyRemoteBatch, onStatus: syncStatus, onAuth,
   });
   setInterval(purgeExpiredStories, 60000);
   registerServiceWorker("../sw.js");
@@ -2868,7 +2955,9 @@ document.addEventListener("DOMContentLoaded", () => {
       tick = false;
       const y = window.scrollY || 0;
       layers.forEach(function (l) {
+        if (l.el.offsetParent === null && getComputedStyle(l.el).position !== "fixed") return;
         const d = Math.max(-l.max, Math.min(l.max, y * l.k));
+        if (l._lastD === d) return; l._lastD = d;
         l.el.style.transform = "scale(" + l.s + ") translateY(" + d + "px)";
       });
     });
