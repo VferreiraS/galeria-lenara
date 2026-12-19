@@ -1,1 +1,32 @@
-{"background_color":"#14264c","description":"Galeria compartilhada de Vitor e Lenara: fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.","display":"standalone","icons":[{"purpose":"any","sizes":"192x192","src":"icons/icon-192.svg","type":"image/svg+xml"},{"purpose":"any","sizes":"512x512","src":"icons/icon.svg","type":"image/svg+xml"},{"purpose":"maskable","sizes":"512x512","src":"icons/icon-maskable-512.svg","type":"image/svg+xml"}],"id":".","lang":"pt-BR","name":"Vitor & Lenara — Galeria","scope":".","short_name":"Lenara 🌻","start_url":"app/","theme_color":"#14264c"}
+{
+  "background_color": "#14264c",
+  "description": "Galeria compartilhada de Vitor e Lenara: fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "192x192",
+      "src": "icons/icon-192.svg?v=48",
+      "type": "image/svg+xml"
+    },
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "icons/icon.svg?v=48",
+      "type": "image/svg+xml"
+    },
+    {
+      "purpose": "maskable",
+      "sizes": "512x512",
+      "src": "icons/icon-maskable-512.svg?v=48",
+      "type": "image/svg+xml"
+    }
+  ],
+  "id": ".",
+  "lang": "pt-BR",
+  "name": "Vitor & Lenara — Galeria",
+  "scope": ".",
+  "short_name": "Lenara 🌻",
+  "start_url": "app/",
+  "theme_color": "#14264c"
+}
