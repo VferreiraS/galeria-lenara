@@ -428,7 +428,7 @@ let poesiasPromise = null;
 function loadPoesias() {
   if (window.POESIAS_365) return Promise.resolve(window.POESIAS_365);
   if (!poesiasPromise) poesiasPromise = new Promise((resolve) => {
-    const s = document.createElement("script"); s.src = "../poesias.js?v=52";
+    const s = document.createElement("script"); s.src = "../poesias.js?v=54";
     s.onload = () => resolve(window.POESIAS_365 || null);
     s.onerror = () => { poesiasPromise = null; resolve(null); };
     document.head.appendChild(s);
@@ -563,7 +563,7 @@ function feedIndex() {
   return { likes, comments, photos };
 }
 function postSig(p, thumb, idx) {
-  if (thumb) return "t|" + (p.thumb || "").length + "|" + (p._slides ? p._slides.length : 0);
+  if (thumb) return "t|" + p.type + "|" + (p.thumb || "").length + "|" + (p._slides ? p._slides.length : 0) + "|" + (p.text || "").length + "|" + (p.updatedAt || 0);
   const slides = p._slides || [p];
   return ["p", profile.role, p.type, p.author, p.caption, p.text, p.place, p.lat, p.lng,
     p.date, p.pinned, p.favorite, p.hideLikes, p.commentsOff, timeAgo(p.createdAt, p.date),
@@ -606,13 +606,13 @@ function render() {
     !gallery.contains(document.activeElement);
   if (flipOk) [...gallery.children].slice(0, 10).forEach((el) => flipFirst.set(el.dataset.key, el.offsetTop));
   groupCarousel(list).forEach((p, i) => {
-    const thumb = view === "search" && p.type !== "text";
+    const thumb = view === "search";
     const key = thumb ? "t:" + (p.carouselId || p.id) : p.carouselId && p._slides ? "c:" + p.carouselId : "p:" + p.id;
     keep.add(key);
     const sig = postSig(p, thumb, idx);
     let el = existing.get(key);
     if (!el || el._sig !== sig) {
-      const novo = thumb ? searchThumb(p) : postCard(p);
+      const novo = thumb ? (p.type === "text" ? textTile(p) : searchThumb(p)) : postCard(p);
       novo.dataset.key = key; novo._sig = sig;
       if (el) { preserveCardState(el, novo); el.replaceWith(novo); }
       el = novo;
@@ -648,6 +648,23 @@ function searchThumb(p) {
   b.appendChild(img);
   if (p._slides && p._slides.length > 1) { const bd = document.createElement("span"); bd.className = "thumb-badge"; bd.textContent = "▦ " + p._slides.length; b.appendChild(bd); }
   b.addEventListener("click", () => openLightbox(p.id));
+  return b;
+}
+function textTile(p) {
+  const b = document.createElement("button"); b.type = "button";
+  b.className = "search-thumb text-tile";
+  b.setAttribute("aria-expanded", "false");
+  b.setAttribute("aria-label", "Expandir texto de " + (p.author || "Vitor e Lenara"));
+  const body = document.createElement("span"); body.className = "text-tile-body";
+  body.textContent = p.text || "";
+  const badge = document.createElement("span"); badge.className = "thumb-badge";
+  badge.textContent = String(p.id || "").startsWith("poesia-") ? "🌻" : "✍️";
+  b.append(body, badge);
+  b.addEventListener("click", () => {
+    const open = b.classList.toggle("text-tile-open");
+    b.setAttribute("aria-expanded", String(open));
+    b.setAttribute("aria-label", (open ? "Recolher" : "Expandir") + " texto de " + (p.author || "Vitor e Lenara"));
+  });
   return b;
 }
 function postCard(p) {
@@ -750,7 +767,7 @@ function renderProfile() {
   }
   if (profileTab === "texts") { list.forEach((p) => box.appendChild(postCard(p))); return; }
   const grid = document.createElement("div"); grid.className = "search-grid";
-  list.forEach((p) => grid.appendChild(p.type === "text" ? postCard(p) : searchThumb(p)));
+  list.forEach((p) => grid.appendChild(p.type === "text" ? textTile(p) : searchThumb(p)));
   box.appendChild(grid);
 }
 function updateProfileBtn() {

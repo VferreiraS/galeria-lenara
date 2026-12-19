@@ -4,6 +4,13 @@
 - 🌻 **Galeria (app):** <https://vferreiras.github.io/galeria-lenara/app/>
 - 💻 **Repositório:** <https://github.com/VferreiraS/galeria-lenara>
 
+## v54 — grade do perfil/busca quadrada estilo Instagram 🌻
+
+- Post de texto/poesia na grade do perfil e na busca vira miniatura
+  quadrada (prévia truncada), sem esticar a linha; toque expande para
+  a largura toda e toque de novo recolhe. Feed, aba Textos, chat,
+  carrossel e lightbox intactos.
+
 ## v53 — revisão do CEO: lugar editável, GPS aproximado e Nossa música 🎧📍
 
 - **Editar/remover lugar depois de publicar** (menu do post, só o dono;
