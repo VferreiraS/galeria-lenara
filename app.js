@@ -781,7 +781,7 @@ function bind() {
   const switchAccount = () => {
     closeProfile();
     const gateMsg = $("gateMsg");
-    if (gateMsg) gateMsg.textContent = "Saindo da conta errada… escolha o e-mail certo.";
+    if (gateMsg) gateMsg.textContent = "Escolha o e-mail certo…";
     if (window.GaleriaSync) GaleriaSync.switchAccount();
   };
   $("gateSwitchBtn").addEventListener("click", switchAccount);
