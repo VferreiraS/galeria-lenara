@@ -1315,10 +1315,14 @@ function bind() {
     if (gateMsg) gateMsg.textContent = "Abrindo o login do Google…";
     if (window.GaleriaSync) GaleriaSync.login();
   });
-  $("googleLogoutBtn").addEventListener("click", () => {
+  const logoutAccount = () => {
+    if (!confirm("Sair da conta? Você voltará para a tela de login.")) return;
     closeProfile();
     if (window.GaleriaSync) GaleriaSync.logout();
-  });
+  };
+  $("googleLogoutBtn").addEventListener("click", logoutAccount);
+  const profileLogoutBtn = $("profileLogoutBtn");
+  if (profileLogoutBtn) profileLogoutBtn.addEventListener("click", logoutAccount);
   const switchAccount = () => {
     closeProfile();
     const gateMsg = $("gateMsg");
