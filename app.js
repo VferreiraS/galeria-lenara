@@ -1469,3 +1469,62 @@ function setupPullRefresh() {
   registerServiceWorker("../sw.js");
   /* sem perfil/login autorizado, a tela de entrada obrigatória fica */
 })();
+
+/* v25: Ilha Dinâmica simulada + som ambiente + Início atualiza */
+let islandTimer=null;
+function island(icon,text,ms){
+  const el=$("dynamicIsland"); if(!el) return;
+  $("islandIcon").textContent=icon; $("islandText").textContent=text;
+  el.hidden=false; requestAnimationFrame(()=>el.classList.add("show")); vibrate(12);
+  clearTimeout(islandTimer);
+  islandTimer=setTimeout(()=>{el.classList.remove("show"); setTimeout(()=>el.hidden=true,350);},ms||3400);
+}
+const _syncStatus=syncStatus;
+syncStatus=function(text,seal){ _syncStatus(text,seal);
+  if(/sincronizado/i.test(text||"")) island("☁️","Sincronizado entre vocês");
+  else if(/enviando|publicando/i.test(text||"")) island("⬆️",text);
+};
+const _snackbar=snackbar;
+snackbar=function(msg){ _snackbar(msg);
+  if(/publicado|mensagem|curt|coment|story|atualizado/i.test(msg||"")) island("🌻",msg);
+};
+/* Som ambiente: dedilhado acústico gerado (WebAudio), sem autoplay */
+let audioCtx=null,audioOn=false,audioTimer=null,audioGain=null;
+function pluck(freq,when,vol){
+  const o=audioCtx.createOscillator(),g=audioCtx.createGain(),f=audioCtx.createBiquadFilter();
+  o.type="triangle"; o.frequency.value=freq; f.type="lowpass"; f.frequency.value=1400;
+  g.gain.setValueAtTime(0,when); g.gain.linearRampToValueAtTime(vol,when+.02);
+  g.gain.exponentialRampToValueAtTime(.0001,when+2.6);
+  o.connect(f).connect(g).connect(audioGain); o.start(when); o.stop(when+2.8);
+}
+function playBar(){
+  if(!audioOn) return;
+  const chords=[[196,246.9,293.7,392],[174.6,220,261.6,349.2],[164.8,196,246.9,329.6],[146.8,220,293.7,440]];
+  const c=chords[Math.floor(Math.random()*chords.length)], t=audioCtx.currentTime+.05;
+  c.forEach((fr,i)=>pluck(fr,t+i*.42,.10));
+  pluck(c[0]/2,t,.08);
+  audioTimer=setTimeout(playBar,3400);
+}
+async function toggleSound(){
+  const btn=$("soundBtn");
+  if(!audioCtx){ audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+    audioGain=audioCtx.createGain(); audioGain.gain.value=.55; audioGain.connect(audioCtx.destination); }
+  audioOn=!audioOn;
+  if(audioOn){ await audioCtx.resume(); playBar(); island("🎵","Som ambiente ligado"); }
+  else { clearTimeout(audioTimer); await audioCtx.suspend(); island("🔇","Som ambiente desligado"); }
+  if(btn){ btn.textContent=audioOn?"🎶":"🎵"; btn.setAttribute("aria-pressed",audioOn); }
+  try{localStorage.setItem("galeria-som",audioOn?"1":"0");}catch(e){}
+}
+document.addEventListener("DOMContentLoaded",()=>{
+  const b=$("soundBtn"); if(b) b.addEventListener("click",toggleSound);
+});
+/* Início: volta ao topo e atualiza */
+const _tabHome=$("tabHome");
+if(_tabHome) _tabHome.addEventListener("click",async()=>{
+  window.scrollTo({top:0,behavior:"smooth"});
+  island("🔄","Atualizando…",1800);
+  try{ items=await idbAll(); purgeExpiredStories(); render(); renderChat();
+    if(window.GaleriaSync) GaleriaSync.flush();
+    if("serviceWorker" in navigator){const reg=await navigator.serviceWorker.getRegistration(); if(reg&&reg.update) reg.update().catch(()=>{});}
+  }catch(e){}
+});
