@@ -10,8 +10,8 @@ service firebase.storage {
       return request.auth != null
         && request.auth.token.email_verified == true
         && request.auth.token.email in [
-          'EMAIL_DO_VITOR@exemplo.com',
-          'EMAIL_DA_LENARA@exemplo.com'
+          'ferreiravitorhugo819@gmail.com',
+          'santoslenara71@gmail.com'
         ];
     }
     match /galeria/{allPaths=**} {

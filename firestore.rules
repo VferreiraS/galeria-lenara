@@ -1,8 +1,8 @@
 rules_version = '2';
 // Galeria Lenara — só o casal lê e escreve.
-// ⚠️ AINDA FALTAM OS E-MAILS REAIS: troque os dois e-mails de exemplo
-// abaixo pelos e-mails Google reais do Vitor e da Lenara (os mesmos de
-// firebase-config.js) e publique em: console → Firestore → Regras → Publicar.
+// E-mails reais do casal já preenchidos (os mesmos de firebase-config.js).
+// ⚠️ Falta PUBLICAR: console → Firestore Database → Regras → colar este
+// arquivo → Publicar.
 // Sem publicar, o modo produção nega tudo e nada sincroniza.
 // Fotos vão comprimidas (~900 KB) dentro do documento (sem Storage/Blaze).
 service cloud.firestore {
@@ -11,8 +11,8 @@ service cloud.firestore {
       return request.auth != null
         && request.auth.token.email_verified == true
         && request.auth.token.email in [
-          'EMAIL_DO_VITOR@exemplo.com',
-          'EMAIL_DA_LENARA@exemplo.com'
+          'ferreiravitorhugo819@gmail.com',
+          'santoslenara71@gmail.com'
         ];
     }
     // Fotos, textos e stories sincronizados

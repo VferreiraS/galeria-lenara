@@ -30,15 +30,13 @@ e envia ao voltar a conexão).
 
 ### O que ainda falta (uma vez)
 
-1. **E-mails reais do casal:** troque `EMAIL_DO_VITOR@exemplo.com` e
-   `EMAIL_DA_LENARA@exemplo.com` pelos e-mails Google reais em
-   `firebase-config.js` (`coupleEmails`) **e** em `firestore.rules`
-   (os mesmos dois).
+1. ✅ **E-mails reais do casal** já preenchidos em `firebase-config.js`
+   e `firestore.rules`: `ferreiravitorhugo819@gmail.com` (Vitor) e
+   `santoslenara71@gmail.com` (Lenara).
 2. **Publicar as regras:** no console → Firestore Database → aba
-   **Regras** → cole o conteúdo de `firestore.rules` (já com os e-mails
-   reais) → **Publicar**. Sem isso, o Firestore em modo produção nega
-   leitura/escrita e nada sincroniza (o app avisa “⚠️ Falta publicar as
-   regras”).
+   **Regras** → cole o conteúdo de `firestore.rules` → **Publicar**.
+   Sem isso, o Firestore em modo produção nega leitura/escrita e nada
+   sincroniza (o app avisa “⚠️ Falta publicar as regras”).
 3. **Entrar nos dois aparelhos:** abra o app → **Quem sou eu → Entrar com
    Google para sincronizar** (cada um com seu e-mail), publique uma foto
    num aparelho e veja aparecer no outro; teste também o **Chat**.
@@ -67,7 +65,7 @@ python3 -m http.server 8000
 | `app/index.html` | Página da galeria (app instalável) |
 | `styles.css` | Visual Van Gogh/girassóis + interface Material |
 | `app.js` | Perfil local, publicar foto/texto/story, chat do casal, favoritas, busca, exportar/importar cópia |
-| `firebase-config.js` | Configuração real do projeto `galeria-lenara` + e-mails do casal (trocar os de exemplo) |
+| `firebase-config.js` | Configuração real do projeto `galeria-lenara` + e-mails reais do casal |
 | `firebase-sync.js` | Auth Google, Firestore (sem Storage), chat e fila offline |
 | `firestore.rules` | Regras do Firestore: só os e-mails do casal (publicar no console) |
 | `art.js` | Pinturas do Van Gogh embutidas (domínio público, via Wikimedia Commons) |
