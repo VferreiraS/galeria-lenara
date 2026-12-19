@@ -2214,3 +2214,44 @@ html:not([data-theme="dark"]) .logout-btn{background:#fdecea;color:#8c1d18;borde
 
 /* v57 quality: dvh sem duplicar propriedade (Biome noDuplicateProperties) */
 @supports (height:1dvh){.sheet,.auth-card{max-height:92dvh}}
+
+/* ===== v58: fotos grandes no feed =====
+   Diagnostico do Claude CEO: a v57 nao encolheu vs v56. As causas ja
+   existiam: entrada fx46 em scale(.94) ate assentar a rolagem, corte
+   fixo 4:5 com cover e zoom de paralaxe 1.18. Agora o JS guarda a
+   proporcao real em --ar (clamp 4:5 retrato a 1.91:1 paisagem), a
+   entrada e so deslize+opacidade e a paralaxe cai para 1.08. */
+:root{--feed-col:470px}
+main{width:min(var(--feed-col),100%);max-width:min(var(--feed-col),100%);padding-inline:0}
+#gallery.feed,#gallery.feed .post-card{width:100%;max-width:100%}
+#gallery.feed .post-media,#gallery.feed .carousel{
+  width:100%;aspect-ratio:var(--ar,4/5);overflow:hidden;
+}
+#gallery.feed .post-media img{
+  width:100%;height:100%;aspect-ratio:auto;object-fit:cover;object-position:center;display:block;
+}
+#gallery.feed .carousel-track,#gallery.feed .carousel-slide{height:100%}
+#gallery.feed .carousel-slide img{
+  width:100%;height:100%;aspect-ratio:auto;object-fit:cover;object-position:center;display:block;
+}
+.post-card{contain-intrinsic-size:auto 720px}
+/* Parallax mais leve: nao re-cortar a foto que a v58 liberou. */
+html.fx46-on #gallery.feed .post-media img,
+html.fx46-on #gallery.feed .carousel-slide img{transform:scale(1.08)}
+/* Lightbox tambem maior que o feed, sem perder a rolagem da v57. */
+.lightbox{padding-left:8px;padding-right:8px}
+.lb-figure{max-width:min(96vw,760px)}
+.lb-figure img{max-height:80dvh}
+/* Desktop/tablet: topo e navegacao alinhados a coluna do feed.
+   A regra tardia de safe-area anulava o alinhamento antigo. */
+@media(min-width:471px){
+  .topbar{
+    padding-left:max(16px,env(safe-area-inset-left),calc((100% - var(--feed-col))/2));
+    padding-right:max(16px,env(safe-area-inset-right),calc((100% - var(--feed-col))/2));
+  }
+  .bottom-nav{
+    padding-left:max(4px,env(safe-area-inset-left),calc((100% - var(--feed-col))/2));
+    padding-right:max(4px,env(safe-area-inset-right),calc((100% - var(--feed-col))/2));
+  }
+  .post-card{border-left:1px solid rgba(255,248,230,.12);border-right:1px solid rgba(255,248,230,.12)}
+}

@@ -1,4 +1,4 @@
-/* Service worker v57 — landing em / e app em /app/.
+/* Service worker v58 — landing em / e app em /app/.
    - Navegação (HTML): NETWORK-FIRST com limite de 3 s; sem rede usa a cópia
      guardada; sem cópia mostra uma página offline simples (nunca tela branca).
    - JS/CSS/manifest/ícones com "?v=NN": CACHE-FIRST pela URL EXATA (cada
@@ -6,17 +6,17 @@
      versão; "?v" diferente = arquivo novo buscado na rede.
    - Arquivos sem "?v" (art.js, imagens): cache-first, renovados a cada versão.
    Suba a versão (CACHE e todos os "?v=") a cada publicação. */
-const CACHE = "galeria-lenara-v57";
+const CACHE = "galeria-lenara-v58";
 const ASSETS = [
-  "./", "./index.html", "./landing.css?v=57", "./landing.js?v=57",
+  "./", "./index.html", "./landing.css?v=58", "./landing.js?v=58",
   "./app/", "./app/index.html",
-  "./styles.css?v=57", "./app.js?v=57", "./art.js",
-  "./camera.js?v=57", "./camera-fx.js?v=57",
-  "./firebase-config.js?v=57", "./firebase-sync.js?v=57",
-  "./manifest.webmanifest?v=57",
-  "./icons/icon-192.png?v=57", "./icons/icon-512.png?v=57",
-  "./icons/icon-maskable-512.png?v=57", "./icons/apple-touch-icon.png?v=57",
-  "./icons/icon.svg?v=57",
+  "./styles.css?v=58", "./app.js?v=58", "./art.js",
+  "./camera.js?v=58", "./camera-fx.js?v=58",
+  "./firebase-config.js?v=58", "./firebase-sync.js?v=58",
+  "./manifest.webmanifest?v=58",
+  "./icons/icon-192.png?v=58", "./icons/icon-512.png?v=58",
+  "./icons/icon-maskable-512.png?v=58", "./icons/apple-touch-icon.png?v=58",
+  "./icons/icon.svg?v=58",
 ];
 const NAV_TIMEOUT = 3000;
 

@@ -458,7 +458,7 @@ let poesiasPromise = null;
 function loadPoesias() {
   if (window.POESIAS_365) return Promise.resolve(window.POESIAS_365);
   if (!poesiasPromise) poesiasPromise = new Promise((resolve) => {
-    const s = document.createElement("script"); s.src = "../poesias.js?v=57";
+    const s = document.createElement("script"); s.src = "../poesias.js?v=58";
     s.onload = () => resolve(window.POESIAS_365 || null);
     s.onerror = () => { poesiasPromise = null; resolve(null); };
     document.head.appendChild(s);
@@ -766,6 +766,18 @@ function textTile(p) {
   });
   return b;
 }
+/* v58 (Claude CEO): guarda a proporção real da foto em --ar, com clamp
+   4:5 (retrato) a 1.91:1 (paisagem). Sem metadado de dimensões no item,
+   a reserva inicial é 4:5 e a caixa ajusta uma vez ao carregar. */
+function feedAspect(box, img) {
+  const apply = () => {
+    if (!img.naturalWidth || !img.naturalHeight) return;
+    const ratio = Math.min(1.91, Math.max(4 / 5, img.naturalWidth / img.naturalHeight));
+    box.style.setProperty("--ar", String(ratio));
+  };
+  img.addEventListener("load", apply, { once: true });
+  if (img.complete) apply();
+}
 function postCard(p) {
   const card = document.createElement("article"); card.className = "post-card";
   card.appendChild(postHead(p));
@@ -777,7 +789,8 @@ function postCard(p) {
   } else {
     const media = document.createElement("div"); media.className = "post-media";
     const img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async";
-    img.width = 1080; img.height = 1350; // reserva 4:5 antes de decodificar (sem salto)
+    img.width = 1080; img.height = 1350; // reserva 4:5; feedAspect ajusta para a proporção real (v58)
+    feedAspect(media, img);
     img.src = mediaSrc(p); img.alt = p.caption || "Foto de Vitor e Lenara";
     const burst = document.createElement("span"); burst.className = "like-burst"; burst.textContent = "🌻";
     burst.setAttribute("aria-hidden", "true");
@@ -3435,10 +3448,11 @@ function carouselEl(p) {
   const burst = document.createElement("span"); burst.className = "like-burst"; burst.textContent = "🌻";
   burst.setAttribute("aria-hidden", "true");
   const slides = p._slides;
-  slides.forEach((sl) => {
+  slides.forEach((sl, slideIndex) => {
     const d = document.createElement("div"); d.className = "carousel-slide";
     const img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async";
-    img.width = 1080; img.height = 1350;
+    img.width = 1080; img.height = 1350; // reserva 4:5; 1ª foto define --ar do carrossel (v58)
+    if (slideIndex === 0) feedAspect(wrap, img);
     img.src = mediaSrc(sl); img.alt = sl.caption || "Foto de Vitor e Lenara";
     let lastTap = 0, timer = null;
     img.addEventListener("click", () => {
@@ -4222,7 +4236,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (host) {
           host.querySelectorAll(".post-media img, .carousel-slide img")
             .forEach(function (im) {
-              layers.push({ el: im, scale: 1.18, k: 0.075, cap: 64, curY: null });
+              layers.push({ el: im, scale: 1.08, k: 0.035, cap: 40, curY: null }); // v58: parallax leve, sem re-cortar a foto
             });
           /* .post-media img já está dentro de host; o seletor acima
              cobre os dois casos sem duplicar (carousel não tem
@@ -4258,11 +4272,11 @@ document.addEventListener("DOMContentLoaded", () => {
       var p = easeOut(clamp(e.curP, 0, 1));
       if (e.kind === "month") {
         e.el.style.transform = "translate3d(" + e.curX.toFixed(1) + "px," +
-          ((1 - p) * 40).toFixed(1) + "px,0) scale(" + (0.94 + 0.06 * p).toFixed(4) + ")";
+          ((1 - p) * 40).toFixed(1) + "px,0)"; // v58: sem scale(.94) na entrada
         e.el.style.opacity = e.seen && e.curP >= 1 ? "" : Math.min(1, e.curP * 1.6).toFixed(3);
       } else if (!(e.seen && e.curP >= 1)) {
         e.el.style.transform = "translate3d(0," + ((1 - p) * 40).toFixed(1) +
-          "px,0) scale(" + (0.94 + 0.06 * p).toFixed(4) + ")";
+          "px,0)"; // v58: entrada só deslize+opacidade, foto nunca encolhe
         e.el.style.opacity = Math.min(1, e.curP * 1.6).toFixed(3);
       } else if (e.el.style.transform || e.el.style.opacity) {
         /* Assentado: limpa o inline (devolve o card ao CSS —
@@ -4562,7 +4576,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=57",tag:"galeria-"+n.id,data:{url:location.href.split("#")[0]}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=58",tag:"galeria-"+n.id,data:{url:location.href.split("#")[0]}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();
