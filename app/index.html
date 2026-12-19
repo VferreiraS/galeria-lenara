@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14264c">
+<meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
+<title>Vitor &amp; Lenara — Galeria 🌻</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.svg">
+<link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+
+<div class="sky" aria-hidden="true">
+  <img class="sky-art" data-art="fundo" alt="" loading="eager" decoding="async">
+  <svg class="sky-svg" viewBox="0 0 800 500" preserveAspectRatio="xMidYMin slice">
+    <defs>
+      <radialGradient id="swirl" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="#f7d154" stop-opacity=".9"/>
+        <stop offset="55%" stop-color="#7fb2e5" stop-opacity=".55"/>
+        <stop offset="100%" stop-color="#14264c" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+    <circle cx="150" cy="110" r="150" fill="url(#swirl)"/>
+    <circle cx="620" cy="80" r="190" fill="url(#swirl)"/>
+    <circle cx="430" cy="210" r="120" fill="url(#swirl)"/>
+    <g fill="#ffe9a8">
+      <circle cx="90" cy="60" r="3"/><circle cx="300" cy="40" r="2.5"/>
+      <circle cx="520" cy="150" r="3"/><circle cx="720" cy="190" r="2.5"/>
+      <circle cx="210" cy="200" r="2"/><circle cx="660" cy="30" r="2"/>
+    </g>
+  </svg>
+</div>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-flower" aria-hidden="true">🌻</span>
+    <div>
+      <h1>Vitor <span class="amp">&amp;</span> LENARA</h1>
+      <p class="subtitle">nossa galeria · girassóis de Van Gogh</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span class="local-seal" title="Tudo fica guardado neste aparelho">📱 Só neste aparelho</span>
+    <button id="profileBtn" class="chip-btn" type="button">Quem sou eu</button>
+  </div>
+</header>
+
+
+<main id="main">
+  <figure class="hero-art">
+    <img data-art="capa" alt="Girassóis, pintura de Vincent van Gogh" loading="eager" decoding="async">
+    <figcaption>Girassóis · Vincent van Gogh 🌻 para LENARA</figcaption>
+  </figure>
+  <!-- Stories -->
+  <section class="stories-wrap" aria-label="Stories">
+    <div id="storyBar" class="story-bar"></div>
+  </section>
+
+  <div class="search-row">
+    <label class="search-box">
+      <span aria-hidden="true">🔍</span>
+      <input id="searchInput" type="search" placeholder="Buscar foto, texto ou lugar…" autocomplete="off">
+    </label>
+  </div>
+
+  <section id="gallery" aria-live="polite"></section>
+
+  <section id="emptyState" class="empty" hidden>
+    <img class="empty-art" data-art="story" alt="A Noite Estrelada, pintura de Vincent van Gogh" loading="lazy" decoding="async">
+    <h2>Nada por aqui ainda</h2>
+    <p>Toque no botão <strong>+</strong> aqui embaixo e publique a primeira foto ou texto de vocês.</p>
+    <p class="empty-note">Sem internet? Pode publicar do mesmo jeito — fica guardado neste aparelho.</p>
+  </section>
+
+  <footer class="foot">
+    <img class="foot-art" data-art="rodape" alt="Detalhe de Girassóis, de Vincent van Gogh" loading="lazy" decoding="async">
+    <p>Feito para <strong>LENARA</strong> 🌻 · Vitor &amp; Lenara</p>
+    <p class="art-credit">Girassóis e A Noite Estrelada, Vincent van Gogh (domínio público, via Wikimedia Commons)</p>
+    <p class="local-note">📱 Tudo fica só neste aparelho. Para a Lenara ver o que você publicou (e você ver o dela), toque em <strong>Quem sou eu → Exportar cópia</strong>, mande o arquivo para ela e ela toca em <strong>Importar cópia</strong> — e vice-versa.</p>
+  </footer>
+</main>
+
+<nav class="bottom-nav" aria-label="Navegação principal">
+  <button id="tabGallery" class="nav-item active" type="button">
+    <span class="nav-icon" aria-hidden="true">🖼️</span><span>Galeria</span>
+  </button>
+  <button id="publishFab" class="fab" type="button" aria-label="Publicar">+</button>
+  <button id="tabFavs" class="nav-item" type="button">
+    <span class="nav-icon" aria-hidden="true">⭐</span><span>Favoritas</span>
+    <span id="favCount" class="fav-count" hidden>0</span>
+  </button>
+</nav>
+
+<div id="sheetBackdrop" class="backdrop" hidden></div>
+
+<!-- Folha inferior: publicar foto / texto / story -->
+<section id="publishSheet" class="sheet" hidden aria-label="Publicar">
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <h2>Publicar 🌻</h2>
+
+  <div class="type-tabs" role="tablist" aria-label="Tipo de publicação">
+    <button type="button" class="type-tab active" data-type="photo">📷 Foto</button>
+    <button type="button" class="type-tab" data-type="text">✍️ Texto</button>
+    <button type="button" class="type-tab" data-type="story">⭕ Story</button>
+  </div>
+
+  <div id="photoPane">
+    <div class="sheet-choices">
+      <label class="choice-card">
+        <span class="choice-icon" aria-hidden="true">📷</span>
+        <span>Tirar foto</span>
+        <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>
+      </label>
+      <label class="choice-card">
+        <span class="choice-icon" aria-hidden="true">🖼️</span>
+        <span>Da galeria</span>
+        <input id="galleryInput" type="file" accept="image/*" multiple hidden>
+      </label>
+    </div>
+    <div id="previewRow" class="preview-row" hidden></div>
+    <label class="field">Legenda
+      <input id="captionInput" type="text" maxlength="140" placeholder="Ex.: nosso dia no parque 🌻">
+    </label>
+    <div class="field-row">
+      <label class="field">Lugar
+        <input id="placeInput" type="text" maxlength="80" placeholder="Ex.: Cuiabá">
+      </label>
+      <label class="field">Data
+        <input id="dateInput" type="date">
+      </label>
+    </div>
+  </div>
+
+  <div id="textPane" hidden>
+    <label class="field">Seu texto
+      <textarea id="textInput" rows="5" maxlength="1000" placeholder="Escreva algo para a Lenara… 🌻"></textarea>
+    </label>
+    <div class="field-row">
+      <label class="field">Lugar (opcional)
+        <input id="textPlaceInput" type="text" maxlength="80" placeholder="Ex.: Cuiabá">
+      </label>
+      <label class="field">Data
+        <input id="textDateInput" type="date">
+      </label>
+    </div>
+  </div>
+
+  <div id="storyPane" hidden>
+    <p class="pane-note">Story dura <strong>24 horas</strong> e some sozinho. Foto ou vídeo curto.</p>
+    <div class="sheet-choices">
+      <label class="choice-card">
+        <span class="choice-icon" aria-hidden="true">🎥</span>
+        <span>Câmera</span>
+        <input id="storyCameraInput" type="file" accept="image/*,video/*" capture="environment" hidden>
+      </label>
+      <label class="choice-card">
+        <span class="choice-icon" aria-hidden="true">🖼️</span>
+        <span>Da galeria</span>
+        <input id="storyGalleryInput" type="file" accept="image/*,video/*" hidden>
+      </label>
+    </div>
+    <div id="storyPreview" class="story-preview" hidden></div>
+    <label class="field">Texto do story (opcional)
+      <input id="storyCaptionInput" type="text" maxlength="100" placeholder="Ex.: bom dia, Lenara 🌻">
+    </label>
+  </div>
+
+  <p id="publishAuthor" class="pane-note"></p>
+
+  <button id="publishBtn" class="primary-btn" type="button" disabled>Publicar</button>
+  <button id="cancelSheetBtn" class="ghost-btn" type="button">Cancelar</button>
+</section>
+
+<!-- Folha inferior: perfil deste aparelho + exportar/importar cópia -->
+<section id="profileSheet" class="sheet" hidden aria-label="Perfil deste aparelho">
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <img class="auth-art" data-art="conta" alt="Girassóis, pintura de Vincent van Gogh" loading="lazy" decoding="async">
+  <h2 id="profileTitle">Quem está usando este aparelho? 🌻</h2>
+  <p class="pane-note">Perfil deste aparelho. Não é login e não protege o conteúdo.</p>
+  <div class="sheet-choices">
+    <button id="profileVitor" class="choice-card profile-choice" type="button">
+      <span class="choice-icon" aria-hidden="true">🌻</span><span>Sou o Vitor</span>
+    </button>
+    <button id="profileLenara" class="choice-card profile-choice" type="button">
+      <span class="choice-icon" aria-hidden="true">🌻</span><span>Sou a Lenara</span>
+    </button>
+  </div>
+  <p id="profileCurrent" class="pane-note"></p>
+  <hr class="sheet-sep">
+  <h2>Trocar com o outro aparelho</h2>
+  <p class="pane-note">Exporte uma cópia (fotos e textos), mande o arquivo para o outro celular e importe lá. Importar junta sem apagar nada e sem duplicar.</p>
+  <button id="exportBtn" class="primary-btn" type="button">📤 Exportar cópia</button>
+  <label class="google-btn import-label">📥 Importar cópia
+    <input id="importInput" type="file" accept="application/json,.json" hidden>
+  </label>
+  <p id="copyInfo" class="pane-note"></p>
+  <button id="cancelProfileBtn" class="ghost-btn" type="button">Fechar</button>
+</section>
+
+<!-- Foto ampliada -->
+<section id="lightbox" class="lightbox" hidden aria-label="Foto ampliada">
+  <button id="lbClose" class="lb-btn lb-close" type="button" aria-label="Fechar">✕</button>
+  <button id="lbPrev" class="lb-btn lb-prev" type="button" aria-label="Foto anterior">‹</button>
+  <figure class="lb-figure">
+    <img id="lbImg" alt="">
+    <figcaption id="lbCaption"></figcaption>
+  </figure>
+  <button id="lbNext" class="lb-btn lb-next" type="button" aria-label="Próxima foto">›</button>
+  <div class="lb-actions">
+    <button id="lbFav" type="button">⭐ Favoritar</button>
+    <button id="lbShare" type="button">↗ Compartilhar</button>
+    <button id="lbEdit" type="button">✏️ Editar legenda</button>
+    <button id="lbDelete" type="button" class="danger">🗑️ Apagar</button>
+  </div>
+</section>
+
+<!-- Story tela cheia -->
+<section id="storyViewer" class="story-viewer" hidden aria-label="Story">
+  <div id="storyProgress" class="story-progress"></div>
+  <div class="story-head">
+    <span id="storyAuthor"></span>
+    <span id="storyTime"></span>
+    <button id="storyClose" type="button" aria-label="Fechar story">✕</button>
+  </div>
+  <div id="storyMedia" class="story-media"></div>
+  <p id="storyCaptionView" class="story-caption-view"></p>
+  <button id="storyPrevZone" class="story-zone left" type="button" aria-label="Story anterior"></button>
+  <button id="storyNextZone" class="story-zone right" type="button" aria-label="Próximo story"></button>
+  <button id="storyDelete" class="story-delete" type="button">🗑️ Apagar story</button>
+</section>
+
+<div id="snackbar" class="snackbar" role="status" hidden></div>
+
+<script src="../art.js"></script>
+<script src="../app.js"></script>
+</body>
+</html>

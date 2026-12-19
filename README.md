@@ -1,6 +1,7 @@
 # Vitor & Lenara — Galeria 🌻
 
-- 🌐 **Site no ar:** <https://vferreiras.github.io/galeria-lenara/>
+- 🌐 **Landing:** <https://vferreiras.github.io/galeria-lenara/>
+- 🌻 **Galeria (app):** <https://vferreiras.github.io/galeria-lenara/app/>
 - 💻 **Repositório:** <https://github.com/VferreiraS/galeria-lenara>
 
 Galeria do casal, inspirada em **Van Gogh e girassóis** (pinturas reais em
@@ -47,7 +48,8 @@ python3 -m http.server 8000
 
 | Arquivo | O que é |
 |---|---|
-| `index.html` | Página da galeria |
+| `index.html` + `landing.css` + `landing.js` | Landing premium (Apple × Van Gogh) |
+| `app/index.html` | Página da galeria (app instalável) |
 | `styles.css` | Visual Van Gogh/girassóis + interface Material |
 | `app.js` | Perfil local, publicar foto/texto/story, favoritas, busca, exportar/importar cópia |
 | `art.js` | Pinturas do Van Gogh embutidas (domínio público, via Wikimedia Commons) |

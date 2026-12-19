@@ -1,8 +1,10 @@
-/* Service worker — app 100% local, abre offline tipo StoK.
+/* Service worker — landing em / e app em /app/, 100% local, abre offline tipo StoK.
    Suba a versão do CACHE a cada publicação para o aparelho atualizar. */
-const CACHE = "galeria-lenara-v5";
+const CACHE = "galeria-lenara-v6";
 const ASSETS = [
-  "./", "./index.html", "./styles.css", "./app.js", "./art.js",
+  "./", "./index.html", "./landing.css", "./landing.js",
+  "./app/", "./app/index.html",
+  "./styles.css", "./app.js", "./art.js",
   "./manifest.webmanifest",
   "./icons/icon.svg", "./icons/icon-192.svg",
   "./icons/icon-maskable-512.svg", "./icons/apple-touch-icon.svg",
@@ -26,12 +28,14 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== location.origin) return; // nada externo: app local
   if (req.mode === "navigate") {
+    const isApp = url.pathname.includes("/app/");
+    const fallback = isApp ? "./app/index.html" : "./index.html";
     event.respondWith(
       fetch(req).then((res) => {
         const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put("./index.html", copy));
+        caches.open(CACHE).then((c) => c.put(fallback, copy));
         return res;
-      }).catch(() => caches.match("./index.html"))
+      }).catch(() => caches.match(fallback))
     );
     return;
   }

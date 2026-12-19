@@ -4,238 +4,216 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14264c">
-<meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
-<title>Vitor &amp; Lenara — Galeria 🌻</title>
+<meta name="description" content="Vitor e Lenara — nossa galeria, feita à mão e com girassóis. Fotos, textos e stories inspirados em Van Gogh. Funciona sem internet.">
+<title>Vitor &amp; Lenara — Nossa galeria 🌻</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.svg">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="landing.css">
+<script>
+/* App já instalado abre direto na galeria, sem passar pela landing. */
+if (window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone) {
+  location.replace("app/");
+}
+</script>
 </head>
 <body>
 
 <div class="sky" aria-hidden="true">
-  <img class="sky-art" data-art="fundo" alt="" loading="eager" decoding="async">
-  <svg class="sky-svg" viewBox="0 0 800 500" preserveAspectRatio="xMidYMin slice">
-    <defs>
-      <radialGradient id="swirl" cx="50%" cy="50%" r="50%">
-        <stop offset="0%" stop-color="#f7d154" stop-opacity=".9"/>
-        <stop offset="55%" stop-color="#7fb2e5" stop-opacity=".55"/>
-        <stop offset="100%" stop-color="#14264c" stop-opacity="0"/>
-      </radialGradient>
-    </defs>
-    <circle cx="150" cy="110" r="150" fill="url(#swirl)"/>
-    <circle cx="620" cy="80" r="190" fill="url(#swirl)"/>
-    <circle cx="430" cy="210" r="120" fill="url(#swirl)"/>
+  <img class="sky-art" data-art="fundo" alt="" decoding="async">
+  <svg class="spirals" viewBox="0 0 1200 700" preserveAspectRatio="xMidYMin slice" focusable="false">
+    <g fill="none" stroke="#7fb2e5" stroke-linecap="round">
+      <path class="spiral s1" d="M210 190 m-120 0 a120 120 0 1 1 120 120 a88 88 0 1 0 -88 -88 a58 58 0 1 1 58 58 a32 32 0 1 0 -32 -32"/>
+      <path class="spiral s2" d="M980 150 m-150 0 a150 150 0 1 1 150 150 a108 108 0 1 0 -108 -108 a70 70 0 1 1 70 70 a38 38 0 1 0 -38 -38"/>
+      <path class="spiral s3" d="M620 330 m-84 0 a84 84 0 1 1 84 84 a60 60 0 1 0 -60 -60 a38 38 0 1 1 38 38"/>
+    </g>
     <g fill="#ffe9a8">
-      <circle cx="90" cy="60" r="3"/><circle cx="300" cy="40" r="2.5"/>
-      <circle cx="520" cy="150" r="3"/><circle cx="720" cy="190" r="2.5"/>
-      <circle cx="210" cy="200" r="2"/><circle cx="660" cy="30" r="2"/>
+      <circle cx="120" cy="90" r="4"/><circle cx="430" cy="60" r="3"/>
+      <circle cx="760" cy="220" r="4"/><circle cx="1100" cy="300" r="3"/>
+      <circle cx="300" cy="300" r="3"/><circle cx="880" cy="60" r="3"/>
     </g>
   </svg>
 </div>
 
-<header class="topbar">
-  <div class="brand">
-    <span class="brand-flower" aria-hidden="true">🌻</span>
-    <div>
-      <h1>Vitor <span class="amp">&amp;</span> LENARA</h1>
-      <p class="subtitle">nossa galeria · girassóis de Van Gogh</p>
-    </div>
-  </div>
-  <div class="top-actions">
-    <span class="local-seal" title="Tudo fica guardado neste aparelho">📱 Só neste aparelho</span>
-    <button id="profileBtn" class="chip-btn" type="button">Quem sou eu</button>
-  </div>
+<header class="nav">
+  <a class="nav-brand" href="./" aria-label="Vitor e Lenara — início">
+    <img src="icons/icon.svg" alt="" width="30" height="30">
+    <span>Vitor <span class="amp">&amp;</span> Lenara</span>
+  </a>
+  <nav class="nav-links" aria-label="Seções">
+    <a href="#fotos">Fotos</a>
+    <a href="#modulos">Módulos</a>
+    <a href="#por-dentro">Por dentro</a>
+    <a href="#comecar">Como começar</a>
+  </nav>
+  <a class="btn btn-small" href="app/">Abrir a galeria</a>
 </header>
 
-
-<main id="main">
-  <figure class="hero-art">
-    <img data-art="capa" alt="Girassóis, pintura de Vincent van Gogh" loading="eager" decoding="async">
-    <figcaption>Girassóis · Vincent van Gogh 🌻 para LENARA</figcaption>
-  </figure>
-  <!-- Stories -->
-  <section class="stories-wrap" aria-label="Stories">
-    <div id="storyBar" class="story-bar"></div>
+<main>
+  <!-- Abertura -->
+  <section class="hero">
+    <p class="eyebrow reveal">Vitor &amp; Lenara · para LENARA</p>
+    <h1 class="reveal">Nossa galeria,<br>feita à mão<br>e com <span class="sun">girassóis.</span></h1>
+    <p class="hero-sub reveal">Fotos, textos e stories de vocês dois, numa parede inspirada em Van Gogh. Sem conta, sem senha — e funciona sem internet.</p>
+    <div class="hero-cta reveal">
+      <a class="btn btn-primary" href="app/">Abrir a galeria</a>
+      <a class="btn btn-ghost" href="#comecar">Como instalar</a>
+    </div>
+    <figure class="hero-art reveal">
+      <img data-art="capa" alt="Girassóis, pintura de Vincent van Gogh" decoding="async">
+      <figcaption>Girassóis · Vincent van Gogh</figcaption>
+    </figure>
   </section>
 
-  <div class="search-row">
-    <label class="search-box">
-      <span aria-hidden="true">🔍</span>
-      <input id="searchInput" type="search" placeholder="Buscar foto, texto ou lugar…" autocomplete="off">
-    </label>
+  <!-- Faixa que corre -->
+  <div class="marquee" aria-label="Fotos, textos, stories, favoritas e funciona sem internet">
+    <div class="marquee-track" aria-hidden="true">
+      <span>Fotos</span><i></i><span>Textos</span><i></i><span>Stories</span><i></i><span>Favoritas</span><i></i><span>Funciona sem internet</span><i></i>
+      <span>Fotos</span><i></i><span>Textos</span><i></i><span>Stories</span><i></i><span>Favoritas</span><i></i><span>Funciona sem internet</span><i></i>
+    </div>
   </div>
 
-  <section id="gallery" aria-live="polite"></section>
-
-  <section id="emptyState" class="empty" hidden>
-    <img class="empty-art" data-art="story" alt="A Noite Estrelada, pintura de Vincent van Gogh" loading="lazy" decoding="async">
-    <h2>Nada por aqui ainda</h2>
-    <p>Toque no botão <strong>+</strong> aqui embaixo e publique a primeira foto ou texto de vocês.</p>
-    <p class="empty-note">Sem internet? Pode publicar do mesmo jeito — fica guardado neste aparelho.</p>
+  <!-- História simples -->
+  <section class="section story" id="fotos">
+    <p class="eyebrow reveal">Um lugar só de vocês</p>
+    <h2 class="reveal">Guardar.<br>Escrever.<br><span class="sun">Relembrar.</span></h2>
+    <div class="chapters">
+      <article class="chapter reveal">
+        <p class="chapter-num">01</p>
+        <h3>Guardar</h3>
+        <p>As fotos de vocês penduradas como telas, com legenda, lugar e data — agrupadas por mês, como uma parede que cresce.</p>
+      </article>
+      <article class="chapter reveal">
+        <p class="chapter-num">02</p>
+        <h3>Escrever</h3>
+        <p>Textos curtos ou longos, publicados na mesma linha do tempo das fotos. Um recado também é memória.</p>
+      </article>
+      <article class="chapter reveal">
+        <p class="chapter-num">03</p>
+        <h3>Relembrar</h3>
+        <p>Stories de foto ou vídeo que somem em 24 horas, favoritas marcadas com estrela e busca para achar qualquer momento.</p>
+      </article>
+    </div>
   </section>
 
-  <footer class="foot">
-    <img class="foot-art" data-art="rodape" alt="Detalhe de Girassóis, de Vincent van Gogh" loading="lazy" decoding="async">
-    <p>Feito para <strong>LENARA</strong> 🌻 · Vitor &amp; Lenara</p>
-    <p class="art-credit">Girassóis e A Noite Estrelada, Vincent van Gogh (domínio público, via Wikimedia Commons)</p>
-    <p class="local-note">📱 Tudo fica só neste aparelho. Para a Lenara ver o que você publicou (e você ver o dela), toque em <strong>Quem sou eu → Exportar cópia</strong>, mande o arquivo para ela e ela toca em <strong>Importar cópia</strong> — e vice-versa.</p>
-    <p class="local-note">📱 Tudo fica só neste aparelho. Para a Lenara ver o que você publicou (e você ver o dela), toque em <strong>Quem sou eu → Exportar cópia</strong>, mande o arquivo para ela e ela toca em <strong>Importar cópia</strong> — e vice-versa.</p>
-  </footer>
+  <!-- Demonstração -->
+  <section class="section demo">
+    <p class="eyebrow reveal">A galeria por dentro</p>
+    <h2 class="reveal">Feita para o<br>celular dela.</h2>
+    <p class="section-sub reveal">Interface pensada para Android: botão de publicar ao alcance do polegar, folha inferior com câmera e galeria, deslizar entre fotos.</p>
+
+    <div class="demo-pills reveal" role="group" aria-label="Escolher tela da demonstração">
+      <button type="button" class="pill" data-demo="fotos" aria-pressed="true">Fotos</button>
+      <button type="button" class="pill" data-demo="textos" aria-pressed="false">Textos</button>
+      <button type="button" class="pill" data-demo="stories" aria-pressed="false">Stories</button>
+    </div>
+
+    <div class="phone reveal" aria-live="polite">
+      <div class="phone-notch" aria-hidden="true"></div>
+      <div class="phone-head">
+        <img src="icons/icon.svg" alt="" width="26" height="26">
+        <div><strong>Vitor &amp; LENARA</strong><small>nossa galeria · girassóis de Van Gogh</small></div>
+        <span class="phone-seal">Só neste aparelho</span>
+      </div>
+
+      <div class="phone-screen" data-screen="fotos">
+        <div class="mock-stories" aria-hidden="true">
+          <span class="ring"><img data-art="rodape" alt=""></span>
+          <span class="ring"><img data-art="story" alt=""></span>
+          <span class="ring ring-add">+</span>
+        </div>
+        <figure class="mock-card">
+          <img data-art="capa" alt="Girassóis, pintura de Vincent van Gogh">
+          <figcaption>nosso dia de girassóis 🌻</figcaption>
+        </figure>
+        <figure class="mock-card mock-card-small">
+          <img data-art="story" alt="A Noite Estrelada, pintura de Vincent van Gogh">
+          <figcaption>céu de Van Gogh</figcaption>
+        </figure>
+      </div>
+
+      <div class="phone-screen" data-screen="textos" hidden>
+        <article class="mock-text">
+          <p class="mock-author">Lenara</p>
+          <p>Escreva aqui o que a foto não conta. Um recado também é memória. 🌻</p>
+        </article>
+        <article class="mock-text">
+          <p class="mock-author">Vitor</p>
+          <p>Textos ficam na mesma linha do tempo das fotos, agrupados por mês.</p>
+        </article>
+      </div>
+
+      <div class="phone-screen phone-story" data-screen="stories" hidden>
+        <img data-art="story" alt="A Noite Estrelada em tela cheia, como num story">
+        <div class="mock-progress" aria-hidden="true"><i class="done"></i><i class="doing"></i><i></i></div>
+        <p class="mock-story-cap">story de 24 horas ✨</p>
+      </div>
+
+      <nav class="phone-nav" aria-hidden="true">
+        <span class="on">Galeria</span><span class="phone-fab">+</span><span>Favoritas</span>
+      </nav>
+    </div>
+    <p class="demo-note reveal" id="demoNote">Fotos como telas, com legenda manuscrita.</p>
+  </section>
+
+  <!-- Módulos -->
+  <section class="section" id="modulos">
+    <p class="eyebrow reveal">Módulos</p>
+    <h2 class="reveal">Tudo que importa.<br>Nada além.</h2>
+    <div class="bento">
+      <article class="tile tile-big reveal">
+        <img data-art="conta" alt="Girassóis, pintura de Vincent van Gogh" loading="lazy" decoding="async">
+        <div><h3>Fotos</h3><p>Várias de uma vez, da câmera ou da galeria, com legenda, lugar e data.</p></div>
+      </article>
+      <article class="tile reveal"><h3>Textos</h3><p>Recados e histórias na linha do tempo, ao lado das fotos.</p></article>
+      <article class="tile reveal"><h3>Stories</h3><p>Foto ou vídeo curto em tela cheia. Some sozinho em 24 horas.</p></article>
+      <article class="tile reveal"><h3>Favoritas</h3><p>Estrela nos momentos que vocês mais amam, com contador.</p></article>
+      <article class="tile reveal"><h3>Busca</h3><p>Ache por legenda, texto ou lugar, direto no aparelho.</p></article>
+      <article class="tile reveal"><h3>Exportar cópia</h3><p>Um arquivo com fotos e textos para trocar entre os dois celulares.</p></article>
+      <article class="tile reveal"><h3>Sem internet</h3><p>Abre, publica e guarda offline. Como deve ser.</p></article>
+    </div>
+  </section>
+
+  <!-- Por dentro -->
+  <section class="section" id="por-dentro">
+    <p class="eyebrow reveal">Por dentro</p>
+    <h2 class="reveal">Simples por fora.<br><span class="sun">Honesto</span> por dentro.</h2>
+    <p class="honest reveal">Suas fotos ficam neste aparelho. Para trocar com a outra pessoa, use Exportar cópia.</p>
+    <div class="inside">
+      <article class="reveal"><h3>Sem servidor</h3><p>Nenhuma nuvem, nenhuma conta, nenhuma senha. O perfil é só um nome neste aparelho: Vitor ou Lenara.</p></article>
+      <article class="reveal"><h3>Offline de verdade</h3><p>Service worker e banco local guardam tudo no celular. Publicar sem internet funciona igual.</p></article>
+      <article class="reveal"><h3>Troca por arquivo</h3><p>Exportar gera uma cópia; importar junta sem apagar nada e sem duplicar o que já existe.</p></article>
+      <article class="reveal"><h3>Pinturas reais</h3><p>Girassóis e A Noite Estrelada, de Vincent van Gogh, em domínio público via Wikimedia Commons.</p></article>
+    </div>
+  </section>
+
+  <!-- Como começar -->
+  <section class="section" id="comecar">
+    <p class="eyebrow reveal">Como começar</p>
+    <h2 class="reveal">Três toques<br>e é de vocês.</h2>
+    <ol class="steps">
+      <li class="reveal"><span>1</span><h3>Abra no Chrome</h3><p>No Android, abra esta página no navegador Chrome.</p></li>
+      <li class="reveal"><span>2</span><h3>Adicione à tela inicial</h3><p>Toque nos três pontinhos <strong>⋮</strong> e em <strong>Adicionar à tela inicial</strong> (ou Instalar app).</p></li>
+      <li class="reveal"><span>3</span><h3>Escolha quem é você</h3><p>Abra a galeria e toque em <strong>Vitor</strong> ou <strong>Lenara</strong>. Pronto: publique a primeira foto.</p></li>
+    </ol>
+    <div class="hero-cta reveal">
+      <a class="btn btn-primary" href="app/">Abrir a galeria</a>
+    </div>
+  </section>
 </main>
 
-<nav class="bottom-nav" aria-label="Navegação principal">
-  <button id="tabGallery" class="nav-item active" type="button">
-    <span class="nav-icon" aria-hidden="true">🖼️</span><span>Galeria</span>
-  </button>
-  <button id="publishFab" class="fab" type="button" aria-label="Publicar">+</button>
-  <button id="tabFavs" class="nav-item" type="button">
-    <span class="nav-icon" aria-hidden="true">⭐</span><span>Favoritas</span>
-    <span id="favCount" class="fav-count" hidden>0</span>
-  </button>
-</nav>
+<footer class="foot">
+  <img class="foot-art" data-art="rodape" alt="Detalhe de Girassóis, de Vincent van Gogh" loading="lazy" decoding="async">
+  <p class="foot-main">Feito com carinho por Vitor e Lenara · Inspirado em Van Gogh</p>
+  <p>Girassóis e A Noite Estrelada, Vincent van Gogh (domínio público, via Wikimedia Commons)</p>
+  <nav aria-label="Links do rodapé">
+    <a href="app/">Abrir a galeria</a>
+    <a href="#comecar">Como instalar</a>
+    <a href="https://github.com/VferreiraS/galeria-lenara">Código no GitHub</a>
+  </nav>
+</footer>
 
-<div id="sheetBackdrop" class="backdrop" hidden></div>
-
-<!-- Folha inferior: publicar foto / texto / story -->
-<section id="publishSheet" class="sheet" hidden aria-label="Publicar">
-  <div class="sheet-handle" aria-hidden="true"></div>
-  <h2>Publicar 🌻</h2>
-
-  <div class="type-tabs" role="tablist" aria-label="Tipo de publicação">
-    <button type="button" class="type-tab active" data-type="photo">📷 Foto</button>
-    <button type="button" class="type-tab" data-type="text">✍️ Texto</button>
-    <button type="button" class="type-tab" data-type="story">⭕ Story</button>
-  </div>
-
-  <div id="photoPane">
-    <div class="sheet-choices">
-      <label class="choice-card">
-        <span class="choice-icon" aria-hidden="true">📷</span>
-        <span>Tirar foto</span>
-        <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>
-      </label>
-      <label class="choice-card">
-        <span class="choice-icon" aria-hidden="true">🖼️</span>
-        <span>Da galeria</span>
-        <input id="galleryInput" type="file" accept="image/*" multiple hidden>
-      </label>
-    </div>
-    <div id="previewRow" class="preview-row" hidden></div>
-    <label class="field">Legenda
-      <input id="captionInput" type="text" maxlength="140" placeholder="Ex.: nosso dia no parque 🌻">
-    </label>
-    <div class="field-row">
-      <label class="field">Lugar
-        <input id="placeInput" type="text" maxlength="80" placeholder="Ex.: Cuiabá">
-      </label>
-      <label class="field">Data
-        <input id="dateInput" type="date">
-      </label>
-    </div>
-  </div>
-
-  <div id="textPane" hidden>
-    <label class="field">Seu texto
-      <textarea id="textInput" rows="5" maxlength="1000" placeholder="Escreva algo para a Lenara… 🌻"></textarea>
-    </label>
-    <div class="field-row">
-      <label class="field">Lugar (opcional)
-        <input id="textPlaceInput" type="text" maxlength="80" placeholder="Ex.: Cuiabá">
-      </label>
-      <label class="field">Data
-        <input id="textDateInput" type="date">
-      </label>
-    </div>
-  </div>
-
-  <div id="storyPane" hidden>
-    <p class="pane-note">Story dura <strong>24 horas</strong> e some sozinho. Foto ou vídeo curto.</p>
-    <div class="sheet-choices">
-      <label class="choice-card">
-        <span class="choice-icon" aria-hidden="true">🎥</span>
-        <span>Câmera</span>
-        <input id="storyCameraInput" type="file" accept="image/*,video/*" capture="environment" hidden>
-      </label>
-      <label class="choice-card">
-        <span class="choice-icon" aria-hidden="true">🖼️</span>
-        <span>Da galeria</span>
-        <input id="storyGalleryInput" type="file" accept="image/*,video/*" hidden>
-      </label>
-    </div>
-    <div id="storyPreview" class="story-preview" hidden></div>
-    <label class="field">Texto do story (opcional)
-      <input id="storyCaptionInput" type="text" maxlength="100" placeholder="Ex.: bom dia, Lenara 🌻">
-    </label>
-  </div>
-
-  <p id="publishAuthor" class="pane-note"></p>
-
-  <button id="publishBtn" class="primary-btn" type="button" disabled>Publicar</button>
-  <button id="cancelSheetBtn" class="ghost-btn" type="button">Cancelar</button>
-</section>
-
-<!-- Folha inferior: perfil deste aparelho + exportar/importar cópia -->
-<section id="profileSheet" class="sheet" hidden aria-label="Perfil deste aparelho">
-  <div class="sheet-handle" aria-hidden="true"></div>
-  <img class="auth-art" data-art="conta" alt="Girassóis, pintura de Vincent van Gogh" loading="lazy" decoding="async">
-  <h2 id="profileTitle">Quem está usando este aparelho? 🌻</h2>
-  <p class="pane-note">Perfil deste aparelho. Não é login e não protege o conteúdo.</p>
-  <div class="sheet-choices">
-    <button id="profileVitor" class="choice-card profile-choice" type="button">
-      <span class="choice-icon" aria-hidden="true">🌻</span><span>Sou o Vitor</span>
-    </button>
-    <button id="profileLenara" class="choice-card profile-choice" type="button">
-      <span class="choice-icon" aria-hidden="true">🌻</span><span>Sou a Lenara</span>
-    </button>
-  </div>
-  <p id="profileCurrent" class="pane-note"></p>
-  <hr class="sheet-sep">
-  <h2>Trocar com o outro aparelho</h2>
-  <p class="pane-note">Exporte uma cópia (fotos e textos), mande o arquivo para o outro celular e importe lá. Importar junta sem apagar nada e sem duplicar.</p>
-  <button id="exportBtn" class="primary-btn" type="button">📤 Exportar cópia</button>
-  <label class="google-btn import-label">📥 Importar cópia
-    <input id="importInput" type="file" accept="application/json,.json" hidden>
-  </label>
-  <p id="copyInfo" class="pane-note"></p>
-  <button id="cancelProfileBtn" class="ghost-btn" type="button">Fechar</button>
-</section>
-
-<!-- Foto ampliada -->
-<section id="lightbox" class="lightbox" hidden aria-label="Foto ampliada">
-  <button id="lbClose" class="lb-btn lb-close" type="button" aria-label="Fechar">✕</button>
-  <button id="lbPrev" class="lb-btn lb-prev" type="button" aria-label="Foto anterior">‹</button>
-  <figure class="lb-figure">
-    <img id="lbImg" alt="">
-    <figcaption id="lbCaption"></figcaption>
-  </figure>
-  <button id="lbNext" class="lb-btn lb-next" type="button" aria-label="Próxima foto">›</button>
-  <div class="lb-actions">
-    <button id="lbFav" type="button">⭐ Favoritar</button>
-    <button id="lbShare" type="button">↗ Compartilhar</button>
-    <button id="lbEdit" type="button">✏️ Editar legenda</button>
-    <button id="lbDelete" type="button" class="danger">🗑️ Apagar</button>
-  </div>
-</section>
-
-<!-- Story tela cheia -->
-<section id="storyViewer" class="story-viewer" hidden aria-label="Story">
-  <div id="storyProgress" class="story-progress"></div>
-  <div class="story-head">
-    <span id="storyAuthor"></span>
-    <span id="storyTime"></span>
-    <button id="storyClose" type="button" aria-label="Fechar story">✕</button>
-  </div>
-  <div id="storyMedia" class="story-media"></div>
-  <p id="storyCaptionView" class="story-caption-view"></p>
-  <button id="storyPrevZone" class="story-zone left" type="button" aria-label="Story anterior"></button>
-  <button id="storyNextZone" class="story-zone right" type="button" aria-label="Próximo story"></button>
-  <button id="storyDelete" class="story-delete" type="button">🗑️ Apagar story</button>
-</section>
-
-<div id="snackbar" class="snackbar" role="status" hidden></div>
-
-<script src="art.js"></script>
-<script src="app.js"></script>
+<script src="art.js" defer></script>
+<script src="landing.js" defer></script>
 </body>
 </html>
