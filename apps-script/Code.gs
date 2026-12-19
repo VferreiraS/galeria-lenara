@@ -186,6 +186,15 @@ function artePoesia_(dados, indice) {
   var i = ((indice % artes.length) + artes.length) % artes.length;
   return artes[i];
 }
+function htmlAcrostico_(poesia) {
+  if (!poesia.acrostico) return '';
+  var linhas = String(poesia.acrostico).split('\n').map(function (linha) {
+    return '<p style="font-family:Georgia,serif;font-size:18px;line-height:1.65;color:#26355c;margin:0;"><strong style="color:#b07d10;font-size:21px;">' +
+      escaparHtml_(linha.charAt(0)) + '</strong>' + escaparHtml_(linha.slice(1)) + '</p>';
+  }).join('');
+  return '<div style="margin:22px 0 4px;padding:16px 18px;border:2px solid #f5b921;border-radius:18px;background:#fff3cf;">' +
+    '<p style="font-family:Georgia,serif;font-weight:bold;letter-spacing:3px;text-align:center;color:#b07d10;margin:0 0 10px;">🌻 L · E · N · A · R · A 🌻</p>' + linhas + '</div>';
+}
 function htmlPoesia_(poesia, arte, saudacao) {
   var tpl = "<!doctype html>
 <html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">
@@ -204,6 +213,7 @@ function htmlPoesia_(poesia, arte, saudacao) {
 <tr><td style=\"padding:14px 38px 8px;background:#fff8e6;\">
 <p style=\"font-family:Georgia,'Times New Roman',serif;font-size:19px;color:#3d2c00;margin:0 0 16px;\">{{SAUDACAO}}, Lenara! 🌻</p>
 <p style=\"font-family:Georgia,'Times New Roman',serif;font-size:21px;line-height:1.75;color:#26355c;margin:0;white-space:pre-wrap;\">{{TEXTO}}</p>
+{{ACROSTICO}}
 <p style=\"font-family:'Segoe Script','Brush Script MT',cursive;font-size:26px;color:#b07d10;margin:26px 0 4px;\">— Vitor, para Lenara 💛</p>
 </td></tr>
 <tr><td align=\"center\" style=\"padding:18px 30px 30px;background:#fff8e6;\">
@@ -221,7 +231,8 @@ function htmlPoesia_(poesia, arte, saudacao) {
             .split('{{TEXTO}}').join(escaparHtml_(poesia.texto))
             .split('{{ARTE_URL}}').join(arte.url)
             .split('{{ARTE_TITULO}}').join(escaparHtml_(arte.titulo))
-            .split('{{ARTE_CREDITO}}').join(escaparHtml_(arte.credito));
+            .split('{{ARTE_CREDITO}}').join(escaparHtml_(arte.credito))
+            .split('{{ACROSTICO}}').join(htmlAcrostico_(poesia));
 }
 function enviarPoesia_(poesia, para, arte, saudacao) {
   MailApp.sendEmail({

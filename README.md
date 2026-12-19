@@ -198,3 +198,10 @@ fica em `artes` dentro de `poesias.json`; a obra do dia é
 As URLs das artes usam thumbnail Wikimedia de **500px** (tamanho
 aceito; 800px retornava erro e a foto não carregava no Gmail).
 Todas as 14 obras testadas com resposta de imagem.
+
+## v36 — Acrósticos LENARA alternando 🌻
+
+Em dias alternados, a poesia vem com acróstico **L·E·N·A·R·A**
+(iniciais douradas no cartão do site e no e-mail), no estilo do
+cartão dela. Campo `acrostico` em `poesias.json` (183 dias com,
+182 sem); modelo do e-mail com {{ACROSTICO}}.
