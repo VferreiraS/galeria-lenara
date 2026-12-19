@@ -1127,9 +1127,62 @@ async function updateApp() {
   location.reload();
 }
 
+
+/* Pull-to-refresh: puxar para baixo no topo atualiza (SW + dados/sync) */
+function setupPullRefresh() {
+  const box = $("pullRefresh"), flower = $("pullFlower"), text = $("pullText");
+  if (!box) return;
+  let startY = null, pulling = false, dist = 0, refreshing = false;
+  const THRESHOLD = 78;
+  const reset = () => { pulling = false; dist = 0; box.style.transform = ""; box.classList.remove("ready"); };
+  document.addEventListener("touchstart", (e) => {
+    if (refreshing || !authorized || window.scrollY > 2) { startY = null; return; }
+    if (!$("chatPanel").hidden || !$("lightbox").hidden || !$("storyViewer").hidden ||
+        !$("publishSheet").hidden || !$("profileSheet").hidden) { startY = null; return; }
+    startY = e.changedTouches[0].clientY; pulling = false; dist = 0;
+  }, { passive: true });
+  document.addEventListener("touchmove", (e) => {
+    if (startY === null || refreshing) return;
+    dist = e.changedTouches[0].clientY - startY;
+    if (dist > 12 && window.scrollY <= 2) {
+      pulling = true;
+      const shown = Math.min(96, dist * 0.55);
+      box.style.transform = "translate(-50%," + shown + "px)";
+      flower.style.transform = "rotate(" + (dist * 2.2) + "deg) scale(" + Math.min(1.25, 0.8 + dist / 220) + ")";
+      const ready = dist >= THRESHOLD;
+      box.classList.toggle("ready", ready);
+      text.textContent = ready ? "Solte para atualizar 🌻" : "Puxe para atualizar";
+      if (e.cancelable) e.preventDefault();
+    } else if (dist < -8) { startY = null; reset(); }
+  }, { passive: false });
+  document.addEventListener("touchend", async () => {
+    if (startY === null) return;
+    const should = pulling && dist >= THRESHOLD;
+    startY = null;
+    if (!should) { reset(); return; }
+    refreshing = true;
+    box.classList.add("refreshing");
+    box.style.transform = "translate(-50%,72px)";
+    text.textContent = "Atualizando…";
+    vibrate(20);
+    try {
+      if ("serviceWorker" in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg && reg.update) await reg.update();
+      }
+      items = await idbAll();
+      purgeExpiredStories();
+      render(); renderChat();
+      if (window.GaleriaSync) GaleriaSync.flush();
+      snackbar("Atualizado 🌻");
+    } catch (e) { snackbar("Não consegui atualizar. Confira a internet."); }
+    setTimeout(() => { refreshing = false; box.classList.remove("refreshing"); reset(); }, 650);
+  }, { passive: true });
+}
+
 /* ---------------- Início ---------------- */
 (async function start() {
-  bind();
+  bind(); setupPullRefresh();
   // perfil: IndexedDB; migra o perfil antigo do localStorage, se houver
   try { profile = (await metaGet("perfil")) || { role: null }; } catch (e) { profile = { role: null }; }
   if (!profile.role) {
