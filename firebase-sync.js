@@ -99,7 +99,7 @@
     var out = {};
     ["id","type","caption","text","place","date","author","favorite",
      "deleted","mediaType","lat","lng","expiresAt","createdAt","updatedAt","thumb","targetId","readBy","seenAt",
-     "dataUrl","mime","bio","musicIdx","archived","hideLikes","commentsOff","pinned","pinnedAt","carouselId","carouselIndex"].forEach(function (k) {
+     "dataUrl","mime","bio","musicIdx","archived","hideLikes","commentsOff","pinned","pinnedAt","carouselId","carouselIndex","replyTo","replyText","replyAuthor","kind","durationMs","fileName","fileSize"].forEach(function (k) {
        if (item[k] !== undefined) out[k] = item[k];
      });
     return out;
@@ -136,7 +136,15 @@
   }
   async function prepareForRemote(item) {
     var data = cleanForRemote(item);
-    if (data.dataUrl) data.dataUrl = await compressDataUrl(data.dataUrl);
+    /* Áudio/arquivo NUNCA passam pelo compressor de imagem (apagaria o conteúdo).
+       Mídia já sincronizada não re-sobe no "visto" (readBy): só os campos leves. */
+    if (item.mediaSynced && !item.deleted && (item.kind === "audio" || item.mediaType === "file" || item.mediaType === "image") && item.type === "chat") {
+      delete data.dataUrl; delete data.thumb;
+    } else if (item.deleted && item.type === "chat") {
+      data.dataUrl = ""; data.thumb = "";
+    } else if (data.dataUrl && item.kind !== "audio" && item.mediaType !== "file") {
+      data.dataUrl = await compressDataUrl(data.dataUrl);
+    }
     /* thumb pequena já cabe; se estourar junto, a foto principal basta */
     if (data.thumb && data.dataUrl &&
         data.thumb.length + data.dataUrl.length > MAX_DOC_IMAGE) data.thumb = "";
@@ -161,6 +169,7 @@
           if (item.type === "chat") data.authorEmail = user.email;
           await db.collection(col).doc(item.id).set(data, { merge: true });
           item.pendingSync = false;
+          if (item.type === "chat" && item.dataUrl) item.mediaSynced = true;
           await hooks.saveItem(item);
         } catch (e) {
           /* fica na fila; diagnóstico com código e coleção na tela */
@@ -168,7 +177,12 @@
         }
       }
       if (pending.length) status("☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado");
-    } finally { flushing = false; }
+    } finally {
+      flushing = false;
+      /* Item criado durante o flush não fica parado até o próximo gatilho. */
+      if (hooks && hooks.getItems().some(function (i) { return i.pendingSync; }) && navigator.onLine !== false)
+        setTimeout(function () { flush(); }, 400);
+    }
   }
   function listen() {
     unsub.forEach(function (u) { u(); }); unsub = [];

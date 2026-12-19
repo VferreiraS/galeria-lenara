@@ -10,7 +10,7 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.svg">
-<link rel="stylesheet" href="../styles.css?v=40">
+<link rel="stylesheet" href="../styles.css?v=41">
 </head>
 <body class="locked">
 
@@ -37,7 +37,7 @@
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v40</p></div>
+  <p class="app-version">versão v41</p></div>
 </section>
 
 <div class="sky" aria-hidden="true">
@@ -155,7 +155,6 @@
   <div class="amb-meta"><strong id="ambTitle">Som ambiente</strong><span id="ambArtist">toque ▶ para ouvir</span>
     <input id="ambSeek" type="range" min="0" max="100" value="0" aria-label="Progresso da música"></div>
   <input id="ambVolume" type="range" min="0" max="100" value="70" aria-label="Volume">
-  <details class="amb-credits"><summary>Créditos</summary><div id="ambCredits"></div></details>
   <audio id="ambAudio" preload="none"></audio>
 </section>
 <nav class="bottom-nav" aria-label="Navegação principal">
@@ -167,13 +166,38 @@
 </nav>
 
 <section id="chatPanel" class="chat-panel" hidden aria-label="Chat do casal">
+  <img class="chat-art" data-art="conta" alt="" aria-hidden="true" decoding="async">
   <header class="chat-head"><span id="chatAvatar" class="avatar">🌻</span><div class="chat-title"><strong id="chatName">Lenara</strong><span id="chatStatus">sincronizado entre vocês</span></div>
     <button id="chatClose" type="button" aria-label="Fechar chat">✕</button></header>
   <div id="chatMessages" class="chat-messages" aria-live="polite"></div>
+  <div id="chatReplyPreview" class="chat-reply-preview" hidden>
+    <div class="chat-reply-preview-body"><strong id="chatReplyAuthor"></strong><span id="chatReplyText"></span></div>
+    <button id="chatReplyCancel" type="button" aria-label="Cancelar resposta">✕</button>
+  </div>
+  <div id="chatAttachMenu" class="chat-attach-menu" hidden>
+    <label>📷 Câmera<input id="chatCameraInput" type="file" accept="image/*" capture="environment" hidden></label>
+    <label>🖼️ Galeria<input id="chatGalleryInput" type="file" accept="image/*" multiple hidden></label>
+    <label>📎 Arquivo<input id="chatFileInput" type="file" hidden accept=".pdf,.txt,.md,.csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.mp3,.m4a,.ogg"></label>
+  </div>
+  <div id="chatRecordBar" class="chat-record-bar" hidden>
+    <span id="chatRecDot" class="chat-rec-dot" aria-hidden="true">●</span>
+    <span id="chatRecTime">0:00 / 1:00</span>
+    <button id="chatRecPlay" type="button" aria-label="Ouvir prévia" hidden>▶</button>
+    <button id="chatRecCancel" type="button" aria-label="Descartar áudio">🗑️</button>
+    <button id="chatRecStop" type="button" aria-label="Parar gravação">■</button>
+    <button id="chatRecSend" type="button" aria-label="Enviar áudio" hidden>➤</button>
+  </div>
   <form id="chatForm" class="chat-form">
+    <button type="button" id="chatAttachBtn" aria-label="Anexar foto ou arquivo" aria-expanded="false">＋</button>
     <input id="chatInput" type="text" maxlength="1000" placeholder="Mensagem para o seu amor… 🌻" autocomplete="off">
+    <button type="button" id="chatMicBtn" aria-label="Gravar áudio">🎤</button>
     <button type="submit" aria-label="Enviar mensagem">➤</button>
   </form>
+</section>
+<section id="chatPhotoViewer" class="chat-photo-viewer" hidden aria-label="Foto do chat ampliada">
+  <button id="chatPhotoClose" type="button" aria-label="Fechar foto">✕</button>
+  <img id="chatPhotoImg" alt="Foto enviada no chat">
+  <p id="chatPhotoCaption"></p>
 </section>
 
 <section id="notifPanel" class="chat-panel notif-panel" hidden aria-label="Notificações">
@@ -205,7 +229,8 @@
       <label class="cfg-toggle"><span>Aviso por e-mail (máx. 1 a cada 30 min)</span><input id="prefEmail" type="checkbox" checked></label>
       <button id="cfgNotifOpen" class="google-btn" type="button">Ver notificações</button>
     </div>
-    <button class="cfg-row" type="button" data-cfg="sound" data-search="som ambiente musica"><span class="cfg-ico">🎵</span><span class="cfg-label">Som ambiente</span><span class="cfg-chev">›</span></button>
+    <button class="cfg-row" type="button" data-cfg="sound" data-search="som ambiente musica creditos"><span class="cfg-ico">🎵</span><span class="cfg-label">Som ambiente<small>toque no 🎵 do topo para tocar/pausar</small></span><span class="cfg-chev">›</span></button>
+    <div id="cfgSound" class="cfg-expand" hidden><p>🎵 Sem barra na tela: o botão 🎵 do topo toca e pausa. Créditos das faixas:</p><div id="ambCredits"></div></div>
     <button class="cfg-row" type="button" data-cfg="appearance" data-search="modo escuro tema aparencia noite dark"><span class="cfg-ico">🌙</span><span class="cfg-label">Modo escuro</span><span class="cfg-value" id="cfgDarkValue">Desligado</span><span class="cfg-chev">›</span></button>
     <div id="cfgAppearance" class="cfg-expand" hidden>
       <label class="cfg-toggle"><span>🌙 Modo escuro</span><input id="prefDark" type="checkbox"></label>
@@ -219,7 +244,7 @@
     <button class="cfg-row" type="button" data-cfg="switch" data-search="trocar conta outro email"><span class="cfg-ico">⇄</span><span class="cfg-label">Trocar de conta</span><span class="cfg-chev">›</span></button>
     <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev">›</span></button>
-    <p class="cfg-version">V&amp;L · versão v40 🌻</p>
+    <p class="cfg-version">V&amp;L · versão v41 🌻</p>
   </div>
 </section>
 
@@ -397,9 +422,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="../firebase-config.js?v=40"></script>
-<script src="../firebase-sync.js?v=40"></script>
-<script src="../poesias.js?v=40"></script>
-<script src="../app.js?v=40"></script>
+<script src="../firebase-config.js?v=41"></script>
+<script src="../firebase-sync.js?v=41"></script>
+<script src="../poesias.js?v=41"></script>
+<script src="../app.js?v=41"></script>
 </body>
 </html>

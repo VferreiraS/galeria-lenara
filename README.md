@@ -11,6 +11,11 @@ inferior com câmera/galeria, fotos agrupadas por mês, deslizar entre fotos e
 favoritas. Dá para publicar **fotos, textos e stories** (foto, some
 em 24h, tela cheia com progresso) e conversar no **chat do casal**.
 
+## v41 — Chat completo 🌻💬
+
+- Avatar do chat redondo (era oval), fundo Girassóis de Van Gogh, responder citando (↩), áudio gravado (máx. 60s, prévia antes de enviar), foto da galeria/câmera e arquivo (máx. 650 KB) — tudo sincronizado entre os dois aparelhos dentro dos limites do Firestore, sem Storage/Blaze.
+- Barra de música removida da tela: só o botão 🎵 do topo toca/pausa; créditos em Configurações → Som ambiente.
+
 ## Sincronização entre aparelhos (Firebase) — ligado (v18)
 
 Projeto Firebase **separado** `galeria-lenara` criado no plano **Spark
