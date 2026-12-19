@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fixture — câmera retrô v56 (só testes)</title>
+<link rel="stylesheet" href="../styles.css?v=56">
+</head>
+<body>
+<main>
+  <h1>Fixture da câmera retrô (quality-tests)</h1>
+  <p>Página só para o teste headless <code>camera.spec.mjs</code>: carrega
+  <code>camera-fx.js</code> + <code>camera.js</code> fora do app (sem login/Firebase)
+  e simula os consumidores da foto capturada.</p>
+  <label>Publicar <input id="consumer-publicar" type="file" accept="image/*"></label>
+  <label>Story <input id="consumer-story" type="file" accept="image/*"></label>
+  <label>Chat <input id="consumer-chat" type="file" accept="image/*"></label>
+  <p id="status">pronto</p>
+</main>
+<script>
+  window.__consumer = {};
+  ["publicar", "story", "chat"].forEach(function (nome) {
+    document.getElementById("consumer-" + nome).addEventListener("change", function (ev) {
+      var f = ev.target.files && ev.target.files[0];
+      window.__consumer[nome] = f ? { name: f.name, size: f.size, type: f.type } : null;
+    });
+  });
+</script>
+<script src="../camera-fx.js?v=56" defer></script>
+<script src="../camera.js?v=56" defer></script>
+</body>
+</html>

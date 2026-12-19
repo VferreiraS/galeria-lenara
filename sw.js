@@ -1,16 +1,17 @@
-/* Service worker v55 — landing em / e app em /app/.
+/* Service worker v56 — landing em / e app em /app/.
    HTML/JS/CSS: NETWORK-FIRST (rede primeiro; cache só como reserva
    offline), para tela antiga não prender o aparelho numa versão velha.
    Ícones/arte: cache-first. Suba a versão a cada publicação. */
-const CACHE = "galeria-lenara-v55";
+const CACHE = "galeria-lenara-v56";
 const ASSETS = [
-  "./", "./index.html", "./landing.css?v=55", "./landing.js?v=55",
+  "./", "./index.html", "./landing.css?v=56", "./landing.js?v=56",
   "./app/", "./app/index.html",
-  "./styles.css?v=55", "./app.js?v=55", "./art.js",
-  "./firebase-config.js?v=55", "./firebase-sync.js?v=55",
-  "./manifest.webmanifest?v=55",
-  "./icons/icon-192.png?v=55", "./icons/icon-512.png?v=55",
-  "./icons/icon-maskable-512.png?v=55", "./icons/apple-touch-icon.png?v=55",
+  "./styles.css?v=56", "./app.js?v=56", "./art.js",
+  "./camera.js?v=56", "./camera-fx.js?v=56",
+  "./firebase-config.js?v=56", "./firebase-sync.js?v=56",
+  "./manifest.webmanifest?v=56",
+  "./icons/icon-192.png?v=56", "./icons/icon-512.png?v=56",
+  "./icons/icon-maskable-512.png?v=56", "./icons/apple-touch-icon.png?v=56",
 ];
 self.addEventListener("install", (event) => {
   event.waitUntil(

@@ -4,6 +4,39 @@
 - 🌻 **Galeria (app):** <https://vferreiras.github.io/galeria-lenara/app/>
 - 💻 **Repositório:** <https://github.com/VferreiraS/galeria-lenara>
 
+## v56 — câmera retrô estilo Dazz 📸🌻
+
+- **Câmera dentro do app** (`camera.js` + `camera-fx.js`, no precache
+  offline do `sw.js`): prévia ao vivo em tela cheia, filtros retrô
+  estilo Dazz listados na tela (`GaleriaCameraFx.FILTERS`) para
+  escolher antes de capturar, e o efeito escolhido já vai aplicado
+  na foto capturada (arquivo de imagem entregue ao fluxo normal de
+  publicar foto/story — nada muda no sync nem nos limites do
+  Firestore).
+- **Permissão:** o acesso à câmera só é pedido ao abrir a câmera
+  (`getUserMedia`, exige HTTPS ou `localhost`); nada é gravado nem
+  enviado antes de capturar e publicar.
+- **Fallback sem travar:** se a permissão for negada, não houver
+  câmera ou o navegador não suportar, `GaleriaCamera.open` chama
+  `onFallback` e o app volta ao seletor de arquivo/galeria de
+  sempre — dá para publicar igual, só sem o filtro ao vivo.
+- **Teste headless** (mock de `getUserMedia` com stream de canvas,
+  sem câmera real): `quality-tests/camera.spec.mjs` prova overlay
+  abrindo, filtros listados, captura gerando `File`/blob de imagem
+  com efeito (bytes diferentes com e sem filtro) e fallback chamando
+  `onFallback` quando a permissão é negada. Rodar com
+  `npx playwright test -c playwright.quality.config.mjs quality-tests/camera.spec.mjs`
+  (o servidor local sobe sozinho pela config do kit). O teste cobre
+  permissão negada, troca de câmera repetida, rotação, prévia = foto
+  nos presets, toggles, captura < 850 KB, nenhum track vazando e 20
+  capturas seguidas; publicar/story/chat entram simulados na fixture.
+- **Manual no iPhone (PWA iOS):** instalada na tela inicial, a câmera
+  pode pedir permissão de novo a cada abertura (limitação do Safari
+  standalone) — conferir abrir pelo ícone, permitir, capturar, fechar
+  e reabrir, com o fallback para a galeria utilizável se negar. Também
+  conferir logado nos dois aparelhos publicar/story/chat de verdade e
+  o tamanho da foto com a câmera real.
+
 ## v55 — cores e contraste 🌻
 
 - Contadores do perfil legíveis nos dois temas (superfície clara no
@@ -198,6 +231,7 @@ python3 -m http.server 8000
 | `app/index.html` | Página da galeria (app instalável) |
 | `styles.css` | Visual Van Gogh/girassóis + interface Material |
 | `app.js` | Perfil local, publicar foto/texto/story, chat do casal, favoritas, busca, exportar/importar cópia |
+| `camera.js` + `camera-fx.js` | Câmera retrô estilo Dazz (v56): prévia, filtros, captura com efeito e fallback para a galeria |
 | `firebase-config.js` | Configuração real do projeto `galeria-lenara` + e-mails reais do casal |
 | `firebase-sync.js` | Auth Google + link de e-mail, Firestore (sem Storage), chat e fila offline |
 | `firestore.rules` | Regras do Firestore: só os e-mails do casal (publicar no console) |

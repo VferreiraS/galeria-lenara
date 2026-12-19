@@ -428,7 +428,7 @@ let poesiasPromise = null;
 function loadPoesias() {
   if (window.POESIAS_365) return Promise.resolve(window.POESIAS_365);
   if (!poesiasPromise) poesiasPromise = new Promise((resolve) => {
-    const s = document.createElement("script"); s.src = "../poesias.js?v=55";
+    const s = document.createElement("script"); s.src = "../poesias.js?v=56";
     s.onload = () => resolve(window.POESIAS_365 || null);
     s.onerror = () => { poesiasPromise = null; resolve(null); };
     document.head.appendChild(s);
@@ -819,6 +819,31 @@ function refreshPublishBtn() {
     : !!storyFile;
   $("publishBtn").disabled = !ok;
   $("publishBtn").textContent = publishType === "story" ? "Publicar story (24h)" : "Publicar";
+}
+/* v56 câmera retrô estilo Dazz (camera-fx.js + camera.js, carregados antes
+   deste arquivo): opção principal nos fluxos de foto, story e chat.
+   A foto capturada entra pelo mesmo caminho de sempre ({files:[File]}),
+   então carrossel, prévia, publicação e sync não mudam. Se a câmera do app
+   não existir/falhar, avisa e abre o input nativo escondido (fallback). */
+function openRetroCamera(onCapture, fallbackInputId) {
+  let settled = false;
+  const fallback = () => {
+    if (settled) return;
+    settled = true;
+    snackbar("📸 Câmera retrô indisponível neste aparelho — abrindo a câmera normal.", 6000);
+    const input = $(fallbackInputId);
+    if (input) input.click();
+  };
+  if (!window.GaleriaCamera || typeof window.GaleriaCamera.open !== "function") {
+    fallback(); // sem camera.js: fallback direto
+    return;
+  }
+  try {
+    window.GaleriaCamera.open({
+      onCapture: (file) => { if (file && !settled) { settled = true; onCapture(file); } },
+      onFallback: fallback,
+    });
+  } catch (e) { fallback(); }
 }
 async function onFilesChosen(input) {
   const files = Array.from(input.files || []).filter((f) => f.type.startsWith("image/"));
@@ -2173,6 +2198,12 @@ function bind() {
   });
   document.querySelectorAll("[data-type]").forEach((b) =>
     b.addEventListener("click", () => setPublishType(b.dataset.type)));
+  const retroCameraBtn = $("retroCameraBtn");
+  if (retroCameraBtn) retroCameraBtn.addEventListener("click", () => openRetroCamera(
+    (file) => onFilesChosen({ files: [file], value: "" }), "cameraInput"));
+  const storyRetroCameraBtn = $("storyRetroCameraBtn");
+  if (storyRetroCameraBtn) storyRetroCameraBtn.addEventListener("click", () => openRetroCamera(
+    (file) => onStoryChosen({ files: [file], value: "" }), "storyCameraInput"));
   $("cameraInput").addEventListener("change", (e) => onFilesChosen(e.target));
   $("galleryInput").addEventListener("change", (e) => onFilesChosen(e.target));
   $("storyCameraInput").addEventListener("change", (e) => onStoryChosen(e.target));
@@ -2213,6 +2244,12 @@ function bind() {
     $("chatAttachMenu").hidden = true;
     if (files.length) sendChatPhotos(files);
   };
+  const chatRetroCameraBtn = $("chatRetroCameraBtn");
+  if (chatRetroCameraBtn) chatRetroCameraBtn.addEventListener("click", () => {
+    $("chatAttachMenu").hidden = true;
+    $("chatAttachBtn").setAttribute("aria-expanded", "false");
+    openRetroCamera((file) => onChatPhotos({ files: [file], value: "" }), "chatCameraInput");
+  });
   $("chatCameraInput").addEventListener("change", (e) => onChatPhotos(e.target));
   $("chatGalleryInput").addEventListener("change", (e) => onChatPhotos(e.target));
   $("chatFileInput").addEventListener("change", (e) => {
