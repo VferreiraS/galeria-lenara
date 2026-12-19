@@ -936,7 +936,7 @@ function setView(v) {
 }
 
 
-/* v17: versão nova do service worker recarrega a página UMA vez
+/* v18: versão nova do service worker recarrega a página UMA vez
    (trava em sessionStorage para nunca entrar em loop). */
 function registerServiceWorker(path) {
   if (!("serviceWorker" in navigator)) return;
