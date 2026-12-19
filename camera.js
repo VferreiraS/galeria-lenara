@@ -90,6 +90,12 @@ window.GaleriaCamera = (() => {
     captureRenderer: null,
     webglOk: false,
     previouslyFocused: null,
+    switching: false,
+    lastDrawAt: 0,
+    overlayKey: "",
+    historyPushed: false,
+    swallowPop: false,
+    swallowTimer: 0,
   };
 
   const fx = () => window.GaleriaCameraFx || null;
@@ -172,6 +178,19 @@ window.GaleriaCamera = (() => {
     return params;
   }
 
+  // Fisheye do preset (camera-fx CONFIG via uniformsFor): o shader da
+  // prévia/captura distorce igual ao pixelPass do Fx, então prévia = foto.
+  function fisheyeFor(filter) {
+    const f = fx();
+    if (!filter || !f || !f.SHADER || typeof f.SHADER.uniformsFor !== "function") return 0;
+    try {
+      const value = Number(f.SHADER.uniformsFor(filter.id, { time: 0, resolution: [1, 1] }).u_fisheye);
+      return Number.isFinite(value) ? Math.max(0, Math.min(0.15, value)) : 0;
+    } catch {
+      return 0;
+    }
+  }
+
   function loadFilters() {
     const f = fx();
     const list = f && Array.isArray(f.FILTERS) ? f.FILTERS.filter((item) => item && item.id) : [];
@@ -208,6 +227,7 @@ window.GaleriaCamera = (() => {
     "uniform float u_fade;",
     "uniform float u_grain;",
     "uniform float u_vignette;",
+    "uniform float u_fisheye;",
     "float hash(vec2 p) {",
     "  return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);",
     "}",
@@ -221,7 +241,15 @@ window.GaleriaCamera = (() => {
     "  return color * m;",
     "}",
     "void main() {",
-    "  vec3 color = texture2D(u_texture, v_uv).rgb;",
+    "  vec2 suv = v_uv;",
+    "  if (u_fisheye > 0.0001) {",
+    "    float asp = u_resolution.x / max(u_resolution.y, 1.0);",
+    "    vec2 fp = (v_uv - 0.5) * 2.0;",
+    "    fp.x *= asp;",
+    "    fp /= max(asp, 1.0);",
+    "    suv = clamp(0.5 + (v_uv - 0.5) * (1.0 + u_fisheye * dot(fp, fp)), vec2(0.001), vec2(0.999));",
+    "  }",
+    "  vec3 color = texture2D(u_texture, suv).rgb;",
     "  color *= u_brightness;",
     "  color = (color - 0.5) * u_contrast + 0.5;",
     "  float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));",
@@ -333,6 +361,9 @@ window.GaleriaCamera = (() => {
 
     // rect: área do canvas onde o quadro entra (contain na prévia, cheia na captura).
     function draw(video, filter, options) {
+      // Contexto perdido: texImage2D/drawArrays viram no-op e a foto sairia
+      // preta. Devolve false para cair no caminho 2D.
+      if (typeof gl.isContextLost === "function" && gl.isContextLost()) return false;
       const entry = programFor(filter);
       if (!entry) return false;
       const width = canvas.width;
@@ -390,12 +421,24 @@ window.GaleriaCamera = (() => {
       setFloat(entry, "u_fade", params.fade);
       setFloat(entry, "u_grain", params.grain);
       setFloat(entry, "u_vignette", params.vignette);
+      setFloat(entry, "u_fisheye", entry.custom ? 0 : fisheyeFor(filter));
 
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       return true;
     }
 
-    return { canvas: canvas, gl: gl, draw: draw, usable: !!programFor(null) };
+    // Libera o contexto na hora (o Safari limita contextos ativos e, ao
+    // passar do limite, derruba o mais antigo — inclusive o da sessão atual).
+    function release() {
+      try {
+        const ext = gl.getExtension("WEBGL_lose_context");
+        if (ext && !gl.isContextLost()) ext.loseContext();
+      } catch {
+        /* nada a liberar */
+      }
+    }
+
+    return { canvas: canvas, gl: gl, draw: draw, release: release, usable: !!programFor(null) };
   }
 
   /* ---------------- DOM ---------------- */
@@ -422,9 +465,12 @@ window.GaleriaCamera = (() => {
     const topbar = el("div", "dazz-topbar");
     const closeBtn = button("dazz-btn dazz-close", "✕", "Fechar a câmera");
     const title = el("div", "dazz-title", "Câmera retrô 🌻");
-    const torchBtn = button("dazz-btn dazz-torch", "Flash", "Ligar ou desligar o flash");
+    const torchBtn = button("dazz-btn dazz-torch", "⚡", "Ligar ou desligar o flash");
     torchBtn.setAttribute("aria-pressed", "false");
-    torchBtn.style.display = "none"; // só aparece se getCapabilities disser que há torch
+    // Só aparece se getCapabilities disser que há torch (iOS em geral não
+    // tem). visibility (não display) mantém o título centralizado.
+    torchBtn.style.visibility = "hidden";
+    torchBtn.disabled = true;
     topbar.append(closeBtn, title, torchBtn);
 
     const wrap = el("div", "dazz-video-wrap");
@@ -437,6 +483,11 @@ window.GaleriaCamera = (() => {
     video.muted = true;
     video.autoplay = true;
     video.setAttribute("aria-label", "Prévia da câmera");
+    video.setAttribute("muted", "");
+    video.setAttribute("autoplay", "");
+    // Quadro inteiro (igual à foto), não "cover" do CSS, que cortava as
+    // bordas no caminho sem WebGL.
+    video.style.objectFit = "contain";
 
     const glCanvas = el("canvas", "dazz-gl");
     glCanvas.setAttribute("aria-hidden", "true");
@@ -480,21 +531,40 @@ window.GaleriaCamera = (() => {
     actions.append(retakeBtn, useBtn);
     preview.append(previewImg, actions);
 
-    wrap.append(video, glCanvas, fxOverlay, datePreview, msg, preview);
+    // Erro com ação: o input nativo de câmera só abre a partir de um toque
+    // (iOS/Android bloqueiam click() fora do gesto), então quando o pedido
+    // da câmera falha depois (permissão negada, câmera ocupada) o usuário
+    // escolhe aqui e o fallback roda dentro desse toque.
+    const errorBox = el("div", "dazz-error");
+    errorBox.setAttribute("role", "alertdialog");
+    errorBox.setAttribute("aria-live", "assertive");
+    errorBox.style.display = "none";
+    const errorText = el("p", "dazz-error-text");
+    const errorActions = el("div", "dazz-error-actions");
+    const retryBtn = button("dazz-btn dazz-error-retry", "Tentar de novo", "Tentar abrir a câmera retrô de novo");
+    const nativeBtn = button("dazz-btn dazz-error-native", "Usar câmera do aparelho", "Abrir a câmera normal do aparelho");
+    errorActions.append(retryBtn, nativeBtn);
+    errorBox.append(errorText, errorActions);
+
+    wrap.append(video, glCanvas, fxOverlay, datePreview, msg, errorBox, preview);
 
     const filtersBar = el("div", "dazz-filters");
     filtersBar.setAttribute("role", "radiogroup");
     filtersBar.setAttribute("aria-label", "Filtros");
 
+    // Filtros e controles dentro da barra inferior (que é absoluta no CSS):
+    // fora dela a fileira de filtros ficava coberta e sem toque.
     const bottom = el("div", "dazz-bottom");
+    const controls = el("div", "dazz-controls");
     const dateToggle = button("dazz-btn dazz-date-toggle is-on", "Data", "Carimbar data e hora na foto");
     dateToggle.setAttribute("aria-pressed", "true");
     const shutter = button("dazz-shutter", "", "Tirar foto");
     shutter.append(el("span", "dazz-shutter-ring"));
-    const switchBtn = button("dazz-btn dazz-switch", "Virar", "Trocar entre câmera frontal e traseira");
-    bottom.append(dateToggle, shutter, switchBtn);
+    const switchBtn = button("dazz-btn dazz-switch", "🔄", "Trocar entre câmera frontal e traseira");
+    controls.append(dateToggle, shutter, switchBtn);
+    bottom.append(filtersBar, controls);
 
-    root.append(topbar, wrap, filtersBar, bottom);
+    root.append(topbar, wrap, bottom);
     return {
       root: root,
       closeBtn: closeBtn,
@@ -505,6 +575,10 @@ window.GaleriaCamera = (() => {
       fxOverlay: fxOverlay,
       datePreview: datePreview,
       msg: msg,
+      errorBox: errorBox,
+      errorText: errorText,
+      retryBtn: retryBtn,
+      nativeBtn: nativeBtn,
       preview: preview,
       previewImg: previewImg,
       retakeBtn: retakeBtn,
@@ -534,6 +608,7 @@ window.GaleriaCamera = (() => {
     state.els.filterBtns.forEach((btn) => {
       const active = btn.dataset.filterId === String(filter.id);
       btn.classList.toggle("is-active", active);
+      btn.classList.toggle("active", active); // classe que o CSS estiliza
       btn.setAttribute("aria-checked", active ? "true" : "false");
       btn.tabIndex = active ? 0 : -1;
       if (active && focusButton) btn.focus();
@@ -560,6 +635,8 @@ window.GaleriaCamera = (() => {
         /* overlay é enfeite: nunca derruba a câmera */
       }
     }
+    state.overlayKey = "";
+    layoutOverlay();
     state.lastVideoTime = -1; // força redesenhar o próximo quadro
   }
 
@@ -655,8 +732,47 @@ window.GaleriaCamera = (() => {
         supported = false;
       }
     }
-    state.els.torchBtn.style.display = supported ? "" : "none";
+    setTorchVisible(supported);
     if (!supported) state.torchOn = false;
+  }
+
+  function setTorchVisible(visible) {
+    if (!state.els) return;
+    state.els.torchBtn.style.visibility = visible ? "" : "hidden";
+    state.els.torchBtn.disabled = !visible;
+  }
+
+  /* Overlay (grão/vinheta/moldura) e carimbo da prévia no retângulo real
+     do quadro (contain), não nas bordas da tela: senão a moldura/vinheta e
+     a data caíam na faixa preta e não batiam com a foto. */
+  function layoutOverlay() {
+    if (!state.els) return;
+    const video = state.els.video;
+    const wrap = state.els.wrap;
+    const ww = wrap.clientWidth;
+    const wh = wrap.clientHeight;
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    if (!ww || !wh || !vw || !vh) return;
+    const key = ww + "x" + wh + ":" + vw + "x" + vh;
+    if (key === state.overlayKey) return;
+    state.overlayKey = key;
+    const r = containRect(ww, wh, vw, vh);
+    const o = state.els.fxOverlay.style;
+    o.left = r.x + "px";
+    o.top = r.y + "px";
+    o.width = r.w + "px";
+    o.height = r.h + "px";
+    o.right = "auto";
+    o.bottom = "auto";
+    const d = state.els.datePreview.style;
+    d.right = Math.max(0, ww - (r.x + r.w)) + 12 + "px";
+    d.bottom = Math.max(0, wh - (r.y + r.h)) + 10 + "px";
+  }
+
+  function onLayoutChange() {
+    state.overlayKey = "";
+    layoutOverlay();
   }
 
   function waitForVideo(video) {
@@ -718,7 +834,7 @@ window.GaleriaCamera = (() => {
         if (track) {
           track.addEventListener("ended", () => {
             if (state.open && session === state.session && !state.suspended) {
-              fireFallback(new Error("A câmera foi desconectada."));
+              failAsync(Object.assign(new Error("A câmera foi desconectada."), { name: "NotReadableError" }));
             }
           });
         }
@@ -780,10 +896,15 @@ window.GaleriaCamera = (() => {
       state.raf = 0;
       if (!state.open || state.suspended || document.hidden) return;
       const video = state.els.video;
-      if (!state.inPreview && video.readyState >= 2 && video.videoWidth > 0) {
+      if (state.inPreview) return; // revisando a foto: sem rAF (retake religa)
+      if (video.readyState >= 2 && video.videoWidth > 0) {
         resizeGlCanvas();
-        if (video.currentTime !== state.lastVideoTime) {
+        layoutOverlay();
+        // Redesenha a cada quadro novo; e no máximo a cada 100 ms mesmo se
+        // currentTime não andar (alguns Android não avançam em MediaStream).
+        if (video.currentTime !== state.lastVideoTime || now - state.lastDrawAt > 100) {
           state.lastVideoTime = video.currentTime;
+          state.lastDrawAt = now;
           const canvas = state.els.glCanvas;
           const ok = state.previewRenderer.draw(video, state.filter, {
             mirrored: state.mirrored,
@@ -804,25 +925,35 @@ window.GaleriaCamera = (() => {
     stopLoop();
     if (state.els) {
       state.els.glCanvas.style.display = "none";
-      state.els.video.style.display = "";
       applyPreviewLook();
     }
   }
 
   function setupWebgl() {
-    state.previewRenderer = createRenderer(state.els.glCanvas);
+    const canvas = state.els.glCanvas;
+    state.previewRenderer = createRenderer(canvas);
     state.webglOk = !!(state.previewRenderer && state.previewRenderer.usable);
-    if (state.webglOk) {
-      state.els.glCanvas.style.display = "";
-      state.els.video.style.display = "none"; // oculto, mas tocando (textura)
-      state.els.glCanvas.addEventListener("webglcontextlost", (event) => {
-        event.preventDefault();
-        disableWebgl();
-      });
-    } else {
-      state.els.glCanvas.style.display = "none";
-      state.els.video.style.display = "";
-    }
+    // O <video> NUNCA fica display:none: o WebKit do iOS pausa vídeo
+    // autoplay/muted invisível e a textura congelava/ficava preta. Ele fica
+    // por baixo do canvas opaco, tocando.
+    canvas.style.display = state.webglOk ? "" : "none";
+    canvas.addEventListener("webglcontextlost", (event) => {
+      event.preventDefault(); // permite o "restored"
+      // Só reage ao canvas da sessão atual (contexto antigo derrubado pelo
+      // navegador não pode desligar o WebGL da câmera aberta agora).
+      if (state.els && state.els.glCanvas === canvas) disableWebgl();
+    });
+    canvas.addEventListener("webglcontextrestored", () => {
+      if (!state.open || !state.els || state.els.glCanvas !== canvas) return;
+      const renderer = createRenderer(canvas);
+      if (!renderer || !renderer.usable) return;
+      state.previewRenderer = renderer;
+      state.captureRenderer = null;
+      state.webglOk = true;
+      canvas.style.display = "";
+      applyPreviewLook();
+      if (!state.inPreview && state.stream) startLoop();
+    });
   }
 
   /* ---------------- captura ---------------- */
@@ -998,6 +1129,8 @@ window.GaleriaCamera = (() => {
           mirrored: state.mirrored,
           facingMode: state.facing,
           source: source,
+          // No WebGL o shader já distorceu (fisheye); não distorcer 2x.
+          fisheye: source !== "webgl",
         });
         stampedByFx = true;
       } catch {
@@ -1077,7 +1210,7 @@ window.GaleriaCamera = (() => {
     if (!state.stream && !state.suspended) {
       showMsg("Abrindo a câmera…");
       startStream(state.facing).catch((err) => {
-        if (!err || !err.silent) fireFallback(err);
+        if (!err || !err.silent) failAsync(err);
       });
     } else {
       startLoop();
@@ -1086,7 +1219,7 @@ window.GaleriaCamera = (() => {
   }
 
   /* ---------------- abrir / fechar / fallback ---------------- */
-  function teardown() {
+  function teardown(fromPop) {
     state.session += 1;
     stopLoop();
     if (state.dateTimer) clearInterval(state.dateTimer);
@@ -1095,17 +1228,40 @@ window.GaleriaCamera = (() => {
     document.removeEventListener("keydown", onKeydown, true);
     document.removeEventListener("visibilitychange", onVisibilityChange);
     window.removeEventListener("pagehide", onPagehide);
+    window.removeEventListener("resize", onLayoutChange);
+    if (state.els) state.els.video.removeEventListener("resize", onLayoutChange);
     if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
     state.previewUrl = null;
     state.previewFile = null;
     state.inPreview = false;
     state.suspended = false;
     state.busy = false;
+    state.switching = false;
+    state.overlayKey = "";
+    if (state.captureRenderer) state.captureRenderer.release();
+    if (state.previewRenderer) state.previewRenderer.release();
     state.captureRenderer = null;
     state.previewRenderer = null;
     if (state.els && state.els.root.parentNode) state.els.root.parentNode.removeChild(state.els.root);
     state.els = null;
     state.open = false;
+    // Desfaz a entrada de histórico da câmera (botão voltar do Android).
+    // O popstate gerado aqui é engolido por handlePop().
+    if (state.historyPushed) {
+      state.historyPushed = false;
+      if (!fromPop && history.state && history.state.galeriaCamera) {
+        state.swallowPop = true;
+        clearTimeout(state.swallowTimer);
+        state.swallowTimer = setTimeout(() => {
+          state.swallowPop = false;
+        }, 1500);
+        try {
+          history.back();
+        } catch {
+          state.swallowPop = false;
+        }
+      }
+    }
     const target = state.previouslyFocused;
     state.previouslyFocused = null;
     if (target && document.contains(target) && typeof target.focus === "function") target.focus();
@@ -1118,6 +1274,64 @@ window.GaleriaCamera = (() => {
     if (state.open) teardown();
     state.callbacks = {};
     if (typeof callback === "function") callback(error || new Error("Câmera indisponível."));
+  }
+
+  function errorMessage(error) {
+    const name = String((error && error.name) || "");
+    if (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "SecurityError")
+      return "Sem permissão para usar a câmera. iPhone: Ajustes › Safari › Câmera › Permitir. Android: cadeado da barra de endereço › Permissões › Câmera.";
+    if (name === "NotFoundError" || name === "DevicesNotFoundError" || name === "OverconstrainedError")
+      return "Não encontrei câmera neste aparelho.";
+    if (name === "NotReadableError" || name === "TrackStartError" || name === "AbortError")
+      return "A câmera está ocupada (outro app ou ligação usando). Feche o outro app e tente de novo.";
+    return "Não deu para abrir a câmera retrô agora.";
+  }
+
+  // Falha depois do gesto inicial (promessa do getUserMedia, câmera caiu,
+  // volta do segundo plano): mostra o aviso com botões em vez de chamar o
+  // fallback direto, porque o input nativo só abre dentro de um toque.
+  function failAsync(error) {
+    if (!state.open || !state.els) {
+      fireFallback(error);
+      return;
+    }
+    state.session += 1;
+    state.switching = false;
+    stopLoop();
+    stopTracks();
+    showMsg("");
+    state.els.errorText.textContent = errorMessage(error);
+    state.els.errorBox.style.display = "";
+    state.els.errorBox._error = error;
+    state.els.shutter.disabled = true;
+    state.els.switchBtn.disabled = true;
+    setTorchVisible(false);
+    state.els.nativeBtn.focus();
+  }
+
+  function hideError() {
+    if (!state.els) return;
+    state.els.errorBox.style.display = "none";
+    state.els.errorBox._error = null;
+    state.els.shutter.disabled = false;
+    state.els.switchBtn.disabled = false;
+  }
+
+  // Chamado pelo popstate do app.js antes de fechar folhas: true = evento
+  // era da câmera (fechou a câmera ou é o "voltar" que ela mesma fez).
+  function handlePop() {
+    if (state.swallowPop) {
+      state.swallowPop = false;
+      clearTimeout(state.swallowTimer);
+      return true;
+    }
+    if (!state.open) return false;
+    const callback = state.callbacks.onClose;
+    state.historyPushed = false;
+    teardown(true);
+    state.callbacks = {};
+    if (typeof callback === "function") callback();
+    return true;
   }
 
   function close() {
@@ -1177,7 +1391,7 @@ window.GaleriaCamera = (() => {
       if (!state.inPreview) {
         showMsg("Abrindo a câmera…");
         startStream(state.facing).catch((err) => {
-          if (!err || !err.silent) fireFallback(err);
+          if (!err || !err.silent) failAsync(err);
         });
       }
     }
@@ -1185,6 +1399,7 @@ window.GaleriaCamera = (() => {
 
   function onPagehide() {
     if (!state.open) return;
+    state.historyPushed = false; // não mexe no histórico na saída
     teardown(); // página indo embora (inclusive bfcache): sem onClose
     state.callbacks = {};
   }
@@ -1231,34 +1446,67 @@ window.GaleriaCamera = (() => {
       refreshDatePreview();
     });
     state.els.switchBtn.addEventListener("click", () => {
-      if (state.busy || state.inPreview) return;
+      // Um pedido por vez: toques rápidos em "Virar" geravam getUserMedia
+      // concorrentes (NotReadableError no iOS e câmera presa).
+      if (state.busy || state.inPreview || state.switching) return;
       const next = state.facing === "environment" ? "user" : "environment";
       const previous = state.facing;
+      state.switching = true;
       showMsg("Trocando de câmera…");
-      startStream(next).catch((err) => {
-        if (err && err.silent) return;
-        // Não conseguiu virar: tenta voltar para a câmera anterior.
-        startStream(previous).catch((retryErr) => {
-          if (!retryErr || !retryErr.silent) fireFallback(retryErr || err);
+      startStream(next)
+        .then(() => {
+          state.switching = false;
+        })
+        .catch((err) => {
+          if (err && err.silent) return;
+          // Não conseguiu virar: tenta voltar para a câmera anterior.
+          return startStream(previous)
+            .then(() => {
+              state.switching = false;
+              showMsg("Não deu para virar a câmera neste aparelho.");
+              setTimeout(() => {
+                if (state.els && state.els.msg.textContent === "Não deu para virar a câmera neste aparelho.") showMsg("");
+              }, 3000);
+            })
+            .catch((retryErr) => {
+              state.switching = false;
+              if (!retryErr || !retryErr.silent) failAsync(retryErr || err);
+            });
         });
-      });
     });
     state.els.torchBtn.addEventListener("click", () => {
       const track = state.stream && state.stream.getVideoTracks()[0];
       if (!track || typeof track.applyConstraints !== "function") return;
       const next = !state.torchOn;
+      const session = state.session;
       track
         .applyConstraints({ advanced: [{ torch: next }] })
         .then(() => {
+          if (!state.els || session !== state.session) return; // fechou/trocou no meio
           state.torchOn = next;
           state.els.torchBtn.setAttribute("aria-pressed", next ? "true" : "false");
           state.els.torchBtn.classList.toggle("is-on", next);
         })
         .catch(() => {
-          state.els.torchBtn.style.display = "none";
+          if (!state.els || session !== state.session) return;
+          setTorchVisible(false);
           showMsg("O flash não está disponível nesta câmera.");
         });
     });
+    state.els.retryBtn.addEventListener("click", () => {
+      // Novo toque = novo gesto: pode pedir a câmera de novo.
+      hideError();
+      showMsg("Abrindo a câmera…");
+      startStream(state.facing).catch((err) => {
+        if (!err || !err.silent) failAsync(err);
+      });
+    });
+    state.els.nativeBtn.addEventListener("click", () => {
+      const error = state.els && state.els.errorBox._error;
+      fireFallback(error || new Error("Câmera indisponível.")); // dentro do toque
+    });
+    state.els.video.addEventListener("resize", onLayoutChange);
+    window.addEventListener("resize", onLayoutChange);
     state.els.filtersBar.addEventListener("keydown", (event) => {
       if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
       event.preventDefault();
@@ -1271,6 +1519,14 @@ window.GaleriaCamera = (() => {
     document.addEventListener("keydown", onKeydown, true);
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("pagehide", onPagehide);
+    // Entrada no histórico: o "voltar" do Android/gesto do iOS fecha a
+    // câmera (app.js chama handlePop no popstate) em vez da folha de baixo.
+    try {
+      history.pushState({ galeriaCamera: 1 }, "");
+      state.historyPushed = true;
+    } catch {
+      state.historyPushed = false;
+    }
     state.els.closeBtn.focus();
 
     return startStream("environment")
@@ -1280,10 +1536,18 @@ window.GaleriaCamera = (() => {
       })
       .catch((err) => {
         if (err && err.silent) return false;
-        fireFallback(err); // sem permissão/câmera: fecha e avisa uma vez
+        // Erro já fora do gesto (ex.: permissão negada no prompt): aviso
+        // com botões; o fallback nativo abre no toque do usuário.
+        failAsync(err);
         return false;
       });
   }
 
-  return { open: open, close: close, isSupported: isSupported };
+  return {
+    open: open,
+    close: close,
+    isSupported: isSupported,
+    handlePop: handlePop,
+    isOpen: () => state.open,
+  };
 })();
