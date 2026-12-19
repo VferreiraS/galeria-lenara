@@ -359,3 +359,14 @@ main{max-width:640px}
   *{animation:none!important;transition:none!important}
   .reveal{opacity:1!important;transform:none!important}
 }
+
+/* Pull-to-refresh girassol */
+.pull-refresh{position:fixed;top:-64px;left:50%;transform:translate(-50%,0);z-index:45;display:flex;align-items:center;gap:9px;background:rgba(14,29,61,.94);color:var(--cream);border:1.5px solid rgba(247,209,84,.7);border-radius:999px;padding:9px 18px 9px 12px;font-size:13.5px;font-weight:800;box-shadow:var(--shadow);transition:transform .18s ease;pointer-events:none;white-space:nowrap}
+.pull-refresh #pullFlower{font-size:28px;line-height:1;display:inline-block}
+.pull-refresh.ready{border-color:var(--sun);background:rgba(61,44,0,.94)}
+.pull-refresh.refreshing #pullFlower{animation:flowerSpin .8s linear infinite}
+@keyframes flowerSpin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){
+  *{animation:none!important;transition:none!important}
+  .reveal{opacity:1!important;transform:none!important}
+}
