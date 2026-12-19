@@ -1105,7 +1105,15 @@ function notifications() {
 function notifSeenAt() {
   try { return Number(localStorage.getItem("galeria-notif-vistas") || 0); } catch (e) { return 0; }
 }
-function galeriaPrefs() { try { return { bell: true, email: true, ...JSON.parse(localStorage.getItem("galeria-prefs") || "{}") }; } catch (e) { return { bell: true, email: true }; } }
+function galeriaPrefs() { try { return { bell: true, email: true, dark: false, ...JSON.parse(localStorage.getItem("galeria-prefs") || "{}") }; } catch (e) { return { bell: true, email: true, dark: false }; } }
+function applyDarkMode(on) {
+  if (on) document.documentElement.dataset.theme = "dark";
+  else delete document.documentElement.dataset.theme;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = on ? "#050b1d" : "#14264c";
+  const t = document.getElementById("prefDark"); if (t) t.checked = !!on;
+  const v = document.getElementById("cfgDarkValue"); if (v) v.textContent = on ? "Ligado" : "Desligado";
+}
 function updateNotifBadge() {
   const badge = $("notifBadge"); if (!badge) return;
   if (!galeriaPrefs().bell) { badge.hidden = true; return; }
@@ -1932,7 +1940,7 @@ function closePostMenu(fromPop) {
 /* ---- Configurações e atividade ---- */
 function openCfg() {
   const prefs = galeriaPrefs();
-  $("prefBell").checked = prefs.bell; $("prefEmail").checked = prefs.email;
+  $("prefBell").checked = prefs.bell; $("prefEmail").checked = prefs.email; applyDarkMode(prefs.dark);
   const it = profileItem(profile.role);
   $("cfgBioInput").value = (it && it.bio) || "";
   const mine = items.filter((i) => !i.deleted && i.author === profile.role);
@@ -1969,6 +1977,7 @@ function cfgAction(action) {
   else if (action === "activity") { const el = expand("cfgActivity"); if (!el.hidden) renderActivity(); }
   else if (action === "notif") expand("cfgNotif");
   else if (action === "sound") { closeCfg(); if (typeof ambToggle === "function") ambToggle(); }
+  else if (action === "appearance") expand("cfgAppearance");
   else if (action === "poesia") { closeCfg(); setView("home"); window.scrollTo({ top: 0, behavior: "smooth" }); }
   else if (action === "privacy") expand("cfgPrivacy");
   else if (action === "switch") { if (window.GaleriaSync) GaleriaSync.switchAccount(); }
@@ -2020,10 +2029,16 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   const savePrefs = () => {
     try { localStorage.setItem("galeria-prefs", JSON.stringify({
-      bell: $("prefBell").checked, email: $("prefEmail").checked })); } catch (e) {}
+      bell: $("prefBell").checked, email: $("prefEmail").checked, dark: $("prefDark").checked })); } catch (e) {}
     updateNotifBadge();
     snackbar("Notificações atualizadas 🔔");
   };
   on("prefBell", "change", savePrefs);
   on("prefEmail", "change", savePrefs);
+  on("prefDark", "change", (e) => {
+    const prefs = galeriaPrefs(); prefs.dark = e.target.checked;
+    try { localStorage.setItem("galeria-prefs", JSON.stringify(prefs)); } catch (err) {}
+    applyDarkMode(prefs.dark);
+    snackbar(prefs.dark ? "Modo escuro ligado 🌙" : "Modo escuro desligado 🌻");
+  });
 });

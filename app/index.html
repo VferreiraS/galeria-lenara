@@ -4,12 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14264c">
+<script>try{var _p=JSON.parse(localStorage.getItem("galeria-prefs")||"{}");if(_p.dark){document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#050b1d";}}catch(e){}</script>
 <meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
 <title>Vitor &amp; Lenara — Galeria 🌻</title>
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.svg">
-<link rel="stylesheet" href="../styles.css?v=39">
+<link rel="stylesheet" href="../styles.css?v=40">
 </head>
 <body class="locked">
 
@@ -36,7 +37,7 @@
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v39</p></div>
+  <p class="app-version">versão v40</p></div>
 </section>
 
 <div class="sky" aria-hidden="true">
@@ -205,6 +206,11 @@
       <button id="cfgNotifOpen" class="google-btn" type="button">Ver notificações</button>
     </div>
     <button class="cfg-row" type="button" data-cfg="sound" data-search="som ambiente musica"><span class="cfg-ico">🎵</span><span class="cfg-label">Som ambiente</span><span class="cfg-chev">›</span></button>
+    <button class="cfg-row" type="button" data-cfg="appearance" data-search="modo escuro tema aparencia noite dark"><span class="cfg-ico">🌙</span><span class="cfg-label">Modo escuro</span><span class="cfg-value" id="cfgDarkValue">Desligado</span><span class="cfg-chev">›</span></button>
+    <div id="cfgAppearance" class="cfg-expand" hidden>
+      <label class="cfg-toggle"><span>🌙 Modo escuro</span><input id="prefDark" type="checkbox"></label>
+      <p>Escurece cartões e telas. A escolha fica lembrada neste aparelho.</p>
+    </div>
     <button class="cfg-row" type="button" data-cfg="poesia" data-search="poesias lenara"><span class="cfg-ico">💌</span><span class="cfg-label">Poesia do dia</span><span class="cfg-chev">›</span></button>
     <h3 class="cfg-sec">Quem pode ver seu conteúdo</h3>
     <button class="cfg-row" type="button" data-cfg="privacy" data-search="privacidade conta privado casal"><span class="cfg-ico">🔒</span><span class="cfg-label">Privacidade da conta</span><span class="cfg-value">Só vocês dois</span><span class="cfg-chev">›</span></button>
@@ -213,7 +219,7 @@
     <button class="cfg-row" type="button" data-cfg="switch" data-search="trocar conta outro email"><span class="cfg-ico">⇄</span><span class="cfg-label">Trocar de conta</span><span class="cfg-chev">›</span></button>
     <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev">›</span></button>
-    <p class="cfg-version">V&amp;L · versão v39 🌻</p>
+    <p class="cfg-version">V&amp;L · versão v40 🌻</p>
   </div>
 </section>
 
@@ -391,9 +397,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="../firebase-config.js?v=39"></script>
-<script src="../firebase-sync.js?v=39"></script>
-<script src="../poesias.js?v=39"></script>
-<script src="../app.js?v=39"></script>
+<script src="../firebase-config.js?v=40"></script>
+<script src="../firebase-sync.js?v=40"></script>
+<script src="../poesias.js?v=40"></script>
+<script src="../app.js?v=40"></script>
 </body>
 </html>
