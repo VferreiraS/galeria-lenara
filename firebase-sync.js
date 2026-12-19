@@ -11,7 +11,12 @@
     cfg.apiKey.indexOf("COLE_AQUI") === -1 &&
     cfg.projectId.indexOf("COLE_AQUI") === -1);
   var hooks = null, auth = null, db = null, user = null;
-  var unsub = [], flushing = false, syncRetried = false, initPromise = null, loggingIn = false, switching = false, emailLinking = false;
+  var unsub = [], flushing = false, retriedCol = {}, listenGen = 0, listenDead = false, applyChain = Promise.resolve(), initPromise = null, loggingIn = false, switching = false, emailLinking = false;
+  /* v57: tentativa atual de login. Se a janela do Google nunca responder
+     (comum no PWA instalado do iPhone), depois de LOGIN_STALE_MS o botão
+     volta a funcionar e respostas da tentativa velha são ignoradas. */
+  var loginSeq = 0, loginStartedAt = 0, LOGIN_STALE_MS = 10000;
+  var lastLinkEmail = "", lastLinkAt = 0;
 
   function diag() {
     var u = auth && auth.currentUser;
@@ -52,7 +57,22 @@
     return (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
       window.navigator.standalone === true;
   }
-  function isIOS() { return /iPhone|iPad|iPod/i.test(navigator.userAgent || ""); }
+  function isIOS() {
+    return /iPhone|iPad|iPod/i.test(navigator.userAgent || "") ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1); // iPadOS se diz Mac
+  }
+  /* Safari (iPhone/Mac) particiona o armazenamento: o login por
+     redirecionamento com authDomain em firebaseapp.com volta SEM usuário.
+     Por isso o plano B automático (redirect) só vale fora do Safari. */
+  function isSafariEngine() {
+    var ua = navigator.userAgent || "";
+    return isIOS() || (/Safari/i.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Edg|Android/i.test(ua));
+  }
+  function canRedirectFallback(e) {
+    var code = (e && e.code) || "";
+    return !isSafariEngine() && !isInAppBrowser() &&
+      (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment");
+  }
   function isInAppBrowser() {
     return /WhatsApp|Instagram|FBAN|FBAV|FB_IAB|FBIOS|Messenger|Line\/|MicroMessenger|; wv\)|Telegram|TikTok/i
       .test(navigator.userAgent || "");
@@ -69,9 +89,10 @@
   }
   async function loadSdk() {
     var base = "https://www.gstatic.com/firebasejs/10.12.2/";
-    await loadScript(base + "firebase-app-compat.js");
-    await loadScript(base + "firebase-auth-compat.js");
-    await loadScript(base + "firebase-firestore-compat.js");
+    /* v57: não recarrega o que já veio (recarregar o app-compat zera o firebase global) */
+    if (!window.firebase) await loadScript(base + "firebase-app-compat.js");
+    if (!window.firebase.auth) await loadScript(base + "firebase-auth-compat.js");
+    if (!window.firebase.firestore) await loadScript(base + "firebase-firestore-compat.js");
   }
   function coupleOk(email) {
     var list = (cfg.coupleEmails || []).map(function (e) {
@@ -82,12 +103,15 @@
   /* SDK carregado no HTML: auth pronto já na abertura, para a janela do
      Google abrir no MESMO toque (iPhone bloqueia popup após await). */
   function ensureAuthSync() {
-    if (auth) return true;
+    if (auth && db) return true;
     if (!configured || !window.firebase) return false;
     try {
       if (!window.firebase.apps.length) window.firebase.initializeApp(cfg);
-      auth = window.firebase.auth();
-      db = window.firebase.firestore();
+      /* v57: só guarda os dois juntos; antes, auth pronto com db nulo
+         (script do Firestore falhou) fazia listen() quebrar depois. */
+      var a = window.firebase.auth();
+      var d = window.firebase.firestore();
+      auth = a; db = d;
       return true;
     } catch (e) { return false; }
   }
@@ -155,13 +179,17 @@
     if (data.thumb && data.dataUrl &&
         data.thumb.length + data.dataUrl.length > MAX_DOC_IMAGE) data.thumb = "";
     var total = (data.dataUrl || "").length + (data.thumb || "").length;
-    if (total > 950 * 1024) {
-      var err = new Error("item grande demais para sincronizar (" + Math.round(total / 1024) + " KB)");
+    /* v57: mede o documento inteiro em bytes UTF-8 (legenda/texto com acento
+       também contam), para não bater no limite de 1 MiB do Firestore. */
+    var bytes = total;
+    try { bytes = new Blob([JSON.stringify(data)]).size; } catch (e) {}
+    if (total > 950 * 1024 || bytes > 1000000) {
+      var err = new Error("item grande demais para sincronizar (" + Math.round(Math.max(total, bytes) / 1024) + " KB)");
       err.code = "local/too-large"; throw err;
     }
     return data;
   }
-  var retryTimer = null, filaPausada = false;
+  var retryTimer = null, filaPausada = false, blockedRetried = false;
   function ehTemporario(code) {
     return ["unavailable","deadline-exceeded","aborted","internal","resource-exhausted","cancelled"].indexOf(code) !== -1;
   }
@@ -197,10 +225,15 @@
     }
     flushing = true;
     var primeiroErro = null;
+    /* v57: item bloqueado volta a tentar se foi editado depois do bloqueio,
+       e todos os bloqueados tentam uma vez por abertura do app. */
+    var retryBlocked = !blockedRetried; blockedRetried = true;
     try {
       var agora = Date.now();
       var devidos = fila.filter(function (i) {
-        return i.syncState !== "blocked" && (i.syncNextRetryAt || 0) <= agora;
+        if (i.syncState === "blocked" && !retryBlocked &&
+            (i.syncBlockedVer === undefined || i.syncBlockedVer === (i.updatedAt || 0))) return false;
+        return (i.syncNextRetryAt || 0) <= agora;
       });
       for (var n = 0; n < devidos.length; n++) {
         var item = devidos[n];
@@ -210,12 +243,15 @@
             await hooks.saveItem(item); continue;
           }
           var col = item.type === "chat" ? "chat" : "photos";
+          var ver = item.updatedAt;
           var data = await prepareForRemote(item);
           if (item.type === "chat") data.authorEmail = user.email;
           await db.collection(col).doc(item.id).set(data, { merge: true });
-          item.pendingSync = false;
+          if (item.type === "chat" && item.dataUrl && data.dataUrl) item.mediaSynced = true;
           item.syncAttempts = 0; item.syncLastErrorCode = ""; item.syncNextRetryAt = 0; item.syncState = "";
-          if (item.type === "chat" && item.dataUrl) item.mediaSynced = true;
+          /* v57: editado enquanto enviava (ex.: curtir durante o upload da foto)?
+             continua na fila para mandar a versão nova, em vez de perder a edição. */
+          if (item.updatedAt === ver) item.pendingSync = false;
           await hooks.saveItem(item);
         } catch (e) {
           var code = String((e && (e.code || e.name)) || "desconhecido");
@@ -227,7 +263,7 @@
             await hooks.saveItem(item);
             break;
           }
-          if (!ehTemporario(code)) item.syncState = "blocked";
+          if (!ehTemporario(code)) { item.syncState = "blocked"; item.syncBlockedVer = item.updatedAt || 0; }
           else item.syncNextRetryAt = Date.now() +
             Math.min(300000, 2000 * Math.pow(2, item.syncAttempts - 1)) + Math.random() * 1000;
           await hooks.saveItem(item);
@@ -240,9 +276,11 @@
       status("☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado");
       return;
     }
-    var codeFinal = primeiroErro ||
-      (restantes[0] && restantes[0].syncLastErrorCode) || "aguardando";
-    status(mensagemSync(codeFinal, restantes.length), "⚠️ " + restantes.length + " na fila");
+    var comErro = restantes.filter(function (i) { return i.syncLastErrorCode; });
+    var codeFinal = primeiroErro || (comErro[0] && comErro[0].syncLastErrorCode) || "";
+    /* v57: item que só entrou na fila durante o envio não é erro */
+    if (!codeFinal) status("⏳ Enviando " + restantes.length + " item(ns) para a nuvem…", "⏳ " + restantes.length + " enviando");
+    else status(mensagemSync(codeFinal, restantes.length), "⚠️ " + restantes.length + " na fila");
     if (!filaPausada) {
       var esperas = restantes
         .filter(function (i) { return i.syncState !== "blocked"; })
@@ -257,9 +295,22 @@
       if (ch.type === "removed") return; // fora da janela != apagado
       batch.push(ch.doc.data());
     });
-    if (!batch.length) return;
-    if (hooks.applyRemoteBatch) hooks.applyRemoteBatch(batch);
-    else batch.forEach(function (d) { hooks.applyRemote(d); });
+    if (!batch.length || !hooks) return;
+    /* v57: lotes em fila (um de cada vez, na ordem dos snapshots) e com catch:
+       antes uma falha do IndexedDB (ex.: sem espaço no iPhone) virava
+       rejeição sem tratamento e o usuário não sabia por que nada aparecia. */
+    applyChain = applyChain.then(function () {
+      if (hooks.applyRemoteBatch) return hooks.applyRemoteBatch(batch);
+      return batch.reduce(function (p, d) {
+        return p.then(function () { return hooks.applyRemote(d); });
+      }, Promise.resolve());
+    }).catch(function (e) {
+      var name = String((e && (e.name || e.code)) || "erro");
+      status(/quota/i.test(name)
+        ? "⚠️ Pouco espaço neste aparelho: não consegui guardar o que chegou da nuvem. Libere espaço e reabra o app."
+        : "⚠️ Não consegui guardar neste aparelho o que chegou da nuvem (código: " + name + "). Reabra o app.",
+        "⚠️ Erro ao guardar");
+    });
   }
   async function loadOlderChat() {
     if (!db || !chatCursor || !chatHasMore || chatLoadingOlder) return false;
@@ -270,18 +321,28 @@
       if (snap.docs.length) chatCursor = snap.docs[snap.docs.length - 1];
       chatHasMore = snap.docs.length === 50;
       var batch = snap.docs.map(function (d) { return d.data(); });
-      if (batch.length && hooks.applyRemoteBatch) await hooks.applyRemoteBatch(batch);
+      if (batch.length && hooks.applyRemoteBatch) {
+        /* v57: entra na mesma fila dos snapshots, sem atropelar um lote em andamento */
+        var job = applyChain.then(function () { return hooks.applyRemoteBatch(batch); });
+        applyChain = job.catch(function () {});
+        await job;
+      }
       return batch.length > 0;
     } catch (e) { return false; } finally { chatLoadingOlder = false; }
   }
   function listen() {
     unsub.forEach(function (u) { u(); }); unsub = [];
+    /* v57: sem conta autorizada não escuta (evita reabrir listeners depois de
+       sair/trocar quando um getIdToken atrasado chama listen()). */
+    if (!db || !user || !hooks) return;
+    var gen = ++listenGen;
+    listenDead = false;
     ["photos", "chat"].forEach(function (col) {
       var query = col === "chat"
         ? db.collection(col).orderBy("createdAt", "desc").limit(100)
         : db.collection(col);
       unsub.push(query.onSnapshot(function (snap) {
-        syncRetried = false;
+        retriedCol[col] = false;
         if (col === "chat" && snap.docs.length) {
           var last = snap.docs[snap.docs.length - 1];
           if (!chatCursor || (last.data().createdAt || 0) < (chatCursor.data().createdAt || 0)) chatCursor = last;
@@ -291,11 +352,18 @@
           status("☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado");
         deliverBatch(snap);
       }, function (e) {
-        if (!syncRetried && auth && auth.currentUser) {
-          syncRetried = true;
-          auth.currentUser.getIdToken(true).then(function () { listen(); flush(); }, function () { listen(); });
+        if (gen !== listenGen) return;
+        /* v57: uma nova tentativa POR coleção. Antes, um snapshot bom de photos
+           zerava o flag e um erro permanente em chat virava laço infinito de
+           renovar token + reabrir listeners. */
+        if (!retriedCol[col] && auth && auth.currentUser) {
+          retriedCol[col] = true;
+          auth.currentUser.getIdToken(true).then(function () {
+            if (gen === listenGen) { listen(); flush(); }
+          }, function () { if (gen === listenGen) listen(); });
           return;
         }
+        listenDead = true; // reabre ao voltar para o app (visibilitychange)
         status("⚠️ Sem acesso à sincronização em " + col + " (código: " + ((e && e.code) || "desconhecido") + "; " + diag() + "). Toque em Atualizar app e entre de novo.", "⚠️ Sync: " + ((e && e.code) || "sem acesso"));
       }));
     });
@@ -316,11 +384,19 @@
         if (!ensureAuthSync()) throw { code: "auth/internal-error" };
       }
       try { await auth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL); } catch (e) {}
-      try { await db.enablePersistence({ synchronizeTabs: true }); } catch (e) {}
+      /* v57: no WebKit (iPhone) o IndexedDB às vezes trava e enablePersistence
+         nunca responde; sem limite de tempo o login nem aparecia. Segue sem
+         cache offline do Firestore se demorar (a fila pendingSync continua). */
+      try {
+        var pers = db.enablePersistence({ synchronizeTabs: true }).catch(function () {});
+        await Promise.race([pers, new Promise(function (r) { setTimeout(r, 6000); })]);
+      } catch (e) {}
+      handleRedirectReturn();
       tryCompleteEmailLinkOnLoad();
       auth.onAuthStateChanged(function (u) {
         user = u;
         if (!u) {
+          unsub.forEach(function (fn) { fn(); }); unsub = [];
           notifyAuth("", false);
           status("Entre com Google ou pelo link no e-mail para abrir a galeria.", "🔐 Entrar");
           return;
@@ -347,9 +423,15 @@
       });
       window.addEventListener("online", function () { filaPausada = false; flush(); });
       document.addEventListener("visibilitychange", function () {
-        if (!document.hidden) flush();
+        if (document.hidden) return;
+        if (listenDead && user) { retriedCol = {}; listen(); }
+        flush();
       });
     } catch (e) {
+      /* v57: abriu sem internet e o SDK não carregou? tenta de novo ao reconectar
+         (antes ficava sem sync até recarregar a página). */
+      initPromise = null;
+      window.addEventListener("online", function () { init(); }, { once: true });
       status("⚠️ Não consegui carregar o Firebase. Confira a internet e recarregue a página.", "⚠️ Sync indisponível");
     }
   }
@@ -364,23 +446,56 @@
   }
   /* Correção do Claude: janela do Google no mesmo toque, em todos os
      aparelhos, e sem await antes do popup, senão o Safari bloqueia
-     a janela. */
+     a janela. v57: se o navegador bloquear/não aceitar popup (Android
+     PWA/WebView, Chrome com pop-ups bloqueados), cai para o login por
+     redirecionamento — exceto no Safari/iPhone, onde o redirect volta
+     sem usuário (armazenamento particionado) e o plano B é o e-mail. */
   function doLogin() {
     var provider = new window.firebase.auth.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
     if (isInAppBrowser()) return Promise.reject({ code: "auth/disallowed-useragent" });
-    return auth.signInWithPopup(provider);
+    return auth.signInWithPopup(provider).catch(function (e) {
+      if (!canRedirectFallback(e)) throw e;
+      try { sessionStorage.setItem("galeria-login-redirect", String(Date.now())); } catch (_) {}
+      status("Abrindo o login do Google nesta mesma janela…", "🔐 Entrando");
+      return auth.signInWithRedirect(provider);
+    });
   }
-  function login() {
-    if (loggingIn || switching) return;
+  /* Volta do login por redirecionamento: mostra o erro, se houver, e
+     avisa quando o navegador perdeu o login no caminho. */
+  function handleRedirectReturn() {
+    var pending = "";
+    try { pending = sessionStorage.getItem("galeria-login-redirect") || ""; sessionStorage.removeItem("galeria-login-redirect"); } catch (e) {}
+    /* Só consulta quando este app pediu o redirect: evita carregar o
+       iframe do Google em toda abertura. */
+    if (!pending || !auth || typeof auth.getRedirectResult !== "function") return;
+    auth.getRedirectResult().then(function (r) {
+      if (!(r && r.user) && !auth.currentUser)
+        status("⚠️ O navegador não devolveu o login do Google. Tente “Entrar com Google” de novo ou use o Plano B: entrar pelo link no e-mail.", "⚠️ Login não concluiu");
+    }, function (e) {
+      if (!(e && e.code === "auth/no-auth-event")) status(erroLogin(e), "⚠️ Login não concluiu");
+    });
+  }
+  /* Uma tentativa por vez (Entrar e Trocar dividem a mesma trava, senão
+     abrem duas janelas e uma cancela a outra). Trava vencida é liberada. */
+  function startLoginAttempt(kind, waitText) {
+    if ((loggingIn || switching) && Date.now() - loginStartedAt < LOGIN_STALE_MS) return;
     if (!configured) {
       status("⏳ Ainda falta a configuração do Firebase.", "⏳ Sincronização aguarda configuração");
       return;
     }
-    loggingIn = true;
-    status("Abrindo o login do Google… escolha o e-mail certo.", "🔐 Entrando");
-    var finish = function () { loggingIn = false; };
-    var fail = function (e) { status(erroLogin(e), "⚠️ Login não concluiu"); finish(); };
+    var seq = ++loginSeq;
+    loginStartedAt = Date.now();
+    loggingIn = kind === "login"; switching = kind === "switch";
+    status(waitText, "🔐 Entrando");
+    var finish = function () {
+      if (seq !== loginSeq) return; // tentativa velha: ignora
+      loggingIn = false; switching = false;
+    };
+    var fail = function (e) {
+      if (seq !== loginSeq) return;
+      status(erroLogin(e), "⚠️ Login não concluiu"); finish();
+    };
     if (ensureAuthSync()) {
       /* Mesmo toque: popup direto, sem sair da conta atual antes. */
       doLogin().then(finish, fail);
@@ -391,27 +506,17 @@
       }).then(finish, fail);
     }
   }
+  function login() {
+    startLoginAttempt("login", "Abrindo o login do Google… escolha o e-mail certo.");
+  }
+  /* Direto para a escolha de e-mail, sem sair antes: o prompt
+     select_account mostra as contas e a escolhida substitui a atual.
+     v57: NÃO derruba os listeners antes — se a pessoa cancelar ou
+     escolher a mesma conta, o onAuthStateChanged não dispara de novo e
+     a galeria ficava sem tempo real até recarregar. A troca real de
+     conta já refaz/derruba os listeners no onAuthStateChanged. */
   function switchAccount() {
-    if (switching) return;
-    if (!configured) {
-      status("⏳ Ainda falta a configuração do Firebase.", "⏳ Sincronização aguarda configuração");
-      return;
-    }
-    switching = true;
-    unsub.forEach(function (fn) { fn(); }); unsub = [];
-    status("Escolha o e-mail certo do Vitor ou da Lenara.", "🔐 Entrando");
-    var finish = function () { switching = false; };
-    var fail = function (e) { status(erroLogin(e), "⚠️ Login não concluiu"); finish(); };
-    /* Direto para a escolha de e-mail, sem sair antes: o prompt
-       select_account mostra as contas e a escolhida substitui a atual. */
-    if (ensureAuthSync()) {
-      doLogin().then(finish, fail);
-    } else {
-      init(hooks).then(function () {
-        if (!auth) throw { code: "auth/internal-error" };
-        return doLogin();
-      }).then(finish, fail);
-    }
+    startLoginAttempt("switch", "Escolha o e-mail certo do Vitor ou da Lenara.");
   }
   /* Plano B (Claude v17): entrar pelo link no e-mail, sem senha.
      Só e-mails do casal recebem link; qualquer outro é recusado aqui
@@ -428,15 +533,45 @@
       history.replaceState(null, "", url.pathname + url.search + url.hash);
     } catch (e) {}
   }
-  async function completeEmailLink(email) {
-    await auth.signInWithEmailLink(email, location.href);
+  async function completeEmailLink(email, link) {
+    await auth.signInWithEmailLink(email, link || location.href);
     try { localStorage.removeItem("galeria-email-link"); } catch (e) {}
-    cleanEmailLinkFromUrl();
+    if (!link) cleanEmailLinkFromUrl();
     status("☁️ Entrando pelo link do e-mail…", "☁️ Entrando");
   }
+  function isLinkExpired(e) {
+    return !!(e && (e.code === "auth/invalid-action-code" || e.code === "auth/expired-action-code"));
+  }
   function emailLink(email) {
-    email = String(email || "").trim().toLowerCase();
+    var raw = String(email || "").trim();
+    email = raw.toLowerCase();
     if (emailLinking) return;
+    /* v57: no iPhone com o app instalado, o link do e-mail abre no Safari
+       (outro armazenamento) e o app continua sem login. Plano: copiar o
+       link do e-mail e colar neste campo — o app conclui aqui mesmo. */
+    if (/^https?:\/\//i.test(raw)) {
+      if (!ensureAuthSync()) {
+        status("⚠️ Não consegui carregar o login. Confira a internet e recarregue a página.", "⚠️ Login não concluiu");
+        return;
+      }
+      var saved = "";
+      try { saved = String(localStorage.getItem("galeria-email-link") || "").trim().toLowerCase(); } catch (e) {}
+      if (!auth.isSignInWithEmailLink(raw)) {
+        status("⚠️ Esse endereço não é o link de entrada. Cole o link inteiro do e-mail “Entrar na galeria” ou digite seu e-mail.", "⚠️ Link inválido");
+        return;
+      }
+      if (!saved || !coupleOk(saved)) {
+        status("✉️ Primeiro digite seu e-mail autorizado e toque em “Entrar pelo e-mail” para receber um link novo neste aparelho.", "✉️ Falta o e-mail");
+        return;
+      }
+      emailLinking = true;
+      status("☁️ Entrando pelo link colado…", "☁️ Entrando");
+      completeEmailLink(saved, raw).then(function () { emailLinking = false; }, function (e) {
+        emailLinking = false;
+        status(isLinkExpired(e) ? "⚠️ Esse link já foi usado ou expirou. Digite seu e-mail e peça um novo." : erroLogin(e), "⚠️ Login não concluiu");
+      });
+      return;
+    }
     if (!configured) {
       status("⏳ Ainda falta a configuração do Firebase.", "⏳ Sincronização aguarda configuração");
       return;
@@ -457,9 +592,15 @@
        neste aparelho, o mesmo botão conclui a entrada. */
     if (auth.isSignInWithEmailLink(location.href)) {
       completeEmailLink(email).then(finish, function(e){
-        if(e&&(e.code==="auth/invalid-action-code"||e.code==="auth/expired-action-code")){ cleanEmailLinkFromUrl(); try{localStorage.removeItem("galeria-email-link");}catch(_){} status("⚠️ Esse link expirou. Toque em “Entrar pelo e-mail” de novo para receber um novo.","⚠️ Link expirado"); finish(); }
+        if(isLinkExpired(e)){ cleanEmailLinkFromUrl(); try{localStorage.removeItem("galeria-email-link");}catch(_){} status("⚠️ Esse link expirou. Toque em “Entrar pelo e-mail” de novo para receber um novo.","⚠️ Link expirado"); finish(); }
         else fail(e);
       });
+      return;
+    }
+    /* Evita pedir vários links seguidos (auth/quota-exceeded). */
+    if (email === lastLinkEmail && Date.now() - lastLinkAt < 30000) {
+      status("✉️ O link já foi enviado para " + email + " agora há pouco. Confira a caixa de entrada e o spam; em 30 segundos dá para pedir outro.", "✉️ Confira seu e-mail");
+      finish();
       return;
     }
     status("Enviando o link para " + email + "…", "✉️ Enviando link");
@@ -467,7 +608,10 @@
       url: emailLinkUrl(), handleCodeInApp: true
     }).then(function () {
       try { localStorage.setItem("galeria-email-link", email); } catch (e) {}
-      status("✉️ Link enviado para " + email + ". Abra o e-mail neste aparelho e toque no link para entrar.", "✉️ Confira seu e-mail");
+      lastLinkEmail = email; lastLinkAt = Date.now();
+      status(isStandalone()
+        ? "✉️ Link enviado para " + email + ". No app instalado: no e-mail, segure o dedo no botão do link, toque em “Copiar” e cole aqui no campo do e-mail, depois toque em “Entrar pelo e-mail”. (Se tocar direto, ele entra só no navegador.)"
+        : "✉️ Link enviado para " + email + ". Abra o e-mail neste aparelho e toque no link para entrar.", "✉️ Confira seu e-mail");
       finish();
     }, fail);
   }
@@ -480,7 +624,14 @@
     try { email = localStorage.getItem("galeria-email-link") || ""; } catch (e) {}
     email = String(email).trim().toLowerCase();
     if (email && coupleOk(email)) {
-      completeEmailLink(email).catch(function (e) {
+      emailLinking = true;
+      completeEmailLink(email).then(function () { emailLinking = false; }, function (e) {
+        emailLinking = false;
+        if (isLinkExpired(e)) {
+          /* sem isso, cada recarga tentava de novo o link velho */
+          cleanEmailLinkFromUrl();
+          try { localStorage.removeItem("galeria-email-link"); } catch (_) {}
+        }
         status(erroLogin(e), "⚠️ Login não concluiu");
       });
     } else {

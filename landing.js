@@ -1,13 +1,24 @@
 /* Landing Galeria Lenara — leve, sem bibliotecas. */
 document.documentElement.classList.add("js");
 
-/* Pinturas reais (art.js) */
+/* Pinturas reais (art.js, ~780 KB): carregadas fora do caminho crítico,
+   para a landing aparecer e animar rápido no celular (v57). */
 (function () {
-  const art = window.GALERIA_ART || {};
-  document.querySelectorAll("[data-art]").forEach(function (img) {
-    const src = art[img.getAttribute("data-art")];
-    if (src) img.src = src;
-  });
+  function assign() {
+    const art = window.GALERIA_ART || {};
+    document.querySelectorAll("[data-art]").forEach(function (img) {
+      const src = art[img.getAttribute("data-art")];
+      if (src && !img.getAttribute("src")) img.src = src;
+    });
+  }
+  if (window.GALERIA_ART) { assign(); return; }
+  function load() {
+    const s = document.createElement("script");
+    s.src = "art.js"; s.async = true; s.onload = assign;
+    document.head.appendChild(s);
+  }
+  if ("requestIdleCallback" in window) requestIdleCallback(load, { timeout: 800 });
+  else setTimeout(load, 200);
 })();
 
 /* Demonstração: troca de telas */
@@ -53,10 +64,11 @@ document.documentElement.classList.add("js");
 if ("serviceWorker" in navigator) {
   var hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", function () {
-    if (!hadController) return;
+    if (!hadController) { hadController = true; return; }
     try {
-      if (sessionStorage.getItem("galeria-sw-reloaded") === "1") return;
-      sessionStorage.setItem("galeria-sw-reloaded", "1");
+      var last = Number(sessionStorage.getItem("galeria-sw-reloaded-at") || 0);
+      if (Date.now() - last < 60000) return; // proteção contra loop
+      sessionStorage.setItem("galeria-sw-reloaded-at", String(Date.now()));
     } catch (e) {}
     location.reload();
   });
