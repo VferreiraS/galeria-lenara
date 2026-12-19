@@ -2742,7 +2742,12 @@ document.addEventListener("DOMContentLoaded", () => {
     const watch = function (root) {
       root.querySelectorAll(".post-card,.month-title,.poesia-card,.profile-head")
         .forEach(function (el) {
-          if (!el.classList.contains("fx-reveal")) { el.classList.add("fx-reveal"); io.observe(el); }
+          if (el.classList.contains("fx-reveal")) return;
+          el.classList.add("fx-reveal");
+          /* Anti-flicker: card ja visivel (re-render de like/sync) entra sem animar */
+          if (el.getBoundingClientRect().top < window.innerHeight * 0.94) {
+            el.classList.add("fx-in", "fx-noanim");
+          } else io.observe(el);
         });
     };
     watch(document);
@@ -2810,4 +2815,56 @@ document.addEventListener("DOMContentLoaded", () => {
   document.documentElement.addEventListener("pointerleave", function () {
     glow.classList.remove("on");
   });
+})();
+
+/* v45: girassol 3D procedural + count-up do perfil (decorativo, isolado) */
+(function () {
+  try {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const flower = function () {
+      const f = document.createElement("div");
+      f.className = "sunfx-flower"; f.setAttribute("aria-hidden", "true");
+      const inn = document.createElement("div"); inn.className = "sunfx-in";
+      ["l", "r"].forEach(function (s) {
+        const leaf = document.createElement("span");
+        leaf.className = "sunfx-leaf " + s; inn.appendChild(leaf);
+      });
+      [["back", 18, 0], ["front", 14, 12]].forEach(function (cfg) {
+        const layer = document.createElement("div");
+        layer.className = "sunfx-petals " + cfg[0];
+        for (let i = 0; i < cfg[1]; i++) {
+          const p = document.createElement("span");
+          p.className = "sunfx-petal";
+          p.style.setProperty("--a", (cfg[2] + (i * 360) / cfg[1]) + "deg");
+          layer.appendChild(p);
+        }
+        inn.appendChild(layer);
+      });
+      const core = document.createElement("span");
+      core.className = "sunfx-core"; inn.appendChild(core);
+      f.appendChild(inn); return f;
+    };
+    [".hero-art", "#authGate"].forEach(function (sel) {
+      const host = document.querySelector(sel);
+      if (host && !host.querySelector(".sunfx-flower")) host.appendChild(flower());
+    });
+    const pv = document.getElementById("profileView");
+    let lastOpen = 0;
+    if (pv && "MutationObserver" in window) {
+      new MutationObserver(function () {
+        if (pv.hidden || Date.now() - lastOpen < 800) return;
+        lastOpen = Date.now();
+        ["countPosts", "countLikes", "countFavs"].forEach(function (id) {
+          const el = document.getElementById(id); if (!el) return;
+          const target = parseInt(el.textContent, 10) || 0, t0 = performance.now();
+          const tick = function (t) {
+            const k = Math.min(1, (t - t0) / 500);
+            el.textContent = String(Math.round(target * (1 - Math.pow(1 - k, 3))));
+            if (k < 1) requestAnimationFrame(tick); else el.textContent = String(target);
+          };
+          requestAnimationFrame(tick);
+        });
+      }).observe(pv, { attributes: true, attributeFilter: ["hidden"] });
+    }
+  } catch (e) { /* decorativo: nunca quebra o app */ }
 })();
