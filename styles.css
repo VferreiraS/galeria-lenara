@@ -1910,3 +1910,51 @@ html[data-vt] .fx-reveal,html[data-vt] .fx49-rv{opacity:1!important;transform:no
 .text-tile-open .text-tile-body{-webkit-line-clamp:unset;line-clamp:unset;overflow:visible;white-space:pre-wrap;font-size:16px;line-height:1.5}
 html[data-theme="dark"] .search-grid>.text-tile{color:#fff8e6;background:linear-gradient(160deg,#0d1c3d,#132a57);box-shadow:inset 0 0 0 1px rgba(245,185,33,.45)}
 @media(min-width:560px){.text-tile-body{font-size:14px;-webkit-line-clamp:8;line-clamp:8}.text-tile-open .text-tile-body{font-size:17px}}
+
+/* v55: cores/contraste (Claude CEO + auditoria 5 frentes) — fim do azul
+   padrao do iOS e do texto escuro sobre fundo escuro, claro e escuro. */
+:root{--ct-surface:#fffdf4;--ct-ink:#2a2118;--ct-ink-2:#5a4c3e;--ct-line:#e3d3a8;--ct-link:#2e5aa8;--ct-cta-bg:linear-gradient(145deg,#f7d154,#f5b921);--ct-cta-ink:#3d2c00;--ct-night-ink:#fff8e6}
+html[data-theme="dark"]{--ct-surface:#132a57;--ct-ink:#fff8e6;--ct-ink-2:#c9d6ee;--ct-line:rgba(255,248,230,.25);--ct-link:#ffe08a}
+button{color:inherit;-webkit-text-fill-color:currentColor}
+a:not([class]){color:var(--ct-link)}
+.google-btn{background:var(--ct-surface);color:#14264c;border-color:var(--ct-line)}
+html[data-theme="dark"] .google-btn{color:var(--ct-ink)}
+.profile-view .profile-counters.ig-counters{gap:6px}
+.profile-view .profile-counters>div{background:var(--ct-surface)!important;color:var(--ct-ink);border:1px solid var(--ct-line);border-radius:22px;padding:9px 2px 8px;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}
+.profile-view .profile-counters strong{color:var(--ct-ink);line-height:1.1}
+.profile-view .profile-counters span{display:block;margin-top:2px;color:var(--ct-ink-2);font-weight:600}
+.ig-btn,.ig-music{background:var(--ct-surface);color:var(--ct-ink);border:1px solid var(--ct-line)}
+.ig-link{color:var(--ct-link);font-weight:800;text-decoration:underline}
+.ig-user,.ig-bio,.ig-menu-btn,.profile-back{color:var(--ct-ink)}
+.ig-sub{color:var(--ct-ink-2)}
+.ig-hl,.ig-hl small{color:var(--ct-ink)}
+.ig-hl-ring span{color:var(--ct-link)}
+html[data-theme="dark"] .ig-hl-ring span{color:#ffcf3f}
+.ig-note{color:var(--ct-cta-ink)}
+.profile-switch button{background:var(--ct-surface);color:var(--ct-ink);border-color:var(--ct-line)}
+.profile-switch button.active,html[data-theme="dark"] .profile-switch button.active{background:var(--ct-cta-bg);color:var(--ct-cta-ink);border-color:#f5b921}
+.profile-tabs button{color:var(--ct-ink-2)}
+.profile-tabs button.active{color:var(--ct-ink);border-top-color:#f5b921}
+.profile-view .place-link{color:var(--ct-link)}
+.ambient-player{background:rgba(14,29,61,.95)!important;color:var(--ct-night-ink)}
+.ambient-player button{background:rgba(245,185,33,.3);color:var(--ct-night-ink)}
+.amb-meta span{color:#e6edf9;opacity:1}
+.amb-credits a{color:#ffe08a}
+.bottom-nav{background:rgba(14,29,61,.98)!important}
+.bottom-nav button{color:var(--ct-night-ink)}
+.bottom-nav .nav-item{color:#cfe0ff}
+.bottom-nav .nav-item.active{color:#f7d154}
+.bottom-nav .fab{background:var(--ct-cta-bg);color:var(--ct-cta-ink)}
+/* varredura app todo: superficies claras nao herdam vidro escuro no claro */
+html:not([data-theme="dark"]) .sheet{background:#fff8e6!important;color:#14264c}
+html:not([data-theme="dark"]) .search-box{background:#fff8e6!important}
+html:not([data-theme="dark"]) .search-box input{color:#14264c}
+html:not([data-theme="dark"]) .choice-card{background:#fff8e6!important;color:#14264c;border-color:#f5b921}
+html:not([data-theme="dark"]) .profile-switch,html:not([data-theme="dark"]) .profile-tabs,html:not([data-theme="dark"]) .type-tabs{background:transparent!important}
+html:not([data-theme="dark"]) .sheet .field,html:not([data-theme="dark"]) .sheet .pane-note,html:not([data-theme="dark"]) .sheet .local-note,html:not([data-theme="dark"]) .sheet .ghost-btn,html:not([data-theme="dark"]) .sheet a{color:#2e5aa8}
+html:not([data-theme="dark"]) .field input,html:not([data-theme="dark"]) .field select,html:not([data-theme="dark"]) .field textarea,html:not([data-theme="dark"]) .comment-form input,html:not([data-theme="dark"]) .map-search-row input,html:not([data-theme="dark"]) .map-exact-row input{color:#14264c;background:#fff8e6;color-scheme:light}
+.chat-msg a{color:inherit;font-weight:800;text-decoration:underline}
+.chat-msg.mine small.seen{color:#14264c}
+.pm-danger{color:#14264c;background:#ffcf3f}
+html[data-theme="dark"] .pm-danger{color:#ffcf3f;background:transparent}
+.profile-view button:focus-visible,.profile-view a:focus-visible{outline:3px solid #f5b921;outline-offset:2px}

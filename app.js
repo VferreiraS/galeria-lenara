@@ -428,7 +428,7 @@ let poesiasPromise = null;
 function loadPoesias() {
   if (window.POESIAS_365) return Promise.resolve(window.POESIAS_365);
   if (!poesiasPromise) poesiasPromise = new Promise((resolve) => {
-    const s = document.createElement("script"); s.src = "../poesias.js?v=54";
+    const s = document.createElement("script"); s.src = "../poesias.js?v=55";
     s.onload = () => resolve(window.POESIAS_365 || null);
     s.onerror = () => { poesiasPromise = null; resolve(null); };
     document.head.appendChild(s);
