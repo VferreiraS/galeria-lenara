@@ -2210,3 +2210,4 @@ html:not([data-theme="dark"]) .logout-btn{background:#fdecea;color:#8c1d18;borde
 /* v57: selo do cartão de texto não cobre mais o título */
 .search-grid>.text-tile{padding-top:28px}
 .search-grid>.text-tile .thumb-badge{top:4px;right:4px;font-size:11px;padding:1px 6px}
+@media(max-width:559px){.search-grid>.text-tile:not(.text-tile-open) .text-tile-body{-webkit-line-clamp:5;line-clamp:5}}
