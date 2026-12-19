@@ -11,7 +11,7 @@
     cfg.apiKey.indexOf("COLE_AQUI") === -1 &&
     cfg.projectId.indexOf("COLE_AQUI") === -1);
   var hooks = null, auth = null, db = null, user = null;
-  var unsub = [], flushing = false, initPromise = null, loggingIn = false, switching = false, redirectFailed = false;
+  var unsub = [], flushing = false, initPromise = null, loggingIn = false, switching = false, emailLinking = false;
 
   function status(text, seal) {
     if (hooks && hooks.onStatus) hooks.onStatus(text, seal);
@@ -25,7 +25,7 @@
       "auth/operation-not-supported-in-this-environment": "Este navegador não aceita esse tipo de login. Abra o link no Chrome atualizado.",
       "auth/unauthorized-continue-uri": "Endereço de retorno não autorizado no Firebase.",
       "auth/unauthorized-domain": "Este endereço ainda não está autorizado no Firebase. Confira em Authentication → Domínios autorizados: vferreiras.github.io",
-      "auth/operation-not-allowed": "Login com Google ainda não está ativado no console do Firebase.",
+      "auth/operation-not-allowed": "Esse tipo de login ainda não está ativado no console do Firebase (Authentication → método de login).",
       "auth/network-request-failed": "Sem internet para entrar. Confira a conexão e toque de novo.",
       "auth/web-storage-unsupported": "Este navegador bloqueou o armazenamento do login. Abra no Chrome/Safari, fora de aba anônima.",
       "auth/internal-error": "O Google não concluiu o login. Toque de novo; se repetir, feche e abra o app.",
@@ -33,7 +33,12 @@
       "auth/user-cancelled": "Login cancelado. Toque em Trocar de conta e escolha o e-mail certo.",
       "auth/too-many-requests": "Muitas tentativas seguidas. Espere um minuto e toque de novo.",
       "auth/account-exists-with-different-credential": "Esse e-mail já entrou de outro jeito. Toque em Trocar de conta e escolha o e-mail certo.",
-      "auth/credential-already-in-use": "Essa conta já está em uso. Toque em Trocar de conta e escolha o e-mail certo."
+      "auth/credential-already-in-use": "Essa conta já está em uso. Toque em Trocar de conta e escolha o e-mail certo.",
+      "auth/invalid-email": "Esse e-mail não parece válido. Confira e toque de novo.",
+      "auth/missing-email": "Digite seu e-mail autorizado para receber o link.",
+      "auth/invalid-action-code": "Esse link de e-mail já foi usado ou expirou. Peça um link novo em “Entrar pelo e-mail”.",
+      "auth/expired-action-code": "Esse link de e-mail expirou. Peça um link novo em “Entrar pelo e-mail”.",
+      "auth/quota-exceeded": "Muitos links pedidos seguidos. Espere alguns minutos e tente de novo."
     };
     return "⚠️ " + (map[code] || "Não consegui entrar. Toque em Trocar de conta e escolha o e-mail certo.") + (code ? " (código: " + code + ")" : "");
   }
@@ -185,31 +190,13 @@
         if (!ensureAuthSync()) throw { code: "auth/internal-error" };
       }
       try { await auth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL); } catch (e) {}
-      try {
-        var redir = await auth.getRedirectResult();
-        var pendingRedirect = false;
-        try { pendingRedirect = sessionStorage.getItem("galeria-login-redirect") === "1"; } catch (e) {}
-        if (redir && redir.user) {
-          try { sessionStorage.removeItem("galeria-login-redirect"); } catch (e) {}
-          status("☁️ Entrando como " + redir.user.email + "…", "☁️ Entrando");
-        } else if (pendingRedirect && !auth.currentUser) {
-          /* Redirect em PWA/Android pode voltar sem sessão (armazenamento
-             separado entre domínios). Avisa em vez de falhar calado. */
-          redirectFailed = true;
-          try { sessionStorage.removeItem("galeria-login-redirect"); } catch (e) {}
-        }
-      } catch (e) { status(erroLogin(e), "⚠️ Login não concluiu"); }
       try { await db.enablePersistence({ synchronizeTabs: true }); } catch (e) {}
+      tryCompleteEmailLinkOnLoad();
       auth.onAuthStateChanged(function (u) {
         user = u;
         if (!u) {
           notifyAuth("", false);
-          if (redirectFailed) {
-            redirectFailed = false;
-            status("⚠️ O login voltou sem concluir neste aparelho. Toque em “Trocar de conta / Entrar com outro e-mail”; se repetir, abra o link direto no Chrome atualizado, fora do app instalado, e entre por lá uma vez.", "⚠️ Login não concluiu");
-          } else {
-            status("Entre com Google para abrir a galeria.", "🔐 Entrar");
-          }
+          status("Entre com Google ou pelo link no e-mail para abrir a galeria.", "🔐 Entrar");
           return;
         }
         if (!coupleOk(u.email)) {
@@ -245,8 +232,8 @@
     /* Fotos/textos locais ficam no IndexedDB e NÃO são apagados. */
   }
   /* Correção do Claude: janela do Google no mesmo toque, em todos os
-     aparelhos. Sem redirect (no iPhone ele voltava sem concluir) e sem
-     await antes do popup, senão o Safari bloqueia a janela. */
+     aparelhos, e sem await antes do popup, senão o Safari bloqueia
+     a janela. */
   function doLogin() {
     var provider = new window.firebase.auth.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
@@ -295,6 +282,88 @@
       }).then(finish, fail);
     }
   }
+  /* Plano B (Claude v17): entrar pelo link no e-mail, sem senha.
+     Só e-mails do casal recebem link; qualquer outro é recusado aqui
+     e também nas regras do Firestore. */
+  function emailLinkUrl() {
+    return location.origin + location.pathname;
+  }
+  function cleanEmailLinkFromUrl() {
+    try {
+      var url = new URL(location.href);
+      ["apiKey","oobCode","mode","lang","continueUrl"].forEach(function (k) {
+        url.searchParams.delete(k);
+      });
+      history.replaceState(null, "", url.pathname + url.search + url.hash);
+    } catch (e) {}
+  }
+  async function completeEmailLink(email) {
+    await auth.signInWithEmailLink(email, location.href);
+    try { localStorage.removeItem("galeria-email-link"); } catch (e) {}
+    cleanEmailLinkFromUrl();
+    status("☁️ Entrando pelo link do e-mail…", "☁️ Entrando");
+  }
+  function emailLink(email) {
+    email = String(email || "").trim().toLowerCase();
+    if (emailLinking) return;
+    if (!configured) {
+      status("⏳ Ainda falta a configuração do Firebase.", "⏳ Sincronização aguarda configuração");
+      return;
+    }
+    if (!email) { status(erroLogin({ code: "auth/missing-email" }), "⚠️ Falta o e-mail"); return; }
+    if (!coupleOk(email)) {
+      status("⛔ Esse e-mail não é do casal. Use o e-mail autorizado do Vitor ou da Lenara.", "⛔ E-mail não autorizado");
+      return;
+    }
+    if (!ensureAuthSync()) {
+      status("⚠️ Não consegui carregar o login. Confira a internet e recarregue a página.", "⚠️ Login não concluiu");
+      return;
+    }
+    emailLinking = true;
+    var finish = function () { emailLinking = false; };
+    var fail = function (e) { status(erroLogin(e), "⚠️ Login não concluiu"); finish(); };
+    /* Se a página foi aberta pelo link e o e-mail não estava guardado
+       neste aparelho, o mesmo botão conclui a entrada. */
+    if (auth.isSignInWithEmailLink(location.href)) {
+      completeEmailLink(email).then(finish, fail);
+      return;
+    }
+    status("Enviando o link para " + email + "…", "✉️ Enviando link");
+    auth.sendSignInLinkToEmail(email, {
+      url: emailLinkUrl(), handleCodeInApp: true
+    }).then(function () {
+      try { localStorage.setItem("galeria-email-link", email); } catch (e) {}
+      status("✉️ Link enviado para " + email + ". Abra o e-mail neste aparelho e toque no link para entrar.", "✉️ Confira seu e-mail");
+      finish();
+    }, fail);
+  }
+  /* Ao abrir pelo link do e-mail, conclui sozinho se o e-mail estiver
+     guardado neste aparelho; senão pede para digitar o mesmo e-mail. */
+  function tryCompleteEmailLinkOnLoad() {
+    if (!ensureAuthSync()) return;
+    if (!auth.isSignInWithEmailLink(location.href)) return;
+    var email = "";
+    try { email = localStorage.getItem("galeria-email-link") || ""; } catch (e) {}
+    email = String(email).trim().toLowerCase();
+    if (email && coupleOk(email)) {
+      completeEmailLink(email).catch(function (e) {
+        status(erroLogin(e), "⚠️ Login não concluiu");
+      });
+    } else {
+      status("✉️ Você abriu pelo link do e-mail. Digite o mesmo e-mail autorizado aqui embaixo e toque em “Entrar pelo e-mail” para concluir.", "✉️ Quase lá");
+    }
+  }
+  /* Botão “Atualizar app”: limpa sessão velha sem tocar nas
+     fotos/textos locais (IndexedDB fica intacto). */
+  async function clearOldSession() {
+    unsub.forEach(function (fn) { fn(); }); unsub = [];
+    user = null;
+    try { if (auth && auth.currentUser) await auth.signOut(); } catch (e) {}
+    clearWrongAccountState();
+    try { localStorage.removeItem("galeria-email-link"); } catch (e) {}
+    try { sessionStorage.clear(); } catch (e) {}
+    notifyAuth("", false);
+  }
   async function logout() {
     try {
       await init(hooks);
@@ -311,6 +380,7 @@
   window.GaleriaSync = {
     configured: configured, init: init, login: login, flush: flush,
     switchAccount: switchAccount, logout: logout,
+    emailLink: emailLink, clearOldSession: clearOldSession,
     userEmail: function () { return auth && auth.currentUser ? auth.currentUser.email : ""; }
   };
 })();

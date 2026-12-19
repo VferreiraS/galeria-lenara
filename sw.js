@@ -1,18 +1,26 @@
-/* Service worker — landing em / e app em /app/, local-first, abre offline tipo StoK.
-   Suba a versão do CACHE a cada publicação para o aparelho atualizar. */
-const CACHE = "galeria-lenara-v16";
+/* Service worker v17 — landing em / e app em /app/.
+   HTML/JS/CSS: NETWORK-FIRST (rede primeiro; cache só como reserva
+   offline), para tela antiga não prender o aparelho numa versão velha.
+   Ícones/arte: cache-first. Suba a versão a cada publicação. */
+const CACHE = "galeria-lenara-v17";
 const ASSETS = [
-  "./", "./index.html", "./landing.css", "./landing.js",
+  "./", "./index.html", "./landing.css?v=17", "./landing.js?v=17",
   "./app/", "./app/index.html",
-  "./styles.css", "./app.js", "./art.js",
-  "./firebase-config.js", "./firebase-sync.js",
+  "./styles.css?v=17", "./app.js?v=17", "./art.js",
+  "./firebase-config.js?v=17", "./firebase-sync.js?v=17",
   "./manifest.webmanifest",
   "./icons/icon.svg", "./icons/icon-192.svg",
   "./icons/icon-maskable-512.svg", "./icons/apple-touch-icon.svg",
 ];
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE)
+      .then((c) => Promise.all(ASSETS.map((u) =>
+        fetch(u, { cache: "reload" })
+          .then((res) => { if (res.ok) return c.put(u, res); })
+          .catch(() => {})
+      )))
+      .then(() => self.skipWaiting())
   );
 });
 self.addEventListener("activate", (event) => {
@@ -23,6 +31,21 @@ self.addEventListener("activate", (event) => {
       .then(() => self.clients.claim())
   );
 });
+function networkFirst(event, fallbackUrl) {
+  const req = event.request;
+  event.respondWith(
+    fetch(req, { cache: "no-store" }).then((res) => {
+      if (res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(fallbackUrl || req, copy));
+      }
+      return res;
+    }).catch(() =>
+      caches.match(fallbackUrl || req, { ignoreSearch: true })
+        .then((cached) => cached || caches.match(req, { ignoreSearch: true }))
+    )
+  );
+}
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
@@ -30,18 +53,16 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== location.origin) return; // Firebase/CDN: rede direta, sem cache
   if (req.mode === "navigate") {
     const isApp = url.pathname.includes("/app/");
-    const fallback = isApp ? "./app/index.html" : "./index.html";
-    event.respondWith(
-      fetch(req).then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(fallback, copy));
-        return res;
-      }).catch(() => caches.match(fallback))
-    );
+    networkFirst(event, isApp ? "./app/index.html" : "./index.html");
     return;
   }
+  if (/\.(?:html|js|css|webmanifest)$/i.test(url.pathname)) {
+    networkFirst(event);
+    return;
+  }
+  /* Ícones e arte: cache-first (não mudam entre versões). */
   event.respondWith(
-    caches.match(req).then((cached) => {
+    caches.match(req, { ignoreSearch: true }).then((cached) => {
       const network = fetch(req).then((res) => {
         if (res.ok) {
           const copy = res.clone();

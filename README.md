@@ -11,7 +11,7 @@ inferior com câmera/galeria, fotos agrupadas por mês, deslizar entre fotos e
 favoritas. Dá para publicar **fotos, textos e stories** (foto, some
 em 24h, tela cheia com progresso) e conversar no **chat do casal**.
 
-## Sincronização entre aparelhos (Firebase) — ligado, falta publicar as regras
+## Sincronização entre aparelhos (Firebase) — ligado (v17)
 
 Projeto Firebase **separado** `galeria-lenara` criado no plano **Spark
 (grátis, US$ 0)** — não é o projeto do StoK. Já feito no console:
@@ -41,9 +41,22 @@ e envia ao voltar a conexão).
    **Regras** → cole o conteúdo de `firestore.rules` → **Publicar**.
    Sem isso, o Firestore em modo produção nega leitura/escrita e nada
    sincroniza (o app avisa “⚠️ Falta publicar as regras”).
-3. **Entrar nos dois aparelhos:** abra o app → **Quem sou eu → Entrar com
-   Google para sincronizar** (cada um com seu e-mail), publique uma foto
-   num aparelho e veja aparecer no outro; teste também o **Chat**.
+3. **Ativar o plano B por link de e-mail (v17, uma vez):** no console →
+   Authentication → método de login → **E-mail/senha** → ativar também
+   **Link de e-mail (login sem senha)**. Sem isso, o botão “Entrar pelo
+   e-mail” mostra erro de método não ativado. As regras publicadas
+   precisam aceitar e-mail verificado do casal (sem exigir provedor
+   Google), como em `firestore.rules`.
+4. **Entrar nos dois aparelhos:** abra o app → **Entrar com Google**
+   (cada um com seu e-mail) ou **Entrar pelo e-mail** e toque no link
+   recebido; publique uma foto num aparelho e veja aparecer no outro;
+   teste também o **Chat**.
+
+**Tela antiga presa?** Na tela de entrada (mostra **versão v17**), toque
+em **Atualizar app (corrige tela antiga)**: limpa o cache e a sessão
+velha sem apagar fotos/textos locais. O service worker v17 busca
+HTML/JS/CSS na rede primeiro (cache só offline) e recarrega a página
+uma vez quando uma versão nova assume.
 
 Só os dois e-mails das regras leem/escrevem; qualquer outro e-mail fica
 de fora. Exportar/Importar cópia continua como caminho alternativo.
@@ -70,10 +83,10 @@ python3 -m http.server 8000
 | `styles.css` | Visual Van Gogh/girassóis + interface Material |
 | `app.js` | Perfil local, publicar foto/texto/story, chat do casal, favoritas, busca, exportar/importar cópia |
 | `firebase-config.js` | Configuração real do projeto `galeria-lenara` + e-mails reais do casal |
-| `firebase-sync.js` | Auth Google, Firestore (sem Storage), chat e fila offline |
+| `firebase-sync.js` | Auth Google + link de e-mail, Firestore (sem Storage), chat e fila offline |
 | `firestore.rules` | Regras do Firestore: só os e-mails do casal (publicar no console) |
 | `art.js` | Pinturas do Van Gogh embutidas (domínio público, via Wikimedia Commons) |
-| `sw.js` | Service worker (app abre sem internet) |
+| `sw.js` | Service worker v17: HTML/JS/CSS network-first, cache só offline |
 | `manifest.webmanifest` + `icons/` | Instalável como app no Android |
 
 
