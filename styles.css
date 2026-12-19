@@ -282,9 +282,9 @@ body:not(.locked) .auth-gate{display:none}
 
 /* Refinamentos login (Claude CEO) */
 .topbar{flex-wrap:wrap}
-.connected-bar{flex-basis:100%;display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;color:#cfe0ff;overflow-wrap:anywhere;text-align:center}
-.connected-bar[hidden]{display:none!important}
-.connected-switch{border:0;background:transparent;color:#ffcf3f;font:inherit;font-weight:800;cursor:pointer;min-height:44px;padding:6px 8px;text-decoration:underline}
+.settings-account{margin:0 0 12px;border:1.5px solid #e7dcc0;border-radius:16px;padding:4px 14px 14px}
+.settings-account summary{cursor:pointer;font-weight:800;min-height:44px;display:flex;align-items:center}
+.settings-email{overflow-wrap:anywhere;margin-top:4px}
 .inapp-banner{width:min(88vw,360px);background:#fff3cd;color:#3d2c00;border-radius:16px;padding:14px;font-size:15px;line-height:1.45}
 .inapp-banner[hidden]{display:none!important}
 .inapp-banner p{margin:0 0 10px}
