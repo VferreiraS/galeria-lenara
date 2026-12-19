@@ -49,7 +49,7 @@ document.documentElement.classList.add("js");
   document.body.classList.toggle("paused",document.hidden);});
 })();
 
-/* Offline também na landing; versão nova recarrega UMA vez (v17) */
+/* Offline também na landing; versão nova recarrega UMA vez (v18) */
 if ("serviceWorker" in navigator) {
   var hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", function () {

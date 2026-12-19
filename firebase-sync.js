@@ -1,5 +1,5 @@
 /* Sincronização Galeria Lenara (Firebase) — projeto galeria-lenara, Spark.
-   Auth Google + Firestore (galeria_items, galeria_chat), onSnapshot em
+   Auth Google + Firestore (photos, chat — coleções liberadas nas regras publicadas), onSnapshot em
    tempo real e fila offline (pendingSync) que reenvia sozinha ao voltar
    a conexão. SEM Storage (exigiria Blaze): fotos e stories de foto vão
    comprimidos (até ~900 KB) dentro do documento do Firestore; story de
@@ -150,27 +150,31 @@
             item.pendingSync = false; item.localOnly = true;
             await hooks.saveItem(item); continue;
           }
-          var col = item.type === "chat" ? "galeria_chat" : "galeria_items";
+          var col = item.type === "chat" ? "chat" : "photos";
           var data = await prepareForRemote(item);
           if (item.type === "chat") data.authorEmail = user.email;
           await db.collection(col).doc(item.id).set(data, { merge: true });
           item.pendingSync = false;
           await hooks.saveItem(item);
-        } catch (e) { /* fica na fila; tenta de novo ao reconectar */ }
+        } catch (e) {
+          /* fica na fila; diagnóstico com código e coleção na tela */
+          status("⚠️ Não consegui enviar para a sincronização (" + col + ", código: " + ((e && e.code) || "desconhecido") + "). Fica guardado neste aparelho e tenta de novo ao reconectar.", "⚠️ Sync: " + ((e && e.code) || "erro"));
+        }
       }
       if (pending.length) status("☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado");
     } finally { flushing = false; }
   }
   function listen() {
     unsub.forEach(function (u) { u(); }); unsub = [];
-    ["galeria_items", "galeria_chat"].forEach(function (col) {
+    ["photos", "chat"].forEach(function (col) {
       unsub.push(db.collection(col).onSnapshot(function (snap) {
+        status("☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado");
         snap.docChanges().forEach(function (ch) {
           if (ch.type === "removed") return; // exclusão vai como deleted:true
           hooks.applyRemote(ch.doc.data());
         });
-      }, function () {
-        status("⚠️ Sem acesso à sincronização: falta publicar as regras do Firestore com os e-mails reais do casal no console.", "⚠️ Falta publicar as regras");
+      }, function (e) {
+        status("⚠️ Sem acesso à sincronização em " + col + " (código: " + ((e && e.code) || "desconhecido") + "). Confira se entrou com o e-mail autorizado do casal; se repetir, toque em Atualizar app e entre de novo.", "⚠️ Sync: " + ((e && e.code) || "sem acesso"));
       }));
     });
   }
@@ -214,8 +218,10 @@
           return;
         }
         notifyAuth(u.email, true);
-        status("☁️ Sincronizando como " + u.email, "☁️ Sincronizado");
-        listen(); flush();
+        status("☁️ Sincronizando como " + u.email, "☁️ Sincronizando");
+        /* Força token novo: sessão antiga pode não trazer
+           email_verified/provedor atualizados para as regras. */
+        u.getIdToken(true).then(function () { listen(); flush(); }, function () { listen(); flush(); });
       });
       window.addEventListener("online", flush);
     } catch (e) {

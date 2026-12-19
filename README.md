@@ -11,7 +11,7 @@ inferior com câmera/galeria, fotos agrupadas por mês, deslizar entre fotos e
 favoritas. Dá para publicar **fotos, textos e stories** (foto, some
 em 24h, tela cheia com progresso) e conversar no **chat do casal**.
 
-## Sincronização entre aparelhos (Firebase) — ligado (v17)
+## Sincronização entre aparelhos (Firebase) — ligado (v18)
 
 Projeto Firebase **separado** `galeria-lenara` criado no plano **Spark
 (grátis, US$ 0)** — não é o projeto do StoK. Já feito no console:
@@ -41,7 +41,7 @@ e envia ao voltar a conexão).
    **Regras** → cole o conteúdo de `firestore.rules` → **Publicar**.
    Sem isso, o Firestore em modo produção nega leitura/escrita e nada
    sincroniza (o app avisa “⚠️ Falta publicar as regras”).
-3. **Ativar o plano B por link de e-mail (v17, uma vez):** no console →
+3. **Ativar o plano B por link de e-mail (v18, uma vez):** no console →
    Authentication → método de login → **E-mail/senha** → ativar também
    **Link de e-mail (login sem senha)**. Sem isso, o botão “Entrar pelo
    e-mail” mostra erro de método não ativado. As regras publicadas
@@ -52,9 +52,9 @@ e envia ao voltar a conexão).
    recebido; publique uma foto num aparelho e veja aparecer no outro;
    teste também o **Chat**.
 
-**Tela antiga presa?** Na tela de entrada (mostra **versão v17**), toque
+**Tela antiga presa?** Na tela de entrada (mostra **versão v18**), toque
 em **Atualizar app (corrige tela antiga)**: limpa o cache e a sessão
-velha sem apagar fotos/textos locais. O service worker v17 busca
+velha sem apagar fotos/textos locais. O service worker v18 busca
 HTML/JS/CSS na rede primeiro (cache só offline) e recarrega a página
 uma vez quando uma versão nova assume.
 
@@ -86,7 +86,7 @@ python3 -m http.server 8000
 | `firebase-sync.js` | Auth Google + link de e-mail, Firestore (sem Storage), chat e fila offline |
 | `firestore.rules` | Regras do Firestore: só os e-mails do casal (publicar no console) |
 | `art.js` | Pinturas do Van Gogh embutidas (domínio público, via Wikimedia Commons) |
-| `sw.js` | Service worker v17: HTML/JS/CSS network-first, cache só offline |
+| `sw.js` | Service worker v18: HTML/JS/CSS network-first, cache só offline |
 | `manifest.webmanifest` + `icons/` | Instalável como app no Android |
 
 

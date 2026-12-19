@@ -1,14 +1,13 @@
 rules_version = '2';
 // Galeria Lenara — só o casal lê e escreve.
 // E-mails reais do casal já preenchidos (os mesmos de firebase-config.js).
-// ⚠️ Falta PUBLICAR: console → Firestore Database → Regras → colar este
-// arquivo → Publicar.
-// Sem publicar, o modo produção nega tudo e nada sincroniza.
+// Publicadas no console (coleções photos/chat alinhadas ao código v18).
 // Fotos vão comprimidas (~900 KB) dentro do documento (sem Storage/Blaze).
 service cloud.firestore {
   match /databases/{database}/documents {
     function ehDoCasal() {
       return request.auth != null
+        && request.auth.token.firebase.sign_in_provider in ['google.com', 'password']
         && request.auth.token.email_verified == true
         && request.auth.token.email in [
           'vitorhugoferreirasilva820@gmail.com',
@@ -16,14 +15,12 @@ service cloud.firestore {
         ];
     }
     // Fotos, textos e stories sincronizados
-    match /galeria_items/{itemId} {
+    match /photos/{itemId} {
       allow read, write: if ehDoCasal();
     }
     // Chat privado do casal
-    match /galeria_chat/{messageId} {
-      allow read, create: if ehDoCasal();
-      allow update, delete: if ehDoCasal()
-        && resource.data.authorEmail == request.auth.token.email;
+    match /chat/{messageId} {
+      allow read, write: if ehDoCasal();
     }
     // Perfil de cada um (nome/papel)
     match /users/{uid} {
