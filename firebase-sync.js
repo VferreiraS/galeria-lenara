@@ -11,8 +11,14 @@
     cfg.apiKey.indexOf("COLE_AQUI") === -1 &&
     cfg.projectId.indexOf("COLE_AQUI") === -1);
   var hooks = null, auth = null, db = null, user = null;
-  var unsub = [], flushing = false, initPromise = null, loggingIn = false, switching = false, emailLinking = false;
+  var unsub = [], flushing = false, syncRetried = false, initPromise = null, loggingIn = false, switching = false, emailLinking = false;
 
+  function diag() {
+    var u = auth && auth.currentUser;
+    return "e-mail: " + ((u && u.email) || "?") +
+      ", verificado: " + (u ? String(!!u.emailVerified) : "?") +
+      ", projeto: " + (cfg.projectId || "?");
+  }
   function status(text, seal) {
     if (hooks && hooks.onStatus) hooks.onStatus(text, seal);
   }
@@ -158,7 +164,7 @@
           await hooks.saveItem(item);
         } catch (e) {
           /* fica na fila; diagnóstico com código e coleção na tela */
-          status("⚠️ Não consegui enviar para a sincronização (" + col + ", código: " + ((e && e.code) || "desconhecido") + "). Fica guardado neste aparelho e tenta de novo ao reconectar.", "⚠️ Sync: " + ((e && e.code) || "erro"));
+          status("⚠️ Não consegui enviar para a sincronização (" + col + ", código: " + ((e && e.code) || "desconhecido") + "; " + diag() + "). Fica guardado neste aparelho e tenta de novo ao reconectar.", "⚠️ Sync: " + ((e && e.code) || "erro"));
         }
       }
       if (pending.length) status("☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado");
@@ -174,7 +180,12 @@
           hooks.applyRemote(ch.doc.data());
         });
       }, function (e) {
-        status("⚠️ Sem acesso à sincronização em " + col + " (código: " + ((e && e.code) || "desconhecido") + "). Confira se entrou com o e-mail autorizado do casal; se repetir, toque em Atualizar app e entre de novo.", "⚠️ Sync: " + ((e && e.code) || "sem acesso"));
+        if (!syncRetried && auth && auth.currentUser) {
+          syncRetried = true;
+          auth.currentUser.getIdToken(true).then(function () { listen(); flush(); }, function () { listen(); });
+          return;
+        }
+        status("⚠️ Sem acesso à sincronização em " + col + " (código: " + ((e && e.code) || "desconhecido") + "; " + diag() + "). Toque em Atualizar app e entre de novo.", "⚠️ Sync: " + ((e && e.code) || "sem acesso"));
       }));
     });
   }
