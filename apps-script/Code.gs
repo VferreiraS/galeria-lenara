@@ -180,7 +180,13 @@ function buscarPoesias_() {
 function escaparHtml_(t) {
   return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
-function htmlPoesia_(poesia) {
+function artePoesia_(dados, indice) {
+  var artes = (dados && dados.artes) || [];
+  if (!artes.length) return { titulo: 'Girassóis', url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9d/Vincent_van_Gogh_-_Sunflowers_-_VGM_F458.jpg/800px-Vincent_van_Gogh_-_Sunflowers_-_VGM_F458.jpg', credito: 'Girassóis, Vincent van Gogh (domínio público, via Wikimedia Commons)' };
+  var i = ((indice % artes.length) + artes.length) % artes.length;
+  return artes[i];
+}
+function htmlPoesia_(poesia, arte, saudacao) {
   var tpl = "<!doctype html>
 <html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">
 <title>{{TITULO}}</title></head>
@@ -188,7 +194,7 @@ function htmlPoesia_(poesia) {
 <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#14264c;background-image:linear-gradient(180deg,#14264c 0%,#2e5aa8 55%,#14264c 100%);\">
 <tr><td align=\"center\" style=\"padding:28px 14px 36px;\">
 <table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" style=\"width:100%;max-width:600px;border-radius:28px;overflow:hidden;background:#fff8e6;box-shadow:0 18px 50px rgba(0,0,0,.45);border:3px solid #f5b921;\">
-<tr><td style=\"padding:0;\"><img src=\"https://upload.wikimedia.org/wikipedia/commons/thumb/9/9d/Vincent_van_Gogh_-_Sunflowers_-_VGM_F458.jpg/500px-Vincent_van_Gogh_-_Sunflowers_-_VGM_F458.jpg\" alt=\"Girassóis, de Vincent van Gogh\" width=\"600\" style=\"display:block;width:100%;height:auto;\"></td></tr>
+<tr><td style=\"padding:0;\"><img src=\"{{ARTE_URL}}\" alt=\"{{ARTE_TITULO}}, de Vincent van Gogh\" width=\"600\" style=\"display:block;width:100%;height:auto;\"></td></tr>
 <tr><td align=\"center\" style=\"padding:26px 30px 6px;background:#fff8e6;\">
 <div style=\"font-family:'Segoe Script','Brush Script MT',cursive;font-size:34px;color:#2e5aa8;\">V &amp; L</div>
 <div style=\"font-family:Georgia,'Times New Roman',serif;font-size:15px;letter-spacing:3px;text-transform:uppercase;color:#b07d10;margin-top:6px;\">🌻 Para Lenara 🌻</div>
@@ -196,28 +202,33 @@ function htmlPoesia_(poesia) {
 <div style=\"font-size:20px;color:#f5b921;letter-spacing:8px;\">✦ ✦ ✦</div>
 </td></tr>
 <tr><td style=\"padding:14px 38px 8px;background:#fff8e6;\">
-<p style=\"font-family:Georgia,'Times New Roman',serif;font-size:19px;color:#3d2c00;margin:0 0 16px;\">Bom dia, Lenara! 🌻</p>
+<p style=\"font-family:Georgia,'Times New Roman',serif;font-size:19px;color:#3d2c00;margin:0 0 16px;\">{{SAUDACAO}}, Lenara! 🌻</p>
 <p style=\"font-family:Georgia,'Times New Roman',serif;font-size:21px;line-height:1.75;color:#26355c;margin:0;white-space:pre-wrap;\">{{TEXTO}}</p>
 <p style=\"font-family:'Segoe Script','Brush Script MT',cursive;font-size:26px;color:#b07d10;margin:26px 0 4px;\">— Vitor, para Lenara 💛</p>
 </td></tr>
 <tr><td align=\"center\" style=\"padding:18px 30px 30px;background:#fff8e6;\">
 <a href=\"https://vferreiras.github.io/galeria-lenara/app/\" style=\"display:inline-block;background:#f5b921;color:#14264c;font-family:Georgia,serif;font-weight:bold;font-size:17px;text-decoration:none;padding:14px 28px;border-radius:999px;border:2px solid #14264c;\">🌻 Abrir nossa galeria</a>
-<p style=\"font-family:Georgia,serif;font-size:12px;color:#7a6a45;margin:18px 0 0;\">Girassóis, Vincent van Gogh (domínio público, via Wikimedia Commons)</p>
+<p style=\"font-family:Georgia,serif;font-size:12px;color:#7a6a45;margin:18px 0 0;\">{{ARTE_CREDITO}}</p>
 </td></tr>
 </table>
 <p style=\"font-family:Georgia,serif;font-size:13px;color:#ffe9a8;margin:18px 0 0;\">Feito com carinho por Vitor e Lenara · Inspirado em Van Gogh 🌻</p>
 </td></tr></table>
 </body></html>
 ";
-  return tpl.split('{{TITULO}}').join(escaparHtml_(poesia.titulo))
-            .split('{{TEXTO}}').join(escaparHtml_(poesia.texto));
+  arte = arte || artePoesia_(null, 0);
+  return tpl.split('{{SAUDACAO}}').join(escaparHtml_(saudacao || 'Bom dia'))
+            .split('{{TITULO}}').join(escaparHtml_(poesia.titulo))
+            .split('{{TEXTO}}').join(escaparHtml_(poesia.texto))
+            .split('{{ARTE_URL}}').join(arte.url)
+            .split('{{ARTE_TITULO}}').join(escaparHtml_(arte.titulo))
+            .split('{{ARTE_CREDITO}}').join(escaparHtml_(arte.credito));
 }
-function enviarPoesia_(poesia, para) {
+function enviarPoesia_(poesia, para, arte, saudacao) {
   MailApp.sendEmail({
     to: para,
     subject: '🌻 Para Lenara — ' + poesia.titulo,
     body:
-      'Bom dia, Lenara! 🌻
+      (saudacao || 'Bom dia') + ', Lenara! 🌻
 
 ' +
       poesia.titulo + '
@@ -229,8 +240,11 @@ function enviarPoesia_(poesia, para) {
       '— Vitor, para Lenara 💛
 
 ' +
-      'Ela também está na nossa galeria: ' + APP_URL,
-    htmlBody: htmlPoesia_(poesia),
+      'Ela também está na nossa galeria: ' + APP_URL +
+      (arte ? '
+
+🎨 ' + arte.credito : ''),
+    htmlBody: htmlPoesia_(poesia, arte, saudacao),
     headers: {
       'X-Priority': '1',
       'Importance': 'high',
@@ -257,8 +271,9 @@ function poesiaDiaria() {
       return 'Poesia de hoje já enviada; sem duplicar.';
     }
     if (MailApp.getRemainingDailyQuota() <= 0) return 'Sem cota de e-mail hoje.';
-    var poesia = buscarPoesias_().poesias[indice];
-    enviarPoesia_(poesia, POESIA_PARA);
+    var dados = buscarPoesias_();
+    var poesia = dados.poesias[indice];
+    enviarPoesia_(poesia, POESIA_PARA, artePoesia_(dados, indice), 'Bom dia');
     var enviadas = Number(props.getProperty('poesia-enviadas') || 0) + 1;
     props.setProperty('poesia-ultima-data', hoje);
     props.setProperty('poesia-enviadas', String(enviadas));
@@ -274,7 +289,8 @@ function poesiaDiaria() {
 /** Teste sem gastar o dia: manda a poesia de hoje (ou a 1ª) só para o Vitor. */
 function enviarPoesiaTesteParaVitor() {
   var indice = Math.max(0, Math.min(POESIA_TOTAL - 1, indicePoesia_(dataCuiaba_())));
-  var poesia = buscarPoesias_().poesias[indice];
-  enviarPoesia_(poesia, 'vitorhugoferreirasilva820@gmail.com');
+  var dados = buscarPoesias_();
+  var poesia = dados.poesias[indice];
+  enviarPoesia_(poesia, 'vitorhugoferreirasilva820@gmail.com', artePoesia_(dados, indice), 'Bom dia');
   return 'Teste da poesia dia ' + poesia.dia + ' enviado ao Vitor.';
 }

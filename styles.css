@@ -548,3 +548,8 @@ body.amb-open main{padding-bottom:calc(170px + env(safe-area-inset-bottom))}
 .poesia-arquivo article{border-top:1px solid rgba(255,248,230,.18);padding:12px 0}
 .poesia-arquivo h3{margin:0 0 4px;font-size:15px}
 .poesia-arquivo p{white-space:pre-wrap;margin:0;line-height:1.5;opacity:.95}
+.poesia-arte{margin:0 0 14px;border-radius:16px;overflow:hidden;border:2px solid rgba(245,185,33,.65)}
+.poesia-arte img{display:block;width:100%;max-height:420px;object-fit:cover}
+.poesia-arte figcaption{font-size:12px;padding:8px 10px;background:rgba(20,38,76,.72);color:#ffe9a8}
+.poesia-arte-mini{display:block;width:100%;max-height:220px;object-fit:cover;border-radius:12px;margin-bottom:10px}
+.poesia-credito{font-size:12px!important;opacity:.8;margin-top:8px!important}

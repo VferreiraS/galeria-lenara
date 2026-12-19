@@ -179,3 +179,16 @@ outros) e versículos da Bíblia com referência. O e-mail é HTML
 bonito (fundo azul-noite Van Gogh, Girassóis no topo, cartão creme,
 fontes Georgia/cursiva), urgente, todo dia 05:00 America/Cuiaba.
 Modelo: `email-poesia.html` ({{TITULO}}/{{TEXTO}}).
+
+## v34 — Artes de Van Gogh alternando todo dia 🎨
+
+A poesia de cada dia vem com uma obra diferente de Vincent van Gogh
+em rotação (14 obras em domínio público via Wikimedia Commons:
+Girassóis, A Noite Estrelada, Terraço do Café à Noite, Íris, Campo
+de Trigo com Ciprestes, Amendoeira em Flor, Noite Estrelada sobre o
+Ródano, A Casa Amarela, O Café Noturno, O Quarto, A Igreja de
+Auvers, Campo de Trigo com Centáureas e vasos de girassóis), com
+crédito no e-mail e no site, sem contagem para a Lenara. A lista
+fica em `artes` dentro de `poesias.json`; a obra do dia é
+`artes[indice % 14]`. Modelo do e-mail: `email-poesia.html`
+({{SAUDACAO}}/{{TITULO}}/{{TEXTO}}/{{ARTE_URL}}/{{ARTE_TITULO}}/{{ARTE_CREDITO}}).
