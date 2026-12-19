@@ -725,3 +725,62 @@ html[data-theme="dark"] #chatPanel::before{background:linear-gradient(180deg,rgb
 #mapFrame{width:100%;height:100%;border:0;display:block}
 .map-actions{display:grid;gap:2px;margin-top:8px}
 .map-actions .map-btn{display:flex;align-items:center;justify-content:center;text-decoration:none;min-height:48px}
+
+/* ---- v44: efeitos premium dentro do app (Apple x Van Gogh) ----
+   Parallax, scroll reveal, tilt 3D, microinteracoes e tipografia.
+   So transform/opacity; reduced-motion desliga tudo. */
+/* Tipografia gigante (assinatura Grand Hotel + display) */
+.brand-logo{font-size:40px}
+.auth-logo{font-size:clamp(72px,22vw,104px)}
+.auth-card h2{font-size:clamp(34px,9vw,44px);letter-spacing:-.02em}
+.month-title{font-size:clamp(30px,8vw,44px);font-weight:800;letter-spacing:-.03em;line-height:1.05}
+.poesia-card h2{font-size:clamp(26px,7vw,34px);letter-spacing:-.02em;line-height:1.12}
+#profileName{font-size:clamp(24px,6.5vw,32px);letter-spacing:-.02em}
+.profile-counters strong{font-size:clamp(19px,5vw,24px);font-variant-numeric:tabular-nums}
+::selection{background:#f5b921;color:#0b1730}
+/* Parallax: camadas ganham folga para deslizar sem mostrar borda */
+.hero-art{overflow:hidden}
+.hero-art img{transform:scale(1.14);will-change:transform}
+.sky-art{transform:scale(1.08);will-change:transform}
+.auth-gate-art{transform:scale(1.1);will-change:transform}
+/* Scroll reveal (classe posta pelo JS; sem JS tudo visivel) */
+.fx-reveal{opacity:0;transform:translateY(26px) scale(.985);
+  transition:opacity .65s ease,transform .65s cubic-bezier(.22,.9,.3,1)}
+.fx-reveal.fx-in{opacity:1;transform:none}
+/* Tilt 3D + spotlight (variaveis vindas do JS, so mouse fino) */
+.poesia-card,.auth-card{--mx:50%;--my:50%}
+.poesia-card.fx-tilt,.hero-art.fx-tilt,.auth-card.fx-tilt{
+  transition:transform .18s ease-out;will-change:transform;
+  transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) translateY(-2px)}
+.poesia-card{background-image:radial-gradient(340px circle at var(--mx) var(--my),rgba(255,207,63,.18),transparent 65%)}
+/* Microinteracoes: brilho varrendo botoes principais */
+.primary-btn,.google-btn{position:relative;overflow:hidden}
+.primary-btn::after,.google-btn::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.5) 50%,transparent 70%);
+  transform:translateX(-160%);transition:transform .7s ease}
+.primary-btn:hover::after,.google-btn:hover::after,
+.primary-btn:focus-visible::after,.google-btn:focus-visible::after{transform:translateX(160%)}
+button{-webkit-tap-highlight-color:transparent}
+.bell-btn:active,.chip-btn:active,.ig-btn:active,.story-item:active{transform:scale(.94)}
+.bell-btn,.chip-btn,.ig-btn,.story-item{transition:transform .18s ease}
+.fab{transition:transform .25s cubic-bezier(.34,1.56,.64,1),box-shadow .3s ease;
+  box-shadow:0 10px 28px rgba(245,185,33,.4)}
+.fab:hover{transform:translateY(-3px) scale(1.05)}
+/* Anel de story girando devagar */
+.story-ring{background-size:200% 200%;animation:fxRing 7s linear infinite}
+@keyframes fxRing{to{background-position:200% 200%}}
+/* Cursor glow (desktop, div criada pelo JS) */
+.cursor-glow{position:fixed;top:0;left:0;width:520px;height:520px;border-radius:50%;
+  pointer-events:none;z-index:1;opacity:0;mix-blend-mode:screen;will-change:transform;
+  background:radial-gradient(circle,rgba(245,185,33,.15),rgba(127,178,229,.08) 45%,transparent 68%);
+  transition:opacity .5s ease}
+.cursor-glow.on{opacity:1}
+@media (prefers-reduced-motion:reduce){
+  .fx-reveal{opacity:1;transform:none;transition:none}
+  .hero-art img,.sky-art,.auth-gate-art{transform:none}
+  .poesia-card.fx-tilt,.hero-art.fx-tilt,.auth-card.fx-tilt{transform:none}
+  .primary-btn::after,.google-btn::after{display:none}
+  .story-ring{animation:none}
+  .cursor-glow{display:none}
+  .fab:hover{transform:none}
+}
