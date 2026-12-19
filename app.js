@@ -791,7 +791,7 @@ function setView(v) {
   render();
   setInterval(purgeExpiredStories, 60000);
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("sw.js").catch(() => {});
+    navigator.serviceWorker.register("../sw.js").catch(() => {});
   }
   if (!profile.role) openProfile(true);
 })();
