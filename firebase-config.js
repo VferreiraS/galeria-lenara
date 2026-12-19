@@ -15,7 +15,7 @@ window.GALERIA_FIREBASE = {
      firestore.rules). Falta só publicar as regras no console: até lá o
      Firestore (modo produção) nega leitura/escrita. */
   coupleEmails: [
-    "ferreiravitorhugo819@gmail.com",
+    "vitorhugoferreirasilva820@gmail.com",
     "santoslenara71@gmail.com"
   ]
 };
