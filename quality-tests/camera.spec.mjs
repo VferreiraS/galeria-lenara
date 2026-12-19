@@ -349,9 +349,14 @@ test("overlay abre, filtros listados, captura com efeito <850KB e sem vazar trac
   }
 });
 
-test("permissão negada chama onFallback sem travar nem vazar track", async ({ page }) => {
+test("permissão negada mostra aviso e onFallback roda no toque, sem travar nem vazar track", async ({ page }) => {
   await abrirFixture(page, "negada");
   await page.evaluate(() => window.__openCamera());
+  // v57: erro fora do gesto mostra aviso; fallback nativo só dentro do toque
+  // (iOS/Chrome bloqueiam input.click() fora de gesto). Toca o botão do aviso.
+  const nativeBtn = page.locator(".dazz-error-native");
+  await nativeBtn.waitFor({ state: "visible", timeout: 10000 });
+  await nativeBtn.click();
   await page.waitForFunction(() => window.__cam.fallbacks.length > 0, null, { timeout: 10000 });
   const estado = await page.evaluate(() => ({
     fallbacks: window.__cam.fallbacks,
