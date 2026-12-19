@@ -399,3 +399,65 @@ main{max-width:640px}
   *{animation:none!important;transition:none!important}
   .reveal{opacity:1!important;transform:none!important}
 }
+
+
+/* ---------- v24: espaçamento Instagram (Claude) ---------- */
+:root{--nav-h:50px}
+body{padding-bottom:calc(50px + env(safe-area-inset-bottom));background:var(--night)}
+main{max-width:470px;margin:0 auto;padding:0}
+.topbar{min-height:calc(44px + env(safe-area-inset-top));height:calc(44px + env(safe-area-inset-top));padding:env(safe-area-inset-top) 12px 0;gap:8px;flex-wrap:nowrap;border-bottom:1px solid rgba(255,248,230,.16);background:rgba(20,38,76,.96)}
+.brand{gap:8px}.brand-flower{font-size:26px}.brand h1{font-size:19px;letter-spacing:0}
+.subtitle{display:none}
+.top-actions{gap:6px;margin-left:auto}
+.local-seal{padding:6px 8px;font-size:11px}
+.bell-btn{width:44px;height:44px;border:0;background:transparent;font-size:21px}
+.chip-btn{min-height:36px;padding:6px 10px;font-size:13px}
+@media(max-width:560px){.local-seal{display:none}.brand h1{font-size:18px}}
+.hero-art{margin:0;border:0;border-radius:0;box-shadow:none;max-width:none}
+.hero-art img{height:190px}
+.hero-art figcaption{padding:7px 16px;font-size:14px;line-height:18px;text-align:left}
+.stories-wrap{margin:0;padding:8px 0 4px;border-bottom:1px solid rgba(255,248,230,.14)}
+.story-bar{gap:12px;padding:0 12px 6px}
+.story-bubble{min-width:66px;gap:4px;padding:0}
+.story-ring{width:66px;height:66px;padding:2px}
+.story-ring img,.story-ring video,.story-ring .story-plus{border-width:2px}
+.story-name{font-size:12px;line-height:14px;max-width:66px}
+.search-row{margin:12px}
+.search-box{height:36px;padding:0 12px;gap:8px;border-radius:10px;box-shadow:none;background:rgba(255,248,230,.94)}
+.search-box input{min-height:36px;height:36px;font-size:14px}
+.feed{gap:12px}
+.post-card{background:transparent;color:var(--cream);border-radius:0;box-shadow:none;padding:0 0 12px;border-bottom:1px solid rgba(255,248,230,.18)}
+.post-head{height:56px;padding:0 4px 0 12px;gap:10px}
+.post-head .avatar{width:32px;height:32px;font-size:14px;border-width:1px}
+.post-who strong{font-size:14px;line-height:18px}
+.post-who small{font-size:12px;line-height:16px;color:#cfe0ff}
+.post-menu{color:var(--cream);min-width:44px;min-height:44px}
+.post-media{margin:0;border-radius:0;background:#0d1a36}
+.post-media img{width:100%;border-radius:0}
+.post-text{margin:0 16px;padding:16px;border-radius:12px;color:var(--ink);font-size:18px;line-height:1.45}
+.post-actions{height:44px;padding:0 8px;gap:0;align-items:center}
+.action-btn{width:44px;height:44px;min-width:44px;min-height:44px;padding:0;font-size:24px;line-height:1;color:var(--cream)}
+.post-likes{margin:0 16px;font-size:14px;line-height:18px}
+.post-caption{margin:4px 16px 0;font-size:14px;line-height:18px}
+.comment-list{padding:4px 16px 0;gap:2px}
+.comment{font-size:14px;line-height:18px}
+.comment small{font-size:12px;color:#cfe0ff}
+.comment-form{padding:8px 16px 0}
+.comment-form input{min-height:40px;font-size:14px}
+.comment-form button{min-height:40px}
+.search-grid{gap:2px}
+.profile-view{margin:12px;border-radius:16px}
+.empty{margin:16px}
+.foot{padding:20px 16px 12px}
+.bottom-nav{height:calc(50px + env(safe-area-inset-bottom));padding:0 4px env(safe-area-inset-bottom);border-top:1px solid rgba(255,248,230,.18);background:rgba(14,29,61,.98)}
+.nav-item{min-width:0;min-height:50px;height:50px;gap:1px;font-size:11px;line-height:13px;border-radius:0}
+.nav-item .nav-icon{font-size:22px}
+.nav-item.active::before{display:none}
+.fab{width:44px;height:44px;margin:0;border-radius:12px;font-size:28px;box-shadow:none}
+.snackbar{bottom:calc(50px + 12px + env(safe-area-inset-bottom))}
+@media(min-width:700px){
+  .topbar{padding-left:max(16px,calc((100vw - 470px)/2));padding-right:max(16px,calc((100vw - 470px)/2))}
+  .bottom-nav{padding-left:max(4px,calc((100vw - 470px)/2));padding-right:max(4px,calc((100vw - 470px)/2))}
+  .post-card{border-left:1px solid rgba(255,248,230,.12);border-right:1px solid rgba(255,248,230,.12)}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.reveal{opacity:1!important;transform:none!important}}
