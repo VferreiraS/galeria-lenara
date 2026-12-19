@@ -19,7 +19,7 @@
   function erroLogin(e) {
     var code = (e && e.code) || "";
     var map = {
-      "auth/popup-blocked": "O navegador bloqueou a janela do Google. Toque de novo para entrar pela mesma tela.",
+      "auth/popup-blocked": isIOS() ? "O iPhone bloqueou a janela do Google. Libere assim: Ajustes → Safari → desligue “Bloquear Pop-ups”. Depois volte e toque em Entrar com Google." : "O navegador bloqueou a janela do Google. Libere pop-ups para este site e toque de novo.",
       "auth/popup-closed-by-user": "A janela do Google fechou antes de concluir. Toque em Trocar de conta e escolha o e-mail certo; se fechar de novo, abra o link no Chrome (não no app instalado).",
       "auth/cancelled-popup-request": "Toque em Trocar de conta para concluir o login.",
       "auth/operation-not-supported-in-this-environment": "Este navegador não aceita esse tipo de login. Abra o link no Chrome atualizado.",
@@ -68,6 +68,19 @@
     }).filter(function (e) { return e && e.indexOf("exemplo.com") === -1; });
     return list.indexOf(String(email || "").trim().toLowerCase()) !== -1;
   }
+  /* SDK carregado no HTML: auth pronto já na abertura, para a janela do
+     Google abrir no MESMO toque (iPhone bloqueia popup após await). */
+  function ensureAuthSync() {
+    if (auth) return true;
+    if (!configured || !window.firebase) return false;
+    try {
+      if (!window.firebase.apps.length) window.firebase.initializeApp(cfg);
+      auth = window.firebase.auth();
+      db = window.firebase.firestore();
+      return true;
+    } catch (e) { return false; }
+  }
+  ensureAuthSync();
   function notifyAuth(email, authorized) {
     if (hooks && hooks.onAuth) hooks.onAuth(email || "", !!authorized);
   }
@@ -167,10 +180,10 @@
       return;
     }
     try {
-      await loadSdk();
-      if (!window.firebase.apps.length) window.firebase.initializeApp(cfg);
-      auth = window.firebase.auth();
-      db = window.firebase.firestore();
+      if (!ensureAuthSync()) {
+        await loadSdk();
+        if (!ensureAuthSync()) throw { code: "auth/internal-error" };
+      }
       try { await auth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL); } catch (e) {}
       try {
         var redir = await auth.getRedirectResult();
@@ -231,79 +244,56 @@
     } catch (e) {}
     /* Fotos/textos locais ficam no IndexedDB e NÃO são apagados. */
   }
-  async function doLogin() {
+  /* Correção do Claude: janela do Google no mesmo toque, em todos os
+     aparelhos. Sem redirect (no iPhone ele voltava sem concluir) e sem
+     await antes do popup, senão o Safari bloqueia a janela. */
+  function doLogin() {
     var provider = new window.firebase.auth.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
-    if (isInAppBrowser()) throw { code: "auth/disallowed-useragent" };
-    /* PWA instalado e iPhone: redirect na mesma tela.
-       Desktop e Chrome Android: popup (volta com a sessão na hora);
-       se o popup for bloqueado/fechar na hora, cai para redirect. */
-    if (isStandalone() || isIOS()) {
-      status("Abrindo o login do Google nesta tela…", "🔐 Entrando");
-      try { sessionStorage.setItem("galeria-login-redirect", "1"); } catch (err) {}
-      await auth.signInWithRedirect(provider);
-      return;
-    }
-    var started = Date.now();
-    try {
-      await auth.signInWithPopup(provider);
-    } catch (e) {
-      var code = e && e.code;
-      var popupFechouNaHora = code === "auth/popup-closed-by-user" && (Date.now() - started < 2500);
-      if (code === "auth/popup-blocked" ||
-          code === "auth/cancelled-popup-request" ||
-          code === "auth/operation-not-supported-in-this-environment" ||
-          popupFechouNaHora) {
-        status("Abrindo o login do Google nesta tela…", "🔐 Entrando");
-        try { sessionStorage.setItem("galeria-login-redirect", "1"); } catch (err) {}
-        await auth.signInWithRedirect(provider);
-        return;
-      }
-      throw e;
-    }
+    if (isInAppBrowser()) return Promise.reject({ code: "auth/disallowed-useragent" });
+    return auth.signInWithPopup(provider);
   }
-  async function login() {
+  function login() {
     if (loggingIn || switching) return;
     if (!configured) {
       status("⏳ Ainda falta a configuração do Firebase.", "⏳ Sincronização aguarda configuração");
       return;
     }
     loggingIn = true;
-    try {
-      status("Abrindo o login do Google… escolha o e-mail certo.", "🔐 Entrando");
-      await init(hooks);
-      if (!auth) throw { code: "auth/internal-error" };
-      /* Se já há conta errada presa, sai antes para o Google mostrar o seletor. */
-      if (auth.currentUser && !coupleOk(auth.currentUser.email)) {
-        await auth.signOut();
-        clearWrongAccountState();
-      }
-      await doLogin();
-    } catch (e) {
-      status(erroLogin(e), "⚠️ Login não concluiu");
-    } finally { loggingIn = false; }
+    status("Abrindo o login do Google… escolha o e-mail certo.", "🔐 Entrando");
+    var finish = function () { loggingIn = false; };
+    var fail = function (e) { status(erroLogin(e), "⚠️ Login não concluiu"); finish(); };
+    if (ensureAuthSync()) {
+      /* Mesmo toque: popup direto, sem sair da conta atual antes. */
+      doLogin().then(finish, fail);
+    } else {
+      init(hooks).then(function () {
+        if (!auth) throw { code: "auth/internal-error" };
+        return doLogin();
+      }).then(finish, fail);
+    }
   }
-  async function switchAccount() {
+  function switchAccount() {
     if (switching) return;
     if (!configured) {
       status("⏳ Ainda falta a configuração do Firebase.", "⏳ Sincronização aguarda configuração");
       return;
     }
     switching = true;
-    try {
-      status("Saindo da conta errada… depois escolha o e-mail certo.", "🔐 Trocando de conta");
-      await init(hooks);
-      if (!auth) throw { code: "auth/internal-error" };
-      unsub.forEach(function (fn) { fn(); }); unsub = [];
-      user = null;
-      if (auth.currentUser) await auth.signOut();
-      clearWrongAccountState();
-      notifyAuth("", false);
-      status("Escolha o e-mail certo do Vitor ou da Lenara.", "🔐 Entrando");
-      await doLogin(); // prompt select_account: seletor de contas do Google
-    } catch (e) {
-      status(erroLogin(e), "⚠️ Login não concluiu");
-    } finally { switching = false; }
+    unsub.forEach(function (fn) { fn(); }); unsub = [];
+    status("Escolha o e-mail certo do Vitor ou da Lenara.", "🔐 Entrando");
+    var finish = function () { switching = false; };
+    var fail = function (e) { status(erroLogin(e), "⚠️ Login não concluiu"); finish(); };
+    /* Direto para a escolha de e-mail, sem sair antes: o prompt
+       select_account mostra as contas e a escolhida substitui a atual. */
+    if (ensureAuthSync()) {
+      doLogin().then(finish, fail);
+    } else {
+      init(hooks).then(function () {
+        if (!auth) throw { code: "auth/internal-error" };
+        return doLogin();
+      }).then(finish, fail);
+    }
   }
   async function logout() {
     try {
