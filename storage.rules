@@ -1,0 +1,27 @@
+rules_version = '2';
+// Galeria Lenara — arquivos (fotos/stories) só do casal.
+// TROQUE os e-mails abaixo pelos e-mails Google reais do Vitor e da Lenara
+// (os mesmos de firebase-config.js) antes de publicar as regras.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function ehDoCasal() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in [
+          'EMAIL_DO_VITOR@exemplo.com',
+          'EMAIL_DA_LENARA@exemplo.com'
+        ];
+    }
+    match /galeria/{allPaths=**} {
+      allow read: if ehDoCasal();
+      allow write: if ehDoCasal()
+        && request.resource.size < 25 * 1024 * 1024
+        && (request.resource.contentType.matches('image/.*')
+            || request.resource.contentType.matches('video/.*'));
+      allow delete: if ehDoCasal();
+    }
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

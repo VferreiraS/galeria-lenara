@@ -20,6 +20,7 @@ if (window.matchMedia("(display-mode: standalone)").matches || window.navigator.
 <body>
 
 <div class="sky" aria-hidden="true">
+  <div class="sky-glow"></div>
   <img class="sky-art" data-art="fundo" alt="" decoding="async">
   <svg class="spirals" viewBox="0 0 1200 700" preserveAspectRatio="xMidYMin slice" focusable="false">
     <g fill="none" stroke="#7fb2e5" stroke-linecap="round">
@@ -54,12 +55,12 @@ if (window.matchMedia("(display-mode: standalone)").matches || window.navigator.
   <section class="hero">
     <p class="eyebrow reveal">Vitor &amp; Lenara · para LENARA</p>
     <h1 class="reveal">Nossa galeria,<br>feita à mão<br>e com <span class="sun">girassóis.</span></h1>
-    <p class="hero-sub reveal">Fotos, textos e stories de vocês dois, numa parede inspirada em Van Gogh. Sem conta, sem senha — e funciona sem internet.</p>
+    <p class="hero-sub reveal">Fotos, textos e stories de vocês dois, numa parede inspirada em Van Gogh. Funciona sem internet e, quando a sincronização for configurada, vocês veem as publicações um do outro.</p>
     <div class="hero-cta reveal">
       <a class="btn btn-primary" href="app/">Abrir a galeria</a>
       <a class="btn btn-ghost" href="#comecar">Como instalar</a>
     </div>
-    <figure class="hero-art reveal">
+    <figure class="hero-art reveal parallax" data-parallax="20">
       <img data-art="capa" alt="Girassóis, pintura de Vincent van Gogh" decoding="async">
       <figcaption>Girassóis · Vincent van Gogh</figcaption>
     </figure>
@@ -113,7 +114,7 @@ if (window.matchMedia("(display-mode: standalone)").matches || window.navigator.
       <div class="phone-head">
         <img src="icons/icon.svg" alt="" width="26" height="26">
         <div><strong>Vitor &amp; LENARA</strong><small>nossa galeria · girassóis de Van Gogh</small></div>
-        <span class="phone-seal">Só neste aparelho</span>
+        <span class="phone-seal">Sincronização em breve</span>
       </div>
 
       <div class="phone-screen" data-screen="fotos">
@@ -169,7 +170,7 @@ if (window.matchMedia("(display-mode: standalone)").matches || window.navigator.
       <article class="tile reveal"><h3>Stories</h3><p>Foto ou vídeo curto em tela cheia. Some sozinho em 24 horas.</p></article>
       <article class="tile reveal"><h3>Favoritas</h3><p>Estrela nos momentos que vocês mais amam, com contador.</p></article>
       <article class="tile reveal"><h3>Busca</h3><p>Ache por legenda, texto ou lugar, direto no aparelho.</p></article>
-      <article class="tile reveal"><h3>Exportar cópia</h3><p>Um arquivo com fotos e textos para trocar entre os dois celulares.</p></article>
+      <article class="tile reveal"><h3>Chat do casal</h3><p>Conversa só de vocês dois, sincronizada quando o Firebase for configurado.</p></article>
       <article class="tile reveal"><h3>Sem internet</h3><p>Abre, publica e guarda offline. Como deve ser.</p></article>
     </div>
   </section>
@@ -178,9 +179,9 @@ if (window.matchMedia("(display-mode: standalone)").matches || window.navigator.
   <section class="section" id="por-dentro">
     <p class="eyebrow reveal">Por dentro</p>
     <h2 class="reveal">Simples por fora.<br><span class="sun">Honesto</span> por dentro.</h2>
-    <p class="honest reveal">Suas fotos ficam neste aparelho. Para trocar com a outra pessoa, use Exportar cópia.</p>
+    <p class="honest reveal">Hoje tudo fica neste aparelho. A sincronização entre vocês já está preparada no código e entra no ar quando o Firebase for configurado — sem prometer antes da hora.</p>
     <div class="inside">
-      <article class="reveal"><h3>Sem servidor</h3><p>Nenhuma nuvem, nenhuma conta, nenhuma senha. O perfil é só um nome neste aparelho: Vitor ou Lenara.</p></article>
+      <article class="reveal"><h3>Sincronização preparada</h3><p>Chat do casal e publicações sincronizadas via Firebase já estão no código, aguardando a configuração. Até lá, o perfil local Vitor ou Lenara continua valendo.</p></article>
       <article class="reveal"><h3>Offline de verdade</h3><p>Service worker e banco local guardam tudo no celular. Publicar sem internet funciona igual.</p></article>
       <article class="reveal"><h3>Troca por arquivo</h3><p>Exportar gera uma cópia; importar junta sem apagar nada e sem duplicar o que já existe.</p></article>
       <article class="reveal"><h3>Pinturas reais</h3><p>Girassóis e A Noite Estrelada, de Vincent van Gogh, em domínio público via Wikimedia Commons.</p></article>

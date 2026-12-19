@@ -1,0 +1,34 @@
+rules_version = '2';
+// Galeria Lenara — só o casal lê e escreve.
+// TROQUE os e-mails abaixo pelos e-mails Google reais do Vitor e da Lenara
+// (os mesmos de firebase-config.js) antes de publicar as regras.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function ehDoCasal() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in [
+          'EMAIL_DO_VITOR@exemplo.com',
+          'EMAIL_DA_LENARA@exemplo.com'
+        ];
+    }
+    // Fotos, textos e stories sincronizados
+    match /galeria_items/{itemId} {
+      allow read, write: if ehDoCasal();
+    }
+    // Chat privado do casal
+    match /galeria_chat/{messageId} {
+      allow read, create: if ehDoCasal();
+      allow update, delete: if ehDoCasal()
+        && resource.data.authorEmail == request.auth.token.email;
+    }
+    // Perfil de cada um (nome/papel)
+    match /users/{uid} {
+      allow read: if ehDoCasal();
+      allow write: if ehDoCasal() && request.auth.uid == uid;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

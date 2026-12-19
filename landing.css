@@ -209,3 +209,26 @@ h2{font-size:clamp(38px,7.5vw,84px)}
   .js .reveal{opacity:1; transform:none; transition:none}
   .btn{transition:none}
 }
+
+/* Animação premium (Claude CEO): só transform/opacity */
+.sky-glow{position:absolute;inset:-35%;pointer-events:none;will-change:transform;
+ background:radial-gradient(38% 30% at 22% 28%,rgba(245,185,33,.34),transparent 70%),
+ radial-gradient(42% 34% at 78% 22%,rgba(127,178,229,.36),transparent 72%),
+ radial-gradient(30% 26% at 58% 72%,rgba(245,185,33,.16),transparent 70%);
+ animation:skySpin 60s linear infinite}
+@keyframes skySpin{to{transform:rotate(360deg)}}
+body.paused .sky-glow,body.paused .spiral,body.paused .marquee-track{animation-play-state:paused}
+.spiral{stroke-dasharray:1200;stroke-dashoffset:1200;animation:drawSpiral 1.2s ease forwards,spin 90s linear 1.2s infinite}
+.spiral.s2{animation:drawSpiral 1.2s ease .15s forwards,spinRev 130s linear 1.35s infinite}
+.spiral.s3{animation:drawSpiral 1.2s ease .3s forwards,spin 70s linear 1.5s infinite}
+@keyframes drawSpiral{to{stroke-dashoffset:0}}
+@keyframes spinRev{to{transform:rotate(-360deg)}}
+.hero-art img{animation:heroIn .8s ease both}
+@keyframes heroIn{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
+.js .reveal{transform:translateY(16px);transition:opacity .6s ease,transform .6s ease;transition-delay:var(--d,0ms)}
+.parallax{will-change:transform}
+@media (prefers-reduced-motion:reduce){
+ .sky-glow,.spiral,.marquee-track,.hero-art img{animation:none!important}
+ .spiral{stroke-dashoffset:0}
+ .js .reveal{opacity:1;transform:none;transition:none}
+}

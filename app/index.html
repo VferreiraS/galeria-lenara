@@ -43,7 +43,7 @@
     </div>
   </div>
   <div class="top-actions">
-    <span class="local-seal" title="Tudo fica guardado neste aparelho">📱 Só neste aparelho</span>
+    <span class="local-seal" id="syncSeal" title="Estado da sincronização">⏳ Sincronização aguarda configuração</span>
     <button id="profileBtn" class="chip-btn" type="button">Quem sou eu</button>
   </div>
 </header>
@@ -79,7 +79,7 @@
     <img class="foot-art" data-art="rodape" alt="Detalhe de Girassóis, de Vincent van Gogh" loading="lazy" decoding="async">
     <p>Feito para <strong>LENARA</strong> 🌻 · Vitor &amp; Lenara</p>
     <p class="art-credit">Girassóis e A Noite Estrelada, Vincent van Gogh (domínio público, via Wikimedia Commons)</p>
-    <p class="local-note">📱 Tudo fica só neste aparelho. Para a Lenara ver o que você publicou (e você ver o dela), toque em <strong>Quem sou eu → Exportar cópia</strong>, mande o arquivo para ela e ela toca em <strong>Importar cópia</strong> — e vice-versa.</p>
+    <p class="local-note" id="syncNote">⏳ A sincronização entre os aparelhos já está preparada no código e aguarda a configuração do Firebase. Até lá, tudo fica neste aparelho — ou troque por <strong>Exportar cópia / Importar cópia</strong>.</p>
   </footer>
 </main>
 
@@ -88,11 +88,25 @@
     <span class="nav-icon" aria-hidden="true">🖼️</span><span>Galeria</span>
   </button>
   <button id="publishFab" class="fab" type="button" aria-label="Publicar">+</button>
+  <button id="tabChat" class="nav-item" type="button">
+    <span class="nav-icon" aria-hidden="true">💬</span><span>Chat</span>
+  </button>
   <button id="tabFavs" class="nav-item" type="button">
     <span class="nav-icon" aria-hidden="true">⭐</span><span>Favoritas</span>
     <span id="favCount" class="fav-count" hidden>0</span>
   </button>
 </nav>
+
+<section id="chatPanel" class="chat-panel" hidden aria-label="Chat do casal">
+  <header class="chat-head"><strong>💬 Vitor &amp; Lenara</strong>
+    <span id="chatStatus">aguardando configuração</span>
+    <button id="chatClose" type="button" aria-label="Fechar chat">✕</button></header>
+  <div id="chatMessages" class="chat-messages" aria-live="polite"></div>
+  <form id="chatForm" class="chat-form">
+    <input id="chatInput" type="text" maxlength="1000" placeholder="Mensagem para o seu amor… 🌻" autocomplete="off">
+    <button type="submit" aria-label="Enviar mensagem">➤</button>
+  </form>
+</section>
 
 <div id="sheetBackdrop" class="backdrop" hidden></div>
 
@@ -190,6 +204,10 @@
   </div>
   <p id="profileCurrent" class="pane-note"></p>
   <hr class="sheet-sep">
+  <h2>Sincronização entre aparelhos</h2>
+  <p class="pane-note" id="syncInfo">⏳ Aguardando configuração do Firebase. O código já está pronto; falta colar a configuração e ligar no console.</p>
+  <button id="googleLoginBtn" class="google-btn" type="button">Entrar com Google para sincronizar</button>
+  <hr class="sheet-sep">
   <h2>Trocar com o outro aparelho</h2>
   <p class="pane-note">Exporte uma cópia (fotos e textos), mande o arquivo para o outro celular e importe lá. Importar junta sem apagar nada e sem duplicar.</p>
   <button id="exportBtn" class="primary-btn" type="button">📤 Exportar cópia</button>
@@ -235,6 +253,8 @@
 <div id="snackbar" class="snackbar" role="status" hidden></div>
 
 <script src="../art.js"></script>
+<script src="../firebase-config.js"></script>
+<script src="../firebase-sync.js"></script>
 <script src="../app.js"></script>
 </body>
 </html>
