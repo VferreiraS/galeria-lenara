@@ -4,6 +4,24 @@
 - 🌻 **Galeria (app):** <https://vferreiras.github.io/galeria-lenara/app/>
 - 💻 **Repositório:** <https://github.com/VferreiraS/galeria-lenara>
 
+## v42 — carrossel resiliente + mapa de verdade 🗺️
+
+- **Carrossel**: uma decodificação por foto (`createImageBitmap` com
+  orientação), redução em escada até caber no documento do Firestore,
+  publicação foto a foto — se uma falhar (HEIC/iCloud/memória/armazenamento
+  cheio), as outras publicam, a folha fica aberta só com as que faltaram
+  para tentar de novo no mesmo carrossel, e a mensagem diz o motivo com
+  código (nada de erro genérico).
+- **Sync**: sem falso "Sincronizado", sem loop de retry — fila com espera
+  crescente, pausa em permissão/sessão, status com contagem na fila.
+- **Mapa real (OpenStreetMap, grátis)**: "🗺️ Escolher no mapa" na publicação
+  (foto e texto) — buscar lugar, tocar/arrastar o pin, GPS, descobrir o
+  nome do ponto e confirmar; o lugar salvo sincroniza entre os aparelhos.
+  Tocar no 📍 de um post (feed ou foto ampliada) abre o mapa com o pin e
+  botões Google/Apple Maps; post antigo só com nome ganha mapa aproximado.
+  Leaflet 1.9.4 vendorizado em `vendor/leaflet/` (BSD-2), tiles e busca do
+  OpenStreetMap com atribuição visível.
+
 Galeria do casal, inspirada em **Van Gogh e girassóis** (pinturas reais em
 domínio público na capa, no fundo e no rodapé), feita para o Android da Lenara:
 interface estilo Material, navegação inferior, botão central de publicar, folha
