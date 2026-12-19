@@ -1,3 +1,5 @@
+// ⚠️ NÃO USADO: Storage não provisionado (exigiria Blaze). Fotos vão
+// comprimidas dentro do Firestore. Arquivo mantido só como referência.
 rules_version = '2';
 // Galeria Lenara — arquivos (fotos/stories) só do casal.
 // TROQUE os e-mails abaixo pelos e-mails Google reais do Vitor e da Lenara

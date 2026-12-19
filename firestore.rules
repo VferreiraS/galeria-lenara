@@ -1,7 +1,10 @@
 rules_version = '2';
 // Galeria Lenara — só o casal lê e escreve.
-// TROQUE os e-mails abaixo pelos e-mails Google reais do Vitor e da Lenara
-// (os mesmos de firebase-config.js) antes de publicar as regras.
+// ⚠️ AINDA FALTAM OS E-MAILS REAIS: troque os dois e-mails de exemplo
+// abaixo pelos e-mails Google reais do Vitor e da Lenara (os mesmos de
+// firebase-config.js) e publique em: console → Firestore → Regras → Publicar.
+// Sem publicar, o modo produção nega tudo e nada sincroniza.
+// Fotos vão comprimidas (~900 KB) dentro do documento (sem Storage/Blaze).
 service cloud.firestore {
   match /databases/{database}/documents {
     function ehDoCasal() {
