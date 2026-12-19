@@ -288,9 +288,98 @@ function postActions(p) {
   wrap.appendChild(form);
   return wrap;
 }
+
+/* ---------------- Poesias 365 dias para Lenara (v32) ----------------
+   Uma poesia diferente por dia, de 19/12/2026 a 18/12/2027 (365),
+   fuso America/Cuiaba. O cartão aparece para os dois pela data;
+   quando o Vitor abre o app, a poesia do dia também é publicada
+   como texto sincronizado no Firestore (id fixo por data, sem
+   duplicar). O e-mail diário sai pelo Apps Script agendado. */
+function dataCuiaba() {
+  try {
+    const partes = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Cuiaba", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+    const m = {}; partes.forEach((x) => { m[x.type] = x.value; });
+    return m.year + "-" + m.month + "-" + m.day;
+  } catch (e) { return todayLocal(); }
+}
+function poesiaDoDia() {
+  const dados = window.POESIAS_365;
+  if (!dados || !dados.poesias || !dados.poesias.length) return null;
+  const inicio = parseDate(dados.inicio), hoje = parseDate(dataCuiaba());
+  if (!inicio || !hoje) return null;
+  const indice = Math.round((hoje - inicio) / 86400000);
+  return { dados, indice, hoje: dataCuiaba() };
+}
+let poesiaPublicadaEm = "";
+async function publicarPoesiaDoDia() {
+  const info = poesiaDoDia();
+  if (!info || !authorized || profile.role !== "Vitor") return;
+  if (info.indice < 0 || info.indice >= info.dados.total) return;
+  if (poesiaPublicadaEm === info.hoje) return;
+  poesiaPublicadaEm = info.hoje;
+  const id = "poesia-" + info.hoje;
+  if (items.some((i) => i.id === id)) return; // já sincronizada, sem duplicar
+  const p = info.dados.poesias[info.indice];
+  const item = { ...baseItem("text"), id,
+    caption: "Poesia do dia " + p.dia + " de 365 para Lenara 🌻",
+    text: "🌻 Poesia do dia " + p.dia + " de 365 — " + p.titulo + "\n\n" + p.texto + "\n\n— Vitor, para Lenara 💛",
+    date: info.hoje, author: "Vitor",
+    createdAt: Date.parse(info.hoje + "T05:00:00-04:00") || Date.now() };
+  items.push(item); await idbPut(item);
+  if (window.GaleriaSync) GaleriaSync.flush();
+  render();
+}
+function renderPoesia() {
+  const card = $("poesiaCard");
+  if (!card) return;
+  const info = poesiaDoDia();
+  card.hidden = !authorized || view !== "home" || !info;
+  if (card.hidden) return;
+  const { dados, indice } = info;
+  card.innerHTML = "";
+  const kicker = document.createElement("p"); kicker.className = "poesia-kicker";
+  const titulo = document.createElement("h2");
+  const meta = document.createElement("p"); meta.className = "poesia-meta";
+  const texto = document.createElement("p"); texto.className = "poesia-texto";
+  const assinatura = document.createElement("p"); assinatura.className = "poesia-assinatura";
+  if (indice < 0) {
+    kicker.textContent = "🌻 Poesias para Lenara";
+    titulo.textContent = "365 dias de poesia vêm aí";
+    meta.textContent = "Começa em " + fmtDate(dados.inicio) + ", uma poesia nova toda manhã, dedicada pelo Vitor.";
+    texto.textContent = "Prepare o coração, Lenara: todo dia uma poesia diferente, aqui na galeria e no seu e-mail. 💛";
+    assinatura.textContent = "— Vitor";
+    card.append(kicker, titulo, meta, texto, assinatura);
+    return;
+  }
+  const atual = Math.min(indice, dados.total - 1);
+  const p = dados.poesias[atual];
+  kicker.textContent = indice >= dados.total ? "🌻 Poesias para Lenara · concluído" : "🌻 Poesia do dia para Lenara";
+  titulo.textContent = p.titulo;
+  meta.textContent = "Dia " + p.dia + " de " + dados.total + " · " + fmtDate(info.hoje);
+  texto.textContent = p.texto;
+  assinatura.textContent = "— Vitor, para Lenara 💛";
+  const barra = document.createElement("div"); barra.className = "poesia-progress";
+  const fill = document.createElement("i"); fill.style.width = Math.round((p.dia / dados.total) * 100) + "%";
+  barra.appendChild(fill);
+  card.append(kicker, titulo, meta, texto, assinatura, barra);
+  if (atual > 0) {
+    const arquivo = document.createElement("details"); arquivo.className = "poesia-arquivo";
+    const resumo = document.createElement("summary");
+    resumo.textContent = "💌 Poesias anteriores (" + atual + ")";
+    arquivo.appendChild(resumo);
+    for (let i = atual - 1; i >= 0; i--) {
+      const antiga = dados.poesias[i];
+      const art = document.createElement("article");
+      const h = document.createElement("h3"); h.textContent = "Dia " + antiga.dia + " · " + antiga.titulo;
+      const t = document.createElement("p"); t.textContent = antiga.texto;
+      art.append(h, t); arquivo.appendChild(art);
+    }
+    card.appendChild(arquivo);
+  }
+}
 function render() {
   if (!authorized) return;
-  renderStories(); renderProfile(); updateChatBadge(); updateNotifBadge();
+  renderStories(); renderProfile(); updateChatBadge(); updateNotifBadge(); renderPoesia(); publicarPoesiaDoDia();
   const isProfile = view === "profile";
   $("profileView").hidden = !isProfile;
   $("gallery").hidden = isProfile;

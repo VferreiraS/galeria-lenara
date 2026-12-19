@@ -121,3 +121,117 @@ function json_(obj) {
     .createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
 }
+
+/* ---------------- Poesias 365 dias para Lenara ----------------
+ * Todo dia de manhã (05:00, America/Cuiaba) uma poesia diferente,
+ * de 19/12/2026 a 18/12/2027, dedicada pelo Vitor, URGENTE/alta
+ * prioridade, para santoslenara71@gmail.com (endereço fixo).
+ * Fonte única das 365 poesias: poesias.json no repositório público
+ * (a mesma que o site usa). Sem duplicar: trava + registro da
+ * última data enviada nas propriedades do script.
+ *
+ * ATIVAÇÃO (uma vez, na conta do Vitor, sem senha nova):
+ *  1. Cole este arquivo atualizado no projeto "Notificações
+ *     Galeria Lenara" e implante uma NOVA VERSÃO do Web App.
+ *  2. Rode a função instalarAgendamentoPoesias uma vez e autorize.
+ *  3. (Opcional) Rode enviarPoesiaTesteParaVitor para conferir.
+ */
+var POESIAS_URL = 'https://raw.githubusercontent.com/VferreiraS/galeria-lenara/main/poesias.json';
+var POESIA_PARA = 'santoslenara71@gmail.com';
+var POESIA_INICIO = '2026-12-19';
+var POESIA_TOTAL = 365;
+
+function instalarAgendamentoPoesias() {
+  removerAgendamentoPoesias_();
+  ScriptApp.newTrigger('poesiaDiaria')
+    .timeBased()
+    .atHour(5)
+    .nearMinute(0)
+    .everyDays(1)
+    .inTimezone('America/Cuiaba')
+    .create();
+  return 'Agendamento criado: poesiaDiaria todo dia 05:00 America/Cuiaba.';
+}
+
+function removerAgendamentoPoesias_() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'poesiaDiaria') ScriptApp.deleteTrigger(t);
+  });
+}
+
+function dataCuiaba_() {
+  return Utilities.formatDate(new Date(), 'America/Cuiaba', 'yyyy-MM-dd');
+}
+
+function indicePoesia_(dataStr) {
+  var inicio = new Date(POESIA_INICIO + 'T12:00:00Z').getTime();
+  var hoje = new Date(dataStr + 'T12:00:00Z').getTime();
+  return Math.round((hoje - inicio) / 86400000);
+}
+
+function buscarPoesias_() {
+  var resp = UrlFetchApp.fetch(POESIAS_URL, { muteHttpExceptions: true });
+  if (resp.getResponseCode() !== 200) throw new Error('poesias.json HTTP ' + resp.getResponseCode());
+  var dados = JSON.parse(resp.getContentText());
+  if (!dados.poesias || dados.poesias.length !== POESIA_TOTAL) throw new Error('poesias.json incompleto');
+  return dados;
+}
+
+function enviarPoesia_(poesia, para) {
+  MailApp.sendEmail({
+    to: para,
+    subject: '🚨🌻 Poesia do dia ' + poesia.dia + ' de 365 para Lenara — ' + poesia.titulo,
+    body:
+      'Bom dia, Lenara! 🌻\n\n' +
+      'Poesia do dia ' + poesia.dia + ' de 365 — ' + poesia.titulo + '\n\n' +
+      poesia.texto + '\n\n' +
+      '— Vitor, para Lenara 💛\n\n' +
+      'Ela também está na nossa galeria: ' + APP_URL + '\n' +
+      '(Uma poesia nova toda manhã, durante 365 dias.)',
+    headers: {
+      'X-Priority': '1',
+      'Importance': 'high',
+      'X-MSMail-Priority': 'High'
+    }
+  });
+}
+
+/** Disparada pelo agendamento diário. Idempotente por data. */
+function poesiaDiaria() {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var hoje = dataCuiaba_();
+    var indice = indicePoesia_(hoje);
+    if (indice < 0) return 'Ainda não começou (início ' + POESIA_INICIO + ').';
+    var props = PropertiesService.getScriptProperties();
+    if (indice >= POESIA_TOTAL) {
+      removerAgendamentoPoesias_();
+      props.setProperty('poesia-progresso', JSON.stringify({ concluido: true, ultimaData: hoje }));
+      return '365 dias concluídos; agendamento removido.';
+    }
+    if (props.getProperty('poesia-ultima-data') === hoje) {
+      return 'Poesia de hoje já enviada; sem duplicar.';
+    }
+    if (MailApp.getRemainingDailyQuota() <= 0) return 'Sem cota de e-mail hoje.';
+    var poesia = buscarPoesias_().poesias[indice];
+    enviarPoesia_(poesia, POESIA_PARA);
+    var enviadas = Number(props.getProperty('poesia-enviadas') || 0) + 1;
+    props.setProperty('poesia-ultima-data', hoje);
+    props.setProperty('poesia-enviadas', String(enviadas));
+    props.setProperty('poesia-progresso', JSON.stringify({
+      ultimaData: hoje, dia: poesia.dia, total: POESIA_TOTAL, enviadas: enviadas
+    }));
+    return 'Poesia dia ' + poesia.dia + ' enviada para ' + POESIA_PARA + '.';
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Teste sem gastar o dia: manda a poesia de hoje (ou a 1ª) só para o Vitor. */
+function enviarPoesiaTesteParaVitor() {
+  var indice = Math.max(0, Math.min(POESIA_TOTAL - 1, indicePoesia_(dataCuiaba_())));
+  var poesia = buscarPoesias_().poesias[indice];
+  enviarPoesia_(poesia, 'vitorhugoferreirasilva820@gmail.com');
+  return 'Teste da poesia dia ' + poesia.dia + ' enviado ao Vitor.';
+}

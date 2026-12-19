@@ -146,3 +146,24 @@ Licenças verificadas faixa a faixa, com crédito e links dentro do app (botão 
 As faixas comerciais da playlist original não estão em bibliotecas públicas, por isso não foram
 baixadas nem embutidas; a seleção é acústica/lo-fi calma no mesmo clima. Streaming público estável
 (Internet Archive/Free Music Archive): precisa de internet para tocar.
+
+## v32 — Poesias 365 dias para Lenara 🌻💌
+
+De **19/12/2026 a 18/12/2027**, todo dia **05:00 (America/Cuiaba)** uma poesia
+original diferente (365 no total, sem repetir), dedicada pelo Vitor:
+
+- **No site:** cartão "Poesia do dia para Lenara" no Início, com progresso
+  (dia X de 365) e arquivo das anteriores. Quando o Vitor abre o app, a
+  poesia do dia também vira texto sincronizado no Firestore
+  (id fixo `poesia-AAAA-MM-DD`, sem duplicar), aparecendo no feed dela.
+- **Por e-mail:** Apps Script agendado (`poesiaDiaria`) envia para
+  `santoslenara71@gmail.com` marcado **urgente/alta prioridade**
+  (X-Priority 1 / Importance high), com trava e registro da última
+  data enviada para não duplicar.
+- Fonte única: `poesias.json` (site usa `poesias.js`, gerado dele).
+
+**Ativação do e-mail (uma vez, sem senha nova):** colar o
+`apps-script/Code.gs` atualizado no projeto "Notificações Galeria
+Lenara", implantar nova versão do Web App e rodar
+`instalarAgendamentoPoesias` uma vez (autorizar). Teste opcional:
+`enviarPoesiaTesteParaVitor`.
