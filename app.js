@@ -76,6 +76,55 @@ async function metaPut(key, value) {
 
 /* ---------------- Estado / perfil local ---------------- */
 const $ = (id) => document.getElementById(id);
+/* v53 motion Claude: scheduler único + spring + View Transitions */
+const FxSched = (() => {
+  const subs = new Set(); let raf = 0, dirtyScroll = false, dirtyResize = false, forced = false;
+  const ensure = () => { if (!raf && !document.hidden) raf = requestAnimationFrame(loop); };
+  function loop(now) {
+    raf = 0;
+    const ev = { now, y: window.scrollY || 0, vh: window.innerHeight || 1, scroll: dirtyScroll, resize: dirtyResize, forced };
+    dirtyScroll = dirtyResize = forced = false;
+    let again = false;
+    for (const s of [...subs]) {
+      if (!((ev.scroll && s.scroll) || (ev.resize && s.resize) || ev.forced || s.continuous)) continue;
+      try { if (s.frame(ev) === true) again = true; } catch (e) {}
+    }
+    if (again) ensure();
+  }
+  window.addEventListener("scroll", () => { dirtyScroll = true; ensure(); }, { passive: true });
+  window.addEventListener("resize", () => { dirtyResize = true; ensure(); }, { passive: true });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { if (raf) cancelAnimationFrame(raf); raf = 0; }
+    else if (dirtyScroll || dirtyResize || forced || [...subs].some((s) => s.continuous)) ensure();
+  });
+  return {
+    add(frame, opts) { const s = { frame, scroll: true, resize: false, continuous: false, ...(opts || {}) }; subs.add(s); return () => subs.delete(s); },
+    wake() { forced = true; ensure(); }
+  };
+})();
+function springKeyframes(fromY, fromScale, fromOpacity) {
+  const frames = []; let x = 0, v = 0; const k = 170, c = 26, dt = 1 / 60;
+  for (let i = 0; i <= 24; i++) {
+    const t = i / 24;
+    frames.push({ offset: t, translate: "0 " + (fromY * (1 - x)).toFixed(2) + "px",
+      scale: String(fromScale + (1 - fromScale) * x),
+      opacity: String(fromOpacity + (1 - fromOpacity) * Math.min(1, x)) });
+    const a = -k * (x - 1) - c * v; v += a * dt; x += v * dt;
+  }
+  frames[frames.length - 1] = { offset: 1, translate: "0 0px", scale: "1", opacity: "1" };
+  return frames;
+}
+let vtAtiva = null;
+function transicao(update, tipo) {
+  const reduzido = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduzido || document.hidden || !document.startViewTransition) { update(); return Promise.resolve(); }
+  try { if (vtAtiva) vtAtiva.skipTransition(); } catch (e) {}
+  document.documentElement.dataset.vt = tipo || "view";
+  const vt = document.startViewTransition(update); vtAtiva = vt;
+  if (vt.ready) vt.ready.catch(() => {});
+  return vt.finished.catch(() => {}).finally(() => { delete document.documentElement.dataset.vt; vtAtiva = null; });
+}
+
 let items = [];
 let view = "home";
 let profileWho = null, profileTab = "grid";
@@ -552,6 +601,10 @@ function render() {
     view === "search" ? "Nada encontrado" : "Nada por aqui ainda";
   const idx = feedIndex(), keep = new Set();
   const existing = new Map([...gallery.children].map((el) => [el.dataset.key, el]));
+  const flipFirst = new Map(), flipReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const flipOk = !flipReduced && !document.hidden && mode === "feed" && existing.size > 0 &&
+    !gallery.contains(document.activeElement);
+  if (flipOk) [...gallery.children].slice(0, 10).forEach((el) => flipFirst.set(el.dataset.key, el.offsetTop));
   groupCarousel(list).forEach((p, i) => {
     const thumb = view === "search" && p.type !== "text";
     const key = thumb ? "t:" + (p.carouselId || p.id) : p.carouselId && p._slides ? "c:" + p.carouselId : "p:" + p.id;
@@ -567,6 +620,26 @@ function render() {
     if (gallery.children[i] !== el) gallery.insertBefore(el, gallery.children[i] || null);
   });
   [...gallery.children].forEach((el) => { if (!keep.has(el.dataset.key)) el.remove(); });
+  if (flipOk) {
+    const entering = [...gallery.children].filter((el) => !flipFirst.has(el.dataset.key));
+    const leaving = [...flipFirst.keys()].filter((k) => !keep.has(k));
+    if (entering.length + leaving.length <= 3) {
+      [...gallery.children].slice(0, 10).forEach((el, i) => {
+        if (!el.animate) return;
+        el.classList.add("flip-live");
+        let anim;
+        if (!flipFirst.has(el.dataset.key)) {
+          anim = el.animate(springKeyframes(24, 0.985, 0), { duration: 420, delay: Math.min(i * 40, 120), fill: "backwards" });
+        } else {
+          const dy = Math.max(-window.innerHeight * 0.9, Math.min(window.innerHeight * 0.9, flipFirst.get(el.dataset.key) - el.offsetTop));
+          if (Math.abs(dy) <= 2) { el.classList.remove("flip-live"); return; }
+          anim = el.animate(springKeyframes(dy, 1, 1), { duration: Math.min(560, Math.max(320, 320 + Math.abs(dy) * 0.25)), fill: "backwards" });
+        }
+        const done = () => el.classList.remove("flip-live");
+        if (anim.finished) anim.finished.then(done).catch(done); else setTimeout(done, 600);
+      });
+    }
+  }
   updateProfileBtn();
 }
 function searchThumb(p) {
@@ -2338,11 +2411,16 @@ function bind() {
   });
 }
 function setView(v) {
-  view = v; vibrate(8);
-  $("tabHome").classList.toggle("active", v === "home");
-  $("tabSearch").classList.toggle("active", v === "search");
-  $("tabProfile").classList.toggle("active", v === "profile");
-  render();
+  const apply = () => {
+    view = v;
+    $("tabHome").classList.toggle("active", v === "home");
+    $("tabSearch").classList.toggle("active", v === "search");
+    $("tabProfile").classList.toggle("active", v === "profile");
+    render();
+  };
+  vibrate(8);
+  if (view === v) { apply(); return; }
+  transicao(apply, "view-" + v);
 }
 
 
@@ -2948,22 +3026,15 @@ document.addEventListener("DOMContentLoaded", () => {
     { el: document.querySelector(".sky-art"), k: 0.03, max: 18, s: 1.08 },
     { el: document.querySelector(".auth-gate-art"), k: 0.04, max: 20, s: 1.1 }
   ].filter(function (l) { return l.el; });
-  let tick = false;
-  const onScroll = function () {
-    if (tick) return; tick = true;
-    requestAnimationFrame(function () {
-      tick = false;
-      const y = window.scrollY || 0;
-      layers.forEach(function (l) {
-        if (l.el.offsetParent === null && getComputedStyle(l.el).position !== "fixed") return;
-        const d = Math.max(-l.max, Math.min(l.max, y * l.k));
-        if (l._lastD === d) return; l._lastD = d;
-        l.el.style.transform = "scale(" + l.s + ") translateY(" + d + "px)";
-      });
+  FxSched.add(function (ev) {
+    layers.forEach(function (l) {
+      if (l.el.offsetParent === null && getComputedStyle(l.el).position !== "fixed") return;
+      const d = Math.max(-l.max, Math.min(l.max, ev.y * l.k));
+      if (l._lastD === d) return; l._lastD = d;
+      l.el.style.transform = "scale(" + l.s + ") translateY(" + d + "px)";
     });
-  };
-  window.addEventListener("scroll", onScroll, { passive: true });
-  onScroll();
+  });
+  FxSched.wake();
 
   if (!fine) return; /* tilt e glow: so desktop com mouse */
 
@@ -3221,7 +3292,7 @@ document.addEventListener("DOMContentLoaded", () => {
         render(current);
         raf = requestAnimationFrame(frame);
       };
-      window.addEventListener("scroll", function () { if (near) start(); }, { passive: true });
+      FxSched.add(function () { if (near) start(); });
       var start = function () { if (!raf && near && !document.hidden) raf = requestAnimationFrame(frame); };
       var stop = function () { if (raf) cancelAnimationFrame(raf); raf = 0; };
 
@@ -3241,14 +3312,10 @@ document.addEventListener("DOMContentLoaded", () => {
       });
 
       /* Resize/orientacao: recalcula e encaixa sem deslizar de longe */
-      var resizeTick = false;
-      window.addEventListener("resize", function () {
-        if (resizeTick) return; resizeTick = true;
-        requestAnimationFrame(function () {
-          resizeTick = false;
-          measure(); current = target; render(current); start();
-        });
-      }, { passive: true });
+      FxSched.add(function (ev) {
+        if (!ev.resize) return;
+        measure(); current = target; render(current); start();
+      }, { resize: true });
 
       /* Estado inicial correto mesmo antes do primeiro frame */
       measure(); current = target; render(current);
@@ -3613,6 +3680,7 @@ document.addEventListener("DOMContentLoaded", () => {
           poesiaEl && poesiaEl.contains(ev.target)) queueScan();
     }
 
+    var unsubFx = null;
     function init() {
       if (enabled || mq.matches) return;
       enabled = true;
@@ -3646,8 +3714,7 @@ document.addEventListener("DOMContentLoaded", () => {
           moPoesia.observe(poesiaEl, { childList: true, attributes: true, attributeFilter: ["hidden"] });
         }
       }
-      window.addEventListener("scroll", onScroll, { passive: true });
-      window.addEventListener("resize", onResize);
+      unsubFx = FxSched.add(function (ev) { if (ev.resize) onResize(); else onScroll(); }, { resize: true });
       document.addEventListener("toggle", onToggle, true);
       document.addEventListener("load", onLoadCapture, true);
       scan();
@@ -3662,8 +3729,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (moGallery) moGallery.disconnect();
       if (moPoesia) moPoesia.disconnect();
       io = moGallery = moPoesia = null;
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onResize);
+      if (unsubFx) unsubFx(); unsubFx = null;
       document.removeEventListener("toggle", onToggle, true);
       document.removeEventListener("load", onLoadCapture, true);
       entries.forEach(function (e) {
@@ -3746,9 +3812,10 @@ document.addEventListener("DOMContentLoaded", () => {
     };
     measure();
 
-    var frame = function () {
+    var frame = function (ev) {
       tick = false;
-      var y = window.scrollY || 0;
+      if (ev && ev.resize) measure();
+      var y = ev ? ev.y : (window.scrollY || 0);
       var p = clamp(y / docH, 0, 1);
       bar.style.transform = "scaleX(" + p.toFixed(4) + ")";
       bar.classList.toggle("on", y > 40);
@@ -3765,15 +3832,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (y < 420 || accUp > 26) root.classList.remove("fx49-compact");
       else if (accDown > 80 && y > 620) root.classList.add("fx49-compact");
     };
-    var onScroll = function () {
-      if (!tick) { tick = true; requestAnimationFrame(frame); }
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    var resizeTick = false;
-    window.addEventListener("resize", function () {
-      if (resizeTick) return; resizeTick = true;
-      requestAnimationFrame(function () { resizeTick = false; measure(); onScroll(); });
-    }, { passive: true });
+    FxSched.add(frame, { resize: true });
     frame();
 
     /* --- stagger reveal com anti-flicker --- */

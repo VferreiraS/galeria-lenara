@@ -1885,3 +1885,16 @@ body.locked .fx49-top,body.locked .fx49-progress{display:none}
 }
 @media (prefers-reduced-transparency:reduce){.search-box,.chip-btn,.choice-card,.profile-tabs,.type-tabs,.chat-panel .chat-head,.chat-form,.snackbar,.pull-refresh,.dynamic-island{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}
 .chat-older{display:block;margin:8px auto;padding:8px 14px;border-radius:999px;border:1px solid rgba(255,248,230,.35);background:rgba(20,38,76,.9);color:#fff8e6;font-weight:700}
+
+/* v53 motion: FLIP + View Transitions + blur Android restante */
+.flip-live{position:relative;z-index:2;pointer-events:none;will-change:translate,opacity}
+.topbar{view-transition-name:vl-topbar}.bottom-nav{view-transition-name:vl-bottomnav}
+::view-transition-old(root){animation:vl-out .22s ease both}
+::view-transition-new(root){animation:vl-in .28s cubic-bezier(.22,1,.36,1) both}
+::view-transition-old(vl-topbar),::view-transition-new(vl-topbar),
+::view-transition-old(vl-bottomnav),::view-transition-new(vl-bottomnav){animation:none}
+@keyframes vl-out{to{opacity:0;transform:translateY(-8px)}}
+@keyframes vl-in{from{opacity:0;transform:translateY(12px)}}
+html[data-vt] .fx-reveal,html[data-vt] .fx49-rv{opacity:1!important;transform:none!important;transition:none!important}
+@media (hover:none) and (pointer:coarse){.sheet,.ambient-player.glass,.profile-switch{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}
+@media (prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}}
