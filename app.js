@@ -2723,3 +2723,91 @@ document.addEventListener("DOMContentLoaded", () => {
     snackbar(prefs.dark ? "Modo escuro ligado 🌙" : "Modo escuro desligado 🌻");
   });
 });
+
+/* ---- v44: efeitos premium (parallax, reveal, tilt, glow) ----
+   Isolado em IIFE: nao toca login, sync, chat nem feed.
+   Sem suporte/reduced-motion = app identico ao de antes. */
+(function () {
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const fine = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  if (reduced) return;
+
+  /* Scroll reveal: observa posts novos via MutationObserver */
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { e.target.classList.add("fx-in"); io.unobserve(e.target); }
+      });
+    }, { threshold: 0.08, rootMargin: "0px 0px -6% 0px" });
+    const watch = function (root) {
+      root.querySelectorAll(".post-card,.month-title,.poesia-card,.profile-head")
+        .forEach(function (el) {
+          if (!el.classList.contains("fx-reveal")) { el.classList.add("fx-reveal"); io.observe(el); }
+        });
+    };
+    watch(document);
+    const gallery = document.getElementById("gallery");
+    if (gallery && "MutationObserver" in window) {
+      new MutationObserver(function () { watch(gallery); })
+        .observe(gallery, { childList: true, subtree: true });
+    }
+  }
+
+  /* Parallax: capa e ceu deslizam mais devagar que a rolagem */
+  const layers = [
+    { el: document.querySelector(".hero-art img"), k: 0.06, max: 26, s: 1.14 },
+    { el: document.querySelector(".sky-art"), k: 0.03, max: 18, s: 1.08 },
+    { el: document.querySelector(".auth-gate-art"), k: 0.04, max: 20, s: 1.1 }
+  ].filter(function (l) { return l.el; });
+  let tick = false;
+  const onScroll = function () {
+    if (tick) return; tick = true;
+    requestAnimationFrame(function () {
+      tick = false;
+      const y = window.scrollY || 0;
+      layers.forEach(function (l) {
+        const d = Math.max(-l.max, Math.min(l.max, y * l.k));
+        l.el.style.transform = "scale(" + l.s + ") translateY(" + d + "px)";
+      });
+    });
+  };
+  window.addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
+
+  if (!fine) return; /* tilt e glow: so desktop com mouse */
+
+  /* Tilt 3D + spotlight */
+  document.querySelectorAll(".poesia-card,.hero-art,.auth-card").forEach(function (card) {
+    card.addEventListener("pointermove", function (e) {
+      const r = card.getBoundingClientRect();
+      const px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
+      card.classList.add("fx-tilt");
+      card.style.setProperty("--mx", (px * 100) + "%");
+      card.style.setProperty("--my", (py * 100) + "%");
+      card.style.setProperty("--ry", ((px - 0.5) * 6).toFixed(2) + "deg");
+      card.style.setProperty("--rx", ((0.5 - py) * 6).toFixed(2) + "deg");
+    });
+    card.addEventListener("pointerleave", function () {
+      card.classList.remove("fx-tilt");
+      card.style.removeProperty("--rx"); card.style.removeProperty("--ry");
+    });
+  });
+
+  /* Cursor glow com perseguicao suave */
+  const glow = document.createElement("div");
+  glow.className = "cursor-glow"; glow.setAttribute("aria-hidden", "true");
+  document.body.appendChild(glow);
+  let gx = innerWidth / 2, gy = innerHeight / 3, tx = gx, ty = gy, raf = 0;
+  const chase = function () {
+    gx += (tx - gx) * 0.08; gy += (ty - gy) * 0.08;
+    glow.style.transform = "translate3d(" + (gx - 260) + "px," + (gy - 260) + "px,0)";
+    raf = (Math.abs(tx - gx) + Math.abs(ty - gy) > 0.5) ? requestAnimationFrame(chase) : 0;
+  };
+  window.addEventListener("pointermove", function (e) {
+    tx = e.clientX; ty = e.clientY; glow.classList.add("on");
+    if (!raf) raf = requestAnimationFrame(chase);
+  }, { passive: true });
+  document.documentElement.addEventListener("pointerleave", function () {
+    glow.classList.remove("on");
+  });
+})();

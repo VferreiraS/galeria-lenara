@@ -4,6 +4,16 @@
 - 🌻 **Galeria (app):** <https://vferreiras.github.io/galeria-lenara/app/>
 - 💻 **Repositório:** <https://github.com/VferreiraS/galeria-lenara>
 
+## v44 — Efeitos premium dentro do app ✨
+
+- **Parallax** na capa, no céu e na tela de login; **scroll reveal**
+  nos posts, títulos de mês e cartão de poesia; **tilt 3D + spotlight**
+  (desktop) e **cursor glow**; brilho varrendo botões principais,
+  anel de story girando e tipografia maior (V&L, meses, poesia).
+- Só `transform/opacity`, sem biblioteca e sem custo;
+  `prefers-reduced-motion` desliga tudo. Login, sync, chat e feed
+  intactos — efeitos isolados no fim de `styles.css`/`app.js`.
+
 ## v43 — Google Maps como provedor 🗺️
 
 - **Google Maps gratuito, sem chave/custo**: busca e mapa embutido
