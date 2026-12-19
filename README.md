@@ -4,6 +4,21 @@
 - 🌻 **Galeria (app):** <https://vferreiras.github.io/galeria-lenara/app/>
 - 💻 **Repositório:** <https://github.com/VferreiraS/galeria-lenara>
 
+## v51 — revisão do CEO: lugar editável, GPS aproximado e Nossa música 🎧📍
+
+- **Editar/remover lugar depois de publicar** (menu do post, só o dono;
+  vazio remove nome e coordenadas) e **Remover lugar** na publicação
+  agora limpa também o nome digitado.
+- **GPS aproximado por padrão** (~110 m, 3 casas decimais); pin exato
+  só colando link/coordenadas do Google Maps.
+- **Spotify sem embed** (decisão do Claude/CEO): cartão **Nossa música**
+  no perfil — cola o link `open.spotify.com`, dá um nome e abre no app;
+  sincroniza entre os dois, sem iframe/login/custo. Som ambiente CC BY
+  continua no botão 🎵 (corrigida a recuperação de erro do player).
+- Pendente com o Vitor: confirmar no console que as regras do Firestore
+  estão publicadas (o aviso na tela diz que falta; `firestore.rules`
+  já está com os e-mails do casal) e testar com um terceiro e-mail.
+
 ## v46 — Showcase tela cheia estilo Apple/TikTok ✨🌻
 
 - **Cena em tela cheia dentro do app** (sem landing nova): girassol

@@ -708,7 +708,7 @@ function baseItem(type) {
     author: profile.role || "Vitor",
     favorite: false, deleted: false, pendingSync: true, updatedAt: Date.now(),
     archived: false, hideLikes: false, commentsOff: false, pinned: false, pinnedAt: 0,
-    carouselId: "", carouselIndex: 0, bio: "",
+    carouselId: "", carouselIndex: 0, bio: "", spotifyUrl: "", spotifyTitle: "",
     dataUrl: "", thumb: "", mediaType: "", expiresAt: 0,
     createdAt: Date.now(),
   };
@@ -1812,6 +1812,8 @@ function setPendingPlace(query, name) {
 }
 function clearPendingLocation() {
   pendingLocation = null;
+  /* Remover lugar remove também o nome digitado, senão ele publicava. */
+  $("placeInput").value = ""; $("textPlaceInput").value = "";
   $("locationStatus").textContent = "Localização removida. Opcional — só vocês dois veem.";
   const ts = $("textLocationStatus"); if (ts) ts.textContent = "Opcional — só vocês dois veem.";
   $("clearLocationBtn").hidden = true;
@@ -1821,7 +1823,10 @@ function useMyLocation(onDone) {
   if (!navigator.geolocation) { st.textContent = "Este aparelho não tem GPS aqui. Escolha no Google Maps 🗺️"; return; }
   st.textContent = "Pedindo permissão de localização…";
   navigator.geolocation.getCurrentPosition((pos) => {
-    setPendingLocation(pos.coords.latitude, pos.coords.longitude, "");
+    /* Privacidade (revisão CEO v51): GPS entra aproximado (~110 m);
+       pin exato só colando link/coordenadas do Google Maps. */
+    const aprox = (n) => Math.round(n * 1000) / 1000;
+    setPendingLocation(aprox(pos.coords.latitude), aprox(pos.coords.longitude), "");
     if (onDone) onDone(pendingLocation.lat, pendingLocation.lng);
     vibrate(15);
   }, () => {
@@ -2455,7 +2460,7 @@ document.addEventListener("DOMContentLoaded",()=>{
   au.addEventListener("play",()=>{ ambEl("ambPlay").textContent="⏸"; const sb=$("soundBtn"); if(sb){sb.textContent="🎶";sb.setAttribute("aria-pressed","true");} });
   au.addEventListener("pause",()=>{ ambEl("ambPlay").textContent="▶️"; const sb=$("soundBtn"); if(sb){sb.textContent="🎵";sb.setAttribute("aria-pressed","false");} });
   au.addEventListener("ended",()=>ambLoad(ambIdx+1,true));
-  let ambErrs=0; au.addEventListener("error",()=>{ if(ambStarted && ambErrs<AMB.length){ ambErrs++; ambIdx=(ambIdx+1)%AMB.length; ambLoad(ambIdx,true); } else island("🎵","Sem conexão para a música"); }); au.addEventListener("playing",()=>{ambErrs=0;});
+  let ambErrs=0; au.addEventListener("error",()=>{ if(ambStarted && ambErrs<AMBIENT_TRACKS.length){ ambErrs++; ambIdx=(ambIdx+1)%AMBIENT_TRACKS.length; ambLoad(ambIdx,true); } else island("🎵","Sem conexão para a música"); }); au.addEventListener("playing",()=>{ambErrs=0;});
   au.addEventListener("timeupdate",()=>{ if(au.duration) ambEl("ambSeek").value=(au.currentTime/au.duration)*100; });
   ambEl("ambSeek").addEventListener("input",e=>{ if(au.duration) au.currentTime=(e.target.value/100)*au.duration; });
   ambEl("ambVolume").addEventListener("input",e=>{ au.volume=e.target.value/100; try{localStorage.setItem("galeria-amb-vol",e.target.value);}catch(err){} });
@@ -2563,6 +2568,11 @@ function renderIgProfile(who, mine) {
   const edit = $("igEditBtn"); if (edit) edit.hidden = !own;
   const avatarBtn = $("editAvatarBtn"); if (avatarBtn) avatarBtn.hidden = !own;
   const archTab = $("ptabArchived"); if (archTab) archTab.hidden = !own;
+  const spotBtn = $("igSpotifyBtn");
+  if (spotBtn) {
+    const titulo = it && it.spotifyTitle;
+    spotBtn.textContent = titulo ? "🎧 Nossa música: " + titulo : "🎧 Nossa música no Spotify";
+  }
   const musicName = $("igMusicName");
   if (musicName) {
     try { const tr = AMBIENT_TRACKS[ambIdx || 0];
@@ -2640,6 +2650,18 @@ function openPostMenu(p) {
       for (const it of groupOf(p)) { it.caption = novo.trim(); it.updatedAt = Date.now(); it.pendingSync = true; await idbPut(it); }
       render(); if (window.GaleriaSync) GaleriaSync.flush();
       snackbar("Legenda atualizada 🌻");
+    });
+    row("📍", p.place || hasGeo(p) ? "Editar/remover lugar" : "Adicionar lugar", async () => {
+      const novo = prompt("Lugar do post (deixe vazio para remover lugar e mapa):", p.place || "");
+      if (novo === null) return;
+      const nome = novo.trim().slice(0, 80);
+      for (const it of groupOf(p)) {
+        it.place = nome;
+        if (!nome) { it.lat = null; it.lng = null; }
+        it.updatedAt = Date.now(); it.pendingSync = true; await idbPut(it);
+      }
+      render(); if (window.GaleriaSync) GaleriaSync.flush();
+      snackbar(nome ? "Lugar atualizado 📍" : "Lugar removido 📍");
     });
     row("📌", p.pinned ? "Desafixar do topo" : "Fixar no topo", async () => {
       if (!p.pinned && groupCarousel(items.filter((i) => i.author === profile.role && i.pinned && !i.deleted && !i.archived)).length >= 3) {
@@ -2734,6 +2756,32 @@ document.addEventListener("DOMContentLoaded", () => {
   on("cfgNotifOpen", "click", () => { closeCfg(); openNotif(); });
   on("igEditBtn", "click", () => { openCfg(); $("cfgEdit").hidden = false; });
   on("igMusicPill", "click", () => { if (typeof ambToggle === "function") ambToggle(); });
+  on("igSpotifyBtn", "click", async () => {
+    /* Sem embed (decisão CEO v51): cartão de link. Só aceita open.spotify.com. */
+    const who = profileWho || profile.role;
+    const it = profileItem(who);
+    const url = it && it.spotifyUrl;
+    if (url && who !== profile.role) { window.open(url, "_blank", "noopener"); return; }
+    if (url && !confirm("Abrir nossa música no Spotify?\n(Cancelar = trocar o link)")) {
+      /* cai para editar abaixo */
+    } else if (url) { window.open(url, "_blank", "noopener"); return; }
+    if (!profile.role) return;
+    const novo = prompt("Cole o link da música/playlist no Spotify (vazio remove):", url || "");
+    if (novo === null) return;
+    const limpo = novo.trim();
+    if (limpo && !/^https:\/\/open\.spotify\.com\//.test(limpo)) {
+      snackbar("Esse link não é do Spotify 🎧 Cole um link open.spotify.com"); return;
+    }
+    const titulo = limpo ? (prompt("Nome da música (ex.: nossa música 🌻):", (it && it.spotifyTitle) || "") || "").trim().slice(0, 60) : "";
+    const id = "profile-" + profile.role;
+    let item = items.find((i) => i.id === id);
+    if (!item) { item = { ...baseItem("profile"), id, author: profile.role }; items.push(item); }
+    item.spotifyUrl = limpo; item.spotifyTitle = titulo; item.deleted = false;
+    item.updatedAt = Date.now(); item.pendingSync = true;
+    await idbPut(item); render();
+    if (window.GaleriaSync) GaleriaSync.flush();
+    snackbar(limpo ? "Nossa música salva 🎧" : "Nossa música removida 🎧");
+  });
   on("igShareBtn", "click", async () => {
     const text = "Nossa galeria Vitor & Lenara 🌻 (só vocês dois conseguem abrir 🔒)";
     try {
