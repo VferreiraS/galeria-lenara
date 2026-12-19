@@ -9,7 +9,7 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.svg">
-<link rel="stylesheet" href="../styles.css?v=25">
+<link rel="stylesheet" href="../styles.css?v=26">
 </head>
 <body class="locked">
 
@@ -36,7 +36,7 @@
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v25</p></div>
+  <p class="app-version">versão v26</p></div>
 </section>
 
 <div class="sky" aria-hidden="true">
@@ -110,6 +110,14 @@
       <button id="editAvatarBtn" class="chip-btn" type="button" hidden>📷 Foto de perfil</button>
       <input id="avatarInput" type="file" accept="image/*" hidden>
       <button id="profileMessageBtn" class="chip-btn" type="button" hidden>💬 Mensagem</button>
+    </div>
+    <div id="profileSpotifyBox" class="profile-spotify" hidden></div>
+    <div id="spotifyEditRow" class="spotify-edit" hidden>
+      <label class="field">🎧 Nossa música / playlist no Spotify
+        <input id="spotifyProfileInput" type="url" inputmode="url" placeholder="Cole o link do Spotify (música ou playlist)">
+      </label>
+      <button id="spotifyProfileSave" class="chip-btn" type="button">Salvar Spotify</button>
+      <p class="pane-note">Sem login nem senha: só o link público, tocando dentro do app.</p>
     </div>
     <div class="profile-switch" role="tablist" aria-label="Ver perfil">
       <button id="viewVitor" type="button">Vitor</button>
@@ -209,6 +217,13 @@
         <input id="dateInput" type="date">
       </label>
     </div>
+    <div class="location-row">
+      <button id="useLocationBtn" class="chip-btn location-btn" type="button">📍 Usar minha localização</button>
+      <span id="locationStatus" class="pane-note">Opcional — só vocês dois veem.</span>
+    </div>
+    <label class="field">🎧 Música no Spotify (opcional)
+      <input id="photoSpotifyInput" type="url" inputmode="url" placeholder="Cole o link da música/playlist do Spotify">
+    </label>
   </div>
 
   <div id="textPane" hidden>
@@ -223,6 +238,9 @@
         <input id="textDateInput" type="date">
       </label>
     </div>
+    <label class="field">🎧 Música no Spotify (opcional)
+      <input id="textSpotifyInput" type="url" inputmode="url" placeholder="Cole o link da música/playlist do Spotify">
+    </label>
   </div>
 
   <div id="storyPane" hidden>
@@ -325,8 +343,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="../firebase-config.js?v=25"></script>
-<script src="../firebase-sync.js?v=25"></script>
-<script src="../app.js?v=25"></script>
+<script src="../firebase-config.js?v=26"></script>
+<script src="../firebase-sync.js?v=26"></script>
+<script src="../app.js?v=26"></script>
 </body>
 </html>

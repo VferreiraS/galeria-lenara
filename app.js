@@ -81,6 +81,7 @@ let search = "";
 let publishType = "photo";
 let lightboxList = [], lightboxIndex = 0;
 let pendingFiles = [], storyFile = null;
+let pendingLocation = null; // {lat,lng} opcional, só com permissão
 let profile = { role: null }; // "Vitor" | "Lenara" (vem do e-mail do login)
 let authorized = false; // só abre com login Google de e-mail autorizado
 async function saveProfile() { await metaPut("perfil", profile); }
@@ -218,7 +219,18 @@ function postHead(p) {
     name.addEventListener("click", () => openProfileOf(p.author));
   }
   const sub = document.createElement("small");
-  sub.textContent = [p.place, timeAgo(p.createdAt, p.date)].filter(Boolean).join(" · ");
+  const hasGeo = typeof p.lat === "number" && typeof p.lng === "number";
+  if (hasGeo || p.place) {
+    if (hasGeo) {
+      const a = document.createElement("a");
+      a.className = "place-link"; a.target = "_blank"; a.rel = "noopener noreferrer";
+      a.href = "https://www.google.com/maps/search/?api=1&query=" + p.lat + "," + p.lng;
+      a.textContent = "📍 " + (p.place || "Ver no mapa");
+      sub.appendChild(a);
+    } else sub.appendChild(document.createTextNode(p.place));
+    const t = timeAgo(p.createdAt, p.date);
+    if (t) sub.appendChild(document.createTextNode(" · " + t));
+  } else sub.textContent = timeAgo(p.createdAt, p.date);
   who.append(name, sub); head.appendChild(who);
   if (p.author === profile.role) {
     const del = document.createElement("button"); del.type = "button"; del.className = "post-menu";
@@ -327,6 +339,8 @@ function postCard(p) {
     });
     card.appendChild(media);
   }
+  const spEl = spotifyEl(p.spotify);
+  if (spEl) card.appendChild(spEl);
   card.appendChild(postActions(p));
   if (p.type !== "text" && p.caption) {
     const cap = document.createElement("p"); cap.className = "post-caption";
@@ -375,6 +389,14 @@ function renderProfile() {
   av.className = "avatar big";
   fillAvatar(av, who);
   $("editAvatarBtn").hidden = who !== profile.role;
+  const spBox = $("profileSpotifyBox");
+  spBox.innerHTML = "";
+  const spProfile = spotifyEl(profileSpotify(who));
+  spBox.hidden = !spProfile;
+  if (spProfile) spBox.appendChild(spProfile);
+  $("spotifyEditRow").hidden = who !== profile.role;
+  const spInput = $("spotifyProfileInput");
+  if (document.activeElement !== spInput) spInput.value = profileSpotify(who);
   $("profileMessageBtn").hidden = who === profile.role;
   $("viewVitor").classList.toggle("active", who === "Vitor");
   $("viewLenara").classList.toggle("active", who === "Lenara");
@@ -422,10 +444,11 @@ function openSheet(type) {
 function closeSheet(fromPop) {
   $("sheetBackdrop").hidden = true;
   $("publishSheet").hidden = true;
-  pendingFiles = []; storyFile = null;
+  pendingFiles = []; storyFile = null; pendingLocation = null;
+  const _ls = $("locationStatus"); if (_ls) _ls.textContent = "Opcional — só vocês dois veem.";
   $("previewRow").hidden = true; $("previewRow").innerHTML = "";
   $("storyPreview").hidden = true; $("storyPreview").innerHTML = "";
-  ["captionInput","placeInput","textInput","textPlaceInput","storyCaptionInput"]
+  ["captionInput","placeInput","textInput","textPlaceInput","storyCaptionInput","photoSpotifyInput","textSpotifyInput"]
     .forEach((id) => { $(id).value = ""; });
   ["cameraInput","galleryInput","storyCameraInput","storyGalleryInput"]
     .forEach((id) => { $(id).value = ""; }); // limpa input (correção Claude)
@@ -484,7 +507,7 @@ async function onStoryChosen(input) {
 }
 function baseItem(type) {
   return {
-    id: uid(), type, caption: "", text: "", place: "", date: todayLocal(),
+    id: uid(), type, caption: "", text: "", place: "", lat: null, lng: null, spotify: "", date: todayLocal(),
     author: profile.role || "Vitor",
     favorite: false, deleted: false, pendingSync: true, updatedAt: Date.now(),
     dataUrl: "", thumb: "", mediaType: "", expiresAt: 0,
@@ -500,21 +523,29 @@ async function publish() {
     if (type === "photo") {
       const caption = $("captionInput").value.trim();
       const place = $("placeInput").value.trim();
+      const spRaw = $("photoSpotifyInput").value.trim();
+      const sp = spRaw ? parseSpotify(spRaw) : null;
+      if (spRaw && !sp) { snackbar("Link do Spotify inválido. Cole um link open.spotify.com 🎧"); return; }
+      const geo = pendingLocation;
       const date = $("dateInput").value || todayLocal();
       const files = pendingFiles.slice();
       closeSheet();
       for (const f of files) {
         const dataUrl = await fileToDataUrl(f, 1600);
         const thumb = await fileToDataUrl(f, 360);
-        const item = { ...baseItem("photo"), dataUrl, thumb, caption, place, date, author, mediaType: "image" };
+        const item = { ...baseItem("photo"), dataUrl, thumb, caption, place, date, author, mediaType: "image",
+          lat: geo ? geo.lat : null, lng: geo ? geo.lng : null, spotify: sp ? sp.url : "" };
         items.push(item); await idbPut(item); saved++;
       }
     } else if (type === "text") {
       const text = $("textInput").value.trim();
       if (!text) return;
+      const spRawT = $("textSpotifyInput").value.trim();
+      const spT = spRawT ? parseSpotify(spRawT) : null;
+      if (spRawT && !spT) { snackbar("Link do Spotify inválido. Cole um link open.spotify.com 🎧"); return; }
       const item = { ...baseItem("text"), text,
         place: $("textPlaceInput").value.trim(),
-        date: $("textDateInput").value || todayLocal(), author };
+        date: $("textDateInput").value || todayLocal(), author, spotify: spT ? spT.url : "" };
       closeSheet();
       items.push(item); await idbPut(item); saved++;
     } else {
@@ -580,7 +611,7 @@ function showLightbox() {
   const cap = $("lbCaption");
   cap.textContent = p.caption || "🌻";
   const small = document.createElement("small");
-  small.textContent = [p.place, fmtDate(p.date), p.author ? "por " + p.author : ""].filter(Boolean).join(" · ");
+  small.textContent = [p.place ? "📍 " + p.place : "", fmtDate(p.date), p.author ? "por " + p.author : ""].filter(Boolean).join(" · ");
   cap.appendChild(small);
   $("lbFav").textContent = p.favorite ? "⭐ Favoritada" : "⭐ Favoritar";
   $("lbPrev").style.visibility = lightboxIndex > 0 ? "visible" : "hidden";
@@ -717,7 +748,9 @@ function fmtSize(bytes) {
 async function exportCopy() {
   const list = exportableItems().map((i) => ({
     id: i.id, type: i.type || "photo", caption: i.caption || "", text: i.text || "",
-    place: i.place || "", date: i.date || "", author: i.author || "",
+    place: i.place || "", lat: (typeof i.lat === "number" ? i.lat : null),
+    lng: (typeof i.lng === "number" ? i.lng : null), spotify: i.spotify || "",
+    date: i.date || "", author: i.author || "",
     favorite: !!i.favorite, mediaType: i.mediaType || "image",
     dataUrl: i.dataUrl || i.thumb || "", thumb: i.thumb || "",
     createdAt: i.createdAt || 0,
@@ -772,7 +805,11 @@ async function importCopy(input) {
     const item = {
       id: String(r.id), type: r.type === "text" ? "text" : "photo",
       caption: String(r.caption || ""), text: String(r.text || ""),
-      place: String(r.place || ""), date: String(r.date || ""),
+      place: String(r.place || ""),
+      lat: (typeof r.lat === "number" ? r.lat : null),
+      lng: (typeof r.lng === "number" ? r.lng : null),
+      spotify: parseSpotify(r.spotify) ? parseSpotify(r.spotify).url : "",
+      date: String(r.date || ""),
       author: String(r.author || ""), favorite: !!r.favorite, deleted: false,
       dataUrl: typeof r.dataUrl === "string" ? r.dataUrl : "",
       thumb: typeof r.thumb === "string" ? r.thumb : "",
@@ -1119,6 +1156,67 @@ function setupCrop() {
   $("cropCancel").addEventListener("click", () => closeCrop());
 }
 
+
+/* ---------- Localização + Spotify (v26) ---------- */
+function parseSpotify(raw) {
+  const v = String(raw || "").trim();
+  if (!v) return null;
+  let m = v.match(/^spotify:(track|album|playlist|artist|episode|show):([A-Za-z0-9]+)$/);
+  if (!m) m = v.match(/^https?:\/\/open\.spotify\.com\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(track|album|playlist|artist|episode|show)\/([A-Za-z0-9]+)(?:[/?#].*)?$/i);
+  if (!m) return null;
+  return { type: m[1].toLowerCase(), id: m[2],
+    url: "https://open.spotify.com/" + m[1].toLowerCase() + "/" + m[2],
+    embed: "https://open.spotify.com/embed/" + m[1].toLowerCase() + "/" + m[2] + "?utm_source=generator" };
+}
+function spotifyEl(raw) {
+  const sp = parseSpotify(raw);
+  if (!sp) return null;
+  const box = document.createElement("div"); box.className = "spotify-embed";
+  const f = document.createElement("iframe");
+  f.src = sp.embed; f.title = "Spotify — ouvir dentro do app";
+  f.loading = "lazy"; f.allowFullscreen = true;
+  f.setAttribute("allow", "autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture");
+  f.height = (sp.type === "track" || sp.type === "episode") ? 152 : 352;
+  const a = document.createElement("a");
+  a.href = sp.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+  a.className = "spotify-open"; a.textContent = "🎧 Abrir no Spotify";
+  box.append(f, a);
+  return box;
+}
+function profileSpotify(author) {
+  const it = items.find((i) => i.type === "profile" && i.author === author && !i.deleted);
+  return it ? (it.spotify || "") : "";
+}
+async function saveProfileSpotify() {
+  if (!profile.role) return;
+  const raw = $("spotifyProfileInput").value.trim();
+  const sp = raw ? parseSpotify(raw) : null;
+  if (raw && !sp) { snackbar("Link do Spotify inválido. Cole um link open.spotify.com de música ou playlist 🎧"); return; }
+  const id = "profile-" + profile.role;
+  let item = items.find((i) => i.id === id);
+  if (!item) { item = { ...baseItem("profile"), id }; items.push(item); }
+  Object.assign(item, { type: "profile", author: profile.role, spotify: sp ? sp.url : "",
+    deleted: false, updatedAt: Date.now(), pendingSync: true });
+  await idbPut(item); render(); vibrate(20);
+  snackbar(sp ? "Spotify do perfil salvo 🎧 sincronizando…" : "Spotify do perfil removido.");
+  if (window.GaleriaSync) GaleriaSync.flush();
+}
+function useMyLocation() {
+  const st = $("locationStatus");
+  if (!navigator.geolocation) { st.textContent = "Este aparelho não tem GPS aqui. Escreva o lugar acima 📍"; return; }
+  st.textContent = "Pedindo permissão de localização…";
+  navigator.geolocation.getCurrentPosition((pos) => {
+    pendingLocation = { lat: Math.round(pos.coords.latitude * 1e6) / 1e6,
+                        lng: Math.round(pos.coords.longitude * 1e6) / 1e6 };
+    st.textContent = "📍 Localização pronta — só vocês dois veem. Toque de novo para remover.";
+    if (!$("placeInput").value.trim()) $("placeInput").value = "Nosso lugar 📍";
+    vibrate(15);
+  }, () => {
+    pendingLocation = null;
+    st.textContent = "Sem permissão de localização. Sem problema: escreva o lugar acima 📍";
+  }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+}
+
 /* ---------------- Eventos ---------------- */
 function bind() {
   $("publishFab").addEventListener("click", () => { vibrate(); openSheet(); });
@@ -1135,6 +1233,12 @@ function bind() {
   $("storyGalleryInput").addEventListener("change", (e) => onStoryChosen(e.target));
   $("textInput").addEventListener("input", refreshPublishBtn);
   $("publishBtn").addEventListener("click", publish);
+  $("useLocationBtn").addEventListener("click", () => {
+    if (pendingLocation) { pendingLocation = null;
+      $("locationStatus").textContent = "Localização removida. Opcional — só vocês dois veem.";
+    } else useMyLocation();
+  });
+  $("spotifyProfileSave").addEventListener("click", saveProfileSpotify);
 
   $("profileBtn").addEventListener("click", () => { profileWho = profile.role; setView("profile"); });
   $("tabChat").addEventListener("click", () => { vibrate(); openChat(); });
