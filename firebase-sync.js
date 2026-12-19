@@ -11,10 +11,30 @@
     cfg.apiKey.indexOf("COLE_AQUI") === -1 &&
     cfg.projectId.indexOf("COLE_AQUI") === -1);
   var hooks = null, auth = null, db = null, user = null;
-  var unsub = [], flushing = false;
+  var unsub = [], flushing = false, initPromise = null, loggingIn = false;
 
   function status(text, seal) {
     if (hooks && hooks.onStatus) hooks.onStatus(text, seal);
+  }
+  function erroLogin(e) {
+    var code = (e && e.code) || "";
+    var map = {
+      "auth/popup-blocked": "O navegador bloqueou a janela do Google. Toque de novo para entrar pela mesma tela.",
+      "auth/popup-closed-by-user": "A janela do Google foi fechada antes de concluir. Toque em Entrar de novo.",
+      "auth/cancelled-popup-request": "Toque em Entrar de novo para concluir o login.",
+      "auth/unauthorized-domain": "Este endereço ainda não está autorizado no Firebase. Confira em Authentication → Domínios autorizados: vferreiras.github.io",
+      "auth/operation-not-allowed": "Login com Google ainda não está ativado no console do Firebase.",
+      "auth/network-request-failed": "Sem internet para entrar. Confira a conexão e toque de novo.",
+      "auth/web-storage-unsupported": "Este navegador bloqueou o armazenamento do login. Abra no Chrome/Safari, fora de aba anônima.",
+      "auth/internal-error": "O Google não concluiu o login. Toque de novo; se repetir, feche e abra o app."
+    };
+    return "⚠️ " + (map[code] || ("Não consegui entrar (" + (code || "erro desconhecido") + "). Toque de novo."));
+  }
+  function isMobileOrInstalled() {
+    var ua = navigator.userAgent || "";
+    return /Android|iPhone|iPad|iPod/i.test(ua) ||
+      (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+      window.navigator.standalone === true;
   }
   function loadScript(src) {
     return new Promise(function (resolve, reject) {
@@ -123,8 +143,12 @@
       }));
     });
   }
-  async function init(h) {
-    hooks = h;
+  function init(h) {
+    if (h) hooks = h;
+    if (!initPromise) initPromise = doInit();
+    return initPromise;
+  }
+  async function doInit() {
     if (!configured) {
       status("⏳ Aguardando configuração do Firebase.", "⏳ Sincronização aguarda configuração");
       return;
@@ -134,6 +158,11 @@
       if (!window.firebase.apps.length) window.firebase.initializeApp(cfg);
       auth = window.firebase.auth();
       db = window.firebase.firestore();
+      try { await auth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL); } catch (e) {}
+      try {
+        var redir = await auth.getRedirectResult();
+        if (redir && redir.user) status("☁️ Entrando como " + redir.user.email + "…", "☁️ Entrando");
+      } catch (e) { status(erroLogin(e), "⚠️ Login não concluiu"); }
       try { await db.enablePersistence({ synchronizeTabs: true }); } catch (e) {}
       auth.onAuthStateChanged(function (u) {
         user = u;
@@ -153,18 +182,43 @@
       });
       window.addEventListener("online", flush);
     } catch (e) {
-      status("⚠️ Não consegui carregar o Firebase. O app segue local.", "⚠️ Sync indisponível");
+      status("⚠️ Não consegui carregar o Firebase. Confira a internet e recarregue a página.", "⚠️ Sync indisponível");
     }
   }
   async function login() {
+    if (loggingIn) return;
     if (!configured) {
       status("⏳ Ainda falta a configuração do Firebase.", "⏳ Sincronização aguarda configuração");
       return;
     }
-    if (!auth) await init(hooks);
-    var provider = new window.firebase.auth.GoogleAuthProvider();
-    try { await auth.signInWithPopup(provider); }
-    catch (e) { await auth.signInWithRedirect(provider); }
+    loggingIn = true;
+    try {
+      status("Abrindo o login do Google…", "🔐 Entrando");
+      await init(hooks);
+      if (!auth) throw { code: "auth/internal-error" };
+      var provider = new window.firebase.auth.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      if (isMobileOrInstalled()) {
+        /* Android/iPhone e app instalado: redirect na mesma tela
+           (popup costuma ser bloqueado ou abrir fora do app). */
+        await auth.signInWithRedirect(provider);
+        return;
+      }
+      try {
+        await auth.signInWithPopup(provider);
+      } catch (e) {
+        if (e && (e.code === "auth/popup-blocked" ||
+                  e.code === "auth/popup-closed-by-user" ||
+                  e.code === "auth/cancelled-popup-request")) {
+          status("Abrindo o login do Google nesta tela…", "🔐 Entrando");
+          await auth.signInWithRedirect(provider);
+          return;
+        }
+        throw e;
+      }
+    } catch (e) {
+      status(erroLogin(e), "⚠️ Login não concluiu");
+    } finally { loggingIn = false; }
   }
   window.GaleriaSync = {
     configured: configured, init: init, login: login, flush: flush,
