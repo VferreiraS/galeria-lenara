@@ -326,13 +326,13 @@ function postCard(p) {
       }
     });
     card.appendChild(media);
-    if (p.caption) {
-      const cap = document.createElement("p"); cap.className = "post-caption";
-      const b = document.createElement("strong"); b.textContent = (p.author || "") + " ";
-      cap.append(b, document.createTextNode(p.caption)); card.appendChild(cap);
-    }
   }
   card.appendChild(postActions(p));
+  if (p.type !== "text" && p.caption) {
+    const cap = document.createElement("p"); cap.className = "post-caption";
+    const b = document.createElement("strong"); b.textContent = (p.author || "") + " ";
+    cap.append(b, document.createTextNode(p.caption)); card.appendChild(cap);
+  }
   return card;
 }
 function renderStories() {
