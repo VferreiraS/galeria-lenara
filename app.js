@@ -329,12 +329,23 @@ async function publicarPoesiaDoDia() {
   const arte = artePoesia(info.indice);
   const item = { ...baseItem("text"), id,
     caption: "Para Lenara 🌻",
-    text: "🌻 " + p.titulo + "\n\n" + p.texto + "\n\n— Vitor, para Lenara 💛" + (arte ? "\n\n🎨 " + arte.credito : ""),
+    text: "🌻 " + p.titulo + "\n\n" + p.texto + (p.acrostico ? "\n\n" + p.acrostico : "") + "\n\n— Vitor, para Lenara 💛" + (arte ? "\n\n🎨 " + arte.credito : ""),
     date: info.hoje, author: "Vitor",
     createdAt: Date.parse(info.hoje + "T06:20:00-04:00") || Date.now() };
   items.push(item); await idbPut(item);
   if (window.GaleriaSync) GaleriaSync.flush();
   render();
+}
+function acrosticoEl(textoAcrostico) {
+  const box = document.createElement("div"); box.className = "poesia-acrostico";
+  const rotulo = document.createElement("p"); rotulo.className = "poesia-acrostico-rotulo";
+  rotulo.textContent = "🌻 L · E · N · A · R · A 🌻"; box.appendChild(rotulo);
+  textoAcrostico.split("\n").forEach((linha) => {
+    const l = document.createElement("p"); l.className = "poesia-acrostico-linha";
+    const ini = document.createElement("strong"); ini.textContent = linha.charAt(0);
+    l.append(ini, document.createTextNode(linha.slice(1))); box.appendChild(l);
+  });
+  return box;
 }
 function renderPoesia() {
   const card = $("poesiaCard");
@@ -372,7 +383,9 @@ function renderPoesia() {
   meta.textContent = fmtDate(info.hoje);
   texto.textContent = p.texto;
   assinatura.textContent = "— Vitor, para Lenara 💛";
-  card.append(kicker, titulo, meta, texto, assinatura);
+  card.append(kicker, titulo, meta, texto);
+  if (p.acrostico) card.appendChild(acrosticoEl(p.acrostico));
+  card.appendChild(assinatura);
   if (atual > 0) {
     const arquivo = document.createElement("details"); arquivo.className = "poesia-arquivo";
     const resumo = document.createElement("summary");
@@ -386,6 +399,7 @@ function renderPoesia() {
       const h = document.createElement("h3"); h.textContent = antiga.titulo;
       const t = document.createElement("p"); t.textContent = antiga.texto;
       art.append(h, t);
+      if (antiga.acrostico) art.appendChild(acrosticoEl(antiga.acrostico));
       if (arteAntiga) { const c = document.createElement("p"); c.className = "poesia-credito"; c.textContent = "🎨 " + arteAntiga.credito; art.appendChild(c); }
       arquivo.appendChild(art);
     }

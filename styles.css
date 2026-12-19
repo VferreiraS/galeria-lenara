@@ -553,3 +553,8 @@ body.amb-open main{padding-bottom:calc(170px + env(safe-area-inset-bottom))}
 .poesia-arte figcaption{font-size:12px;padding:8px 10px;background:rgba(20,38,76,.72);color:#ffe9a8}
 .poesia-arte-mini{display:block;width:100%;max-height:220px;object-fit:cover;border-radius:12px;margin-bottom:10px}
 .poesia-credito{font-size:12px!important;opacity:.8;margin-top:8px!important}
+
+.poesia-acrostico{margin:16px 0 0;padding:14px 16px;border:2px solid rgba(245,185,33,.65);border-radius:16px;background:rgba(255,248,230,.12)}
+.poesia-acrostico-rotulo{margin:0 0 10px;text-align:center;font-weight:800;letter-spacing:.14em;color:#ffe9a8}
+.poesia-acrostico-linha{margin:0;font-size:17px;line-height:1.6;color:#fff8e6}
+.poesia-acrostico-linha strong{color:#f5b921;font-size:20px}
