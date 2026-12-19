@@ -126,3 +126,7 @@ python3 -m http.server 8000
 3. Se aparecer erro, ler a mensagem na tela (ela mostra o código, ex.: `auth/popup-blocked`) e mandar print.
 4. Conferir se a conta Google dela está com o e-mail verificado e se ela sabe a senha / aprova a confirmação no celular.
 5. Depois de entrar uma vez no Chrome, instalar de novo na tela inicial pelo menu ⋮.
+
+## v26 — localização e Spotify 🌻
+- Foto: botão **📍 Usar minha localização** (opcional, pede permissão do GPS). Salva lugar + latitude/longitude e sincroniza só entre Vitor e Lenara; no post, tocar no lugar abre o mapa.
+- Spotify: cole link de música/playlist no publicar (foto/texto) ou no seu perfil (**🎧 Nossa música**). Toca dentro do app pelo player oficial do Spotify, sem login/senha no app; botão **Abrir no Spotify** como alternativa. Só links `open.spotify.com` são aceitos.
