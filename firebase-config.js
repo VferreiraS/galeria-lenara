@@ -11,14 +11,11 @@ window.GALERIA_FIREBASE = {
   storageBucket: "galeria-lenara.firebasestorage.app",
   messagingSenderId: "496861216442",
   appId: "1:496861216442:web:b3f81dfb28717548880c83",
-  /* E-mails Google do casal autorizados a sincronizar.
-     AINDA FALTAM os e-mails reais: troque os dois abaixo e use os
-     MESMOS em firestore.rules antes de publicar as regras no console.
-     Enquanto forem de exemplo, o app deixa entrar com Google, mas o
-     Firestore (modo produção) nega leitura/escrita até as regras
-     com os e-mails reais serem publicadas. */
+  /* E-mails Google do casal autorizados a sincronizar (os mesmos de
+     firestore.rules). Falta só publicar as regras no console: até lá o
+     Firestore (modo produção) nega leitura/escrita. */
   coupleEmails: [
-    "EMAIL_DO_VITOR@exemplo.com",
-    "EMAIL_DA_LENARA@exemplo.com"
+    "ferreiravitorhugo819@gmail.com",
+    "santoslenara71@gmail.com"
   ]
 };
