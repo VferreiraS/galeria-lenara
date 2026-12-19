@@ -4,6 +4,16 @@
 - 🌻 **Galeria (app):** <https://vferreiras.github.io/galeria-lenara/app/>
 - 💻 **Repositório:** <https://github.com/VferreiraS/galeria-lenara>
 
+## v55 — cores e contraste 🌻
+
+- Contadores do perfil legíveis nos dois temas (superfície clara no
+  tema claro, azul-noite no escuro, texto na paleta Van Gogh).
+- Fim do azul padrão do iOS em botões/links do perfil e do app
+  (música, Editar perfil, Foto, Compartilhar, destaques, aba do
+  parceiro): cores da paleta, sem vermelho novo.
+- Varredura de contraste claro/escuro: sheets, busca, inputs, chat,
+  player ambiente e navegação inferior.
+
 ## v54 — grade do perfil/busca quadrada estilo Instagram 🌻
 
 - Post de texto/poesia na grade do perfil e na busca vira miniatura
