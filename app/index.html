@@ -8,10 +8,10 @@
 <script>try{var _p=JSON.parse(localStorage.getItem("galeria-prefs")||"{}");if(_p.dark){document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#050b1d";}}catch(e){}</script>
 <meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
 <title>Vitor &amp; Lenara — Galeria 🌻</title>
-<link rel="manifest" href="../manifest.webmanifest?v=55">
-<link rel="icon" href="../icons/icon.svg?v=55" type="image/svg+xml">
-<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=55">
-<link rel="stylesheet" href="../styles.css?v=55">
+<link rel="manifest" href="../manifest.webmanifest?v=56">
+<link rel="icon" href="../icons/icon.svg?v=56" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=56">
+<link rel="stylesheet" href="../styles.css?v=56">
 </head>
 <body class="locked">
 
@@ -38,7 +38,7 @@
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v55</p></div>
+  <p class="app-version">versão v56</p></div>
 </section>
 
 <div class="sky" aria-hidden="true">
@@ -207,7 +207,8 @@
     <button id="chatReplyCancel" type="button" aria-label="Cancelar resposta">✕</button>
   </div>
   <div id="chatAttachMenu" class="chat-attach-menu" hidden>
-    <label>📷 Câmera<input id="chatCameraInput" type="file" accept="image/*" capture="environment" hidden></label>
+    <button id="chatRetroCameraBtn" class="chat-attach-retro" type="button">📸 Câmera retrô</button>
+    <input id="chatCameraInput" type="file" accept="image/*" capture="environment" hidden>
     <label>🖼️ Galeria<input id="chatGalleryInput" type="file" accept="image/*" multiple hidden></label>
     <label>📎 Arquivo<input id="chatFileInput" type="file" hidden accept=".pdf,.txt,.md,.csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.mp3,.m4a,.ogg"></label>
   </div>
@@ -277,7 +278,7 @@
     <button class="cfg-row" type="button" data-cfg="switch" data-search="trocar conta outro email"><span class="cfg-ico">⇄</span><span class="cfg-label">Trocar de conta</span><span class="cfg-chev">›</span></button>
     <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev">›</span></button>
-    <p class="cfg-version">V&amp;L · versão v55 🌻</p>
+    <p class="cfg-version">V&amp;L · versão v56 🌻</p>
   </div>
 </section>
 
@@ -312,11 +313,12 @@
 
   <div id="photoPane">
     <div class="sheet-choices">
-      <label class="choice-card">
-        <span class="choice-icon" aria-hidden="true">📷</span>
-        <span>Tirar foto</span>
-        <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>
-      </label>
+      <button id="retroCameraBtn" class="choice-card choice-card-retro" type="button" aria-label="Tirar foto com a câmera retrô">
+        <span class="choice-icon" aria-hidden="true">📸</span>
+        <span>Câmera retrô</span>
+        <small>filtros estilo Dazz ✨</small>
+      </button>
+      <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>
       <label class="choice-card">
         <span class="choice-icon" aria-hidden="true">🖼️</span>
         <span>Da galeria</span>
@@ -364,11 +366,12 @@
   <div id="storyPane" hidden>
     <p class="pane-note">Story dura <strong>24 horas</strong> e some sozinho. Foto (sincroniza entre vocês).</p>
     <div class="sheet-choices">
-      <label class="choice-card">
-        <span class="choice-icon" aria-hidden="true">🎥</span>
-        <span>Câmera</span>
-        <input id="storyCameraInput" type="file" accept="image/*" capture="environment" hidden>
-      </label>
+      <button id="storyRetroCameraBtn" class="choice-card choice-card-retro" type="button" aria-label="Tirar foto do story com a câmera retrô">
+        <span class="choice-icon" aria-hidden="true">📸</span>
+        <span>Câmera retrô</span>
+        <small>filtros estilo Dazz ✨</small>
+      </button>
+      <input id="storyCameraInput" type="file" accept="image/*" capture="environment" hidden>
       <label class="choice-card">
         <span class="choice-icon" aria-hidden="true">🖼️</span>
         <span>Da galeria</span>
@@ -492,8 +495,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="../firebase-config.js?v=55"></script>
-<script src="../firebase-sync.js?v=55"></script>
-<script src="../app.js?v=55"></script>
+<script src="../firebase-config.js?v=56"></script>
+<script src="../firebase-sync.js?v=56"></script>
+<script src="../camera-fx.js?v=56"></script>
+<script src="../camera.js?v=56"></script>
+<script src="../app.js?v=56"></script>
 </body>
 </html>
