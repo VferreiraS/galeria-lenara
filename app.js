@@ -137,7 +137,7 @@ const isStory = (i) => i.type === "story";
 const storyAlive = (i) => isStory(i) && !i.deleted && (i.expiresAt || 0) > Date.now();
 function timelineItems() {
   return items
-    .filter((i) => !i.deleted && !isStory(i) && !["chat","like","comment"].includes(i.type))
+    .filter((i) => !i.deleted && !isStory(i) && !["chat","like","comment","profile"].includes(i.type))
     .filter((i) => {
       if (!search) return true;
       return ((i.caption || "") + " " + (i.text || "") + " " + (i.place || "") + " " + (i.author || ""))
@@ -170,23 +170,53 @@ async function toggleLike(post, onlyAdd) {
   const item = { ...baseItem("like"), targetId: post.id, author: profile.role };
   items.push(item); await idbPut(item); render();
   if (window.GaleriaSync) GaleriaSync.flush();
+  notifyPartnerEmail("like");
 }
 async function addComment(post, text) {
   const item = { ...baseItem("comment"), targetId: post.id, text, author: profile.role };
   items.push(item); await idbPut(item); render();
   if (window.GaleriaSync) GaleriaSync.flush();
+  notifyPartnerEmail("comment");
+}
+function profilePhoto(author) {
+  const it = items.find((i) => i.type === "profile" && i.author === author && !i.deleted);
+  return it ? (it.dataUrl || it.thumb || "") : "";
+}
+function fillAvatar(el, author) {
+  const src = profilePhoto(author);
+  el.classList.toggle("lenara", author === "Lenara");
+  el.innerHTML = "";
+  if (src) {
+    const img = document.createElement("img");
+    img.src = src; img.alt = "Foto de perfil de " + author;
+    el.appendChild(img);
+  } else el.textContent = author === "Lenara" ? "L" : author === "Vitor" ? "V" : "🌻";
+  return el;
 }
 function avatarEl(author, big) {
   const a = document.createElement("span");
-  a.className = "avatar" + (big ? " big" : "") + (author === "Lenara" ? " lenara" : "");
-  a.textContent = author === "Lenara" ? "L" : author === "Vitor" ? "V" : "🌻";
+  a.className = "avatar" + (big ? " big" : "");
+  fillAvatar(a, author);
+  if (author === "Vitor" || author === "Lenara") {
+    a.classList.add("clickable"); a.title = "Ver perfil de " + author;
+    a.addEventListener("click", () => openProfileOf(author));
+  }
   return a;
+}
+function openProfileOf(author) {
+  profileWho = author; profileTab = "grid";
+  closeChat(true); closeNotif(true);
+  setView("profile"); window.scrollTo({ top: 0, behavior: "smooth" });
 }
 function postHead(p) {
   const head = document.createElement("div"); head.className = "post-head";
   head.appendChild(avatarEl(p.author));
   const who = document.createElement("div"); who.className = "post-who";
   const name = document.createElement("strong"); name.textContent = p.author || "Vitor & Lenara";
+  if (p.author === "Vitor" || p.author === "Lenara") {
+    name.className = "clickable-name"; name.title = "Ver perfil de " + p.author;
+    name.addEventListener("click", () => openProfileOf(p.author));
+  }
   const sub = document.createElement("small");
   sub.textContent = [p.place, timeAgo(p.createdAt, p.date)].filter(Boolean).join(" · ");
   who.append(name, sub); head.appendChild(who);
@@ -224,6 +254,10 @@ function postActions(p) {
   comments.forEach((c) => {
     const row = document.createElement("p"); row.className = "comment";
     const b = document.createElement("strong"); b.textContent = (c.author || "") + " ";
+    if (c.author === "Vitor" || c.author === "Lenara") {
+      b.className = "clickable-name";
+      b.addEventListener("click", () => openProfileOf(c.author));
+    }
     row.append(b, document.createTextNode(c.text || ""));
     const t = document.createElement("small"); t.textContent = " · " + timeAgo(c.createdAt, c.date);
     row.appendChild(t); list.appendChild(row);
@@ -244,7 +278,7 @@ function postActions(p) {
 }
 function render() {
   if (!authorized) return;
-  renderStories(); renderProfile(); updateChatBadge();
+  renderStories(); renderProfile(); updateChatBadge(); updateNotifBadge();
   const isProfile = view === "profile";
   $("profileView").hidden = !isProfile;
   $("gallery").hidden = isProfile;
@@ -314,6 +348,10 @@ function renderStories() {
     if (latest) {
       const img = document.createElement("img"); img.src = latest.thumb || mediaSrc(latest); img.alt = "";
       ring.appendChild(img);
+    } else if (profilePhoto(author)) {
+      const img = document.createElement("img"); img.src = profilePhoto(author); img.alt = "";
+      ring.appendChild(img);
+      if (mine) { const plus = document.createElement("span"); plus.className = "story-add"; plus.textContent = "+"; ring.appendChild(plus); }
     } else {
       const inner = document.createElement("span"); inner.className = "story-plus";
       inner.textContent = mine ? "+" : (author === "Lenara" ? "L" : "V");
@@ -325,7 +363,7 @@ function renderStories() {
     b.addEventListener("click", () => {
       if (theirs.length) openStory(0, theirs);
       else if (mine) openSheet("story");
-      else snackbar(author + " ainda não postou story hoje 🌻");
+      else openProfileOf(author);
     });
     bar.appendChild(b);
   });
@@ -334,11 +372,13 @@ function renderProfile() {
   const who = profileWho || profile.role || "Vitor";
   $("profileName").textContent = who;
   const av = $("profileAvatar");
-  av.textContent = who === "Lenara" ? "L" : "V";
-  av.className = "avatar big" + (who === "Lenara" ? " lenara" : "");
+  av.className = "avatar big";
+  fillAvatar(av, who);
+  $("editAvatarBtn").hidden = who !== profile.role;
+  $("profileMessageBtn").hidden = who === profile.role;
   $("viewVitor").classList.toggle("active", who === "Vitor");
   $("viewLenara").classList.toggle("active", who === "Lenara");
-  const mine = items.filter((i) => !i.deleted && i.author === who && !["chat","like","comment","story"].includes(i.type));
+  const mine = items.filter((i) => !i.deleted && i.author === who && !["chat","like","comment","story","profile"].includes(i.type));
   $("countPosts").textContent = mine.length;
   $("countTexts").textContent = mine.filter((i) => i.type === "text").length;
   $("countFavs").textContent = mine.filter((i) => i.favorite).length;
@@ -497,6 +537,7 @@ async function publish() {
   render(); vibrate(25);
   if (saved) snackbar(window.GaleriaSync && GaleriaSync.configured ? "Publicado 🌻 sincronizando…" : "Guardado neste aparelho 🌻");
   if (window.GaleriaSync) GaleriaSync.flush();
+  if (saved) notifyPartnerEmail(type);
 }
 async function touchItem(item) {
   item.updatedAt = Date.now(); item.pendingSync = true;
@@ -659,7 +700,7 @@ async function chooseProfile(role) {
 
 /* ---------------- Exportar / importar cópia ---------------- */
 function exportableItems() {
-  return items.filter((i) => !i.deleted && !isStory(i) && !["chat","like","comment"].includes(i.type));
+  return items.filter((i) => !i.deleted && !isStory(i) && !["chat","like","comment","profile"].includes(i.type));
 }
 function copySummary() {
   const list = exportableItems();
@@ -766,8 +807,11 @@ function renderChat() {
   if (!authorized) return;
   const other = profile.role === "Lenara" ? "Vitor" : "Lenara";
   $("chatName").textContent = other;
-  const av = $("chatAvatar"); av.textContent = other === "Lenara" ? "L" : "V";
-  av.className = "avatar" + (other === "Lenara" ? " lenara" : "");
+  const av = $("chatAvatar"); av.className = "avatar clickable";
+  fillAvatar(av, other);
+  av.onclick = () => openProfileOf(other);
+  $("chatName").classList.add("clickable-name");
+  $("chatName").onclick = () => openProfileOf(other);
   const box = $("chatMessages"); if (!box) return;
   const list = chatMessages();
   box.innerHTML = "";
@@ -817,6 +861,7 @@ async function sendChat(text) {
   items.push(item); await idbPut(item);
   renderChat(); vibrate(10);
   if (window.GaleriaSync) GaleriaSync.flush();
+  notifyPartnerEmail("chat");
 }
 function openChat() {
   $("chatPanel").hidden = false; renderChat(); markChatSeen();
@@ -880,12 +925,207 @@ async function applyRemote(remote) {
   render(); renderChat();
 }
 
+
+/* ---------------- Notificações in-app (v22) ----------------
+   Derivadas do que já sincroniza: atividade da outra pessoa.
+   Lidas = marca local de tempo; abrir o sino marca tudo como lido. */
+const NOTIF_TYPES = {
+  photo: ["📷", "publicou uma foto"],
+  text: ["✍️", "publicou um texto"],
+  story: ["⭕", "postou um story"],
+  chat: ["💬", "mandou uma mensagem no chat"],
+  like: ["🌻", "curtiu uma publicação"],
+  comment: ["💬", "comentou numa publicação"],
+};
+function notifications() {
+  if (!profile.role) return [];
+  return items
+    .filter((i) => !i.deleted && i.author && i.author !== profile.role &&
+      NOTIF_TYPES[i.type] && (i.type !== "story" || storyAlive(i)))
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    .slice(0, 60);
+}
+function notifSeenAt() {
+  try { return Number(localStorage.getItem("galeria-notif-vistas") || 0); } catch (e) { return 0; }
+}
+function updateNotifBadge() {
+  const badge = $("notifBadge"); if (!badge) return;
+  const seen = notifSeenAt();
+  const n = notifications().filter((i) => (i.createdAt || 0) > seen).length;
+  badge.hidden = !n; badge.textContent = n > 9 ? "9+" : n;
+}
+function renderNotif() {
+  const box = $("notifList"); if (!box) return;
+  box.innerHTML = "";
+  const list = notifications(), seen = notifSeenAt();
+  if (!list.length) {
+    const e = document.createElement("p"); e.className = "chat-empty";
+    e.textContent = "Nenhuma notificação ainda 🌻"; box.appendChild(e); return;
+  }
+  for (const n of list) {
+    const [icon, label] = NOTIF_TYPES[n.type];
+    const row = document.createElement("button"); row.type = "button";
+    row.className = "notif-row" + ((n.createdAt || 0) > seen ? " unread" : "");
+    row.appendChild(avatarEl(n.author));
+    const body = document.createElement("span"); body.className = "notif-body";
+    const line = document.createElement("span");
+    const b = document.createElement("strong"); b.textContent = n.author + " ";
+    line.append(b, document.createTextNode(label + " " + icon));
+    const when = document.createElement("small");
+    when.textContent = timeAgo(n.createdAt, n.date);
+    body.append(line, when); row.appendChild(body);
+    if ((n.thumb || n.dataUrl) && n.type !== "chat") {
+      const img = document.createElement("img"); img.className = "notif-thumb";
+      img.src = n.thumb || n.dataUrl; img.alt = ""; row.appendChild(img);
+    }
+    row.addEventListener("click", () => {
+      closeNotif();
+      if (n.type === "chat") openChat();
+      else if (n.type === "story") openStory(0, activeStories().filter((s) => s.author === n.author));
+      else {
+        setView("home");
+        const targetId = (n.type === "like" || n.type === "comment") ? n.targetId : n.id;
+        const target = items.find((i) => i.id === targetId);
+        if (target && target.type !== "text") openLightbox(target.id);
+        else window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    });
+    box.appendChild(row);
+  }
+}
+function openNotif() {
+  renderNotif();
+  $("notifPanel").hidden = false;
+  history.pushState({ notif: true }, "");
+  try { localStorage.setItem("galeria-notif-vistas", String(Date.now())); } catch (e) {}
+  setTimeout(updateNotifBadge, 400);
+}
+function closeNotif(fromPop) {
+  const panel = $("notifPanel");
+  if (!panel || panel.hidden) return;
+  panel.hidden = true;
+  if (!fromPop && history.state && history.state.notif) history.back();
+  updateNotifBadge();
+}
+
+/* ---------------- Aviso por e-mail via Apps Script (v22) ----------------
+   Só chama se notifyEmailUrl estiver preenchida no firebase-config.js.
+   Manda apenas o token de login + o tipo: nenhum conteúdo da galeria.
+   Quem decide destinatário e anti-spam é o script (apps-script/Code.gs). */
+async function notifyPartnerEmail(type) {
+  try {
+    const url = (window.GALERIA_FIREBASE || {}).notifyEmailUrl || "";
+    if (!url || !authorized || !window.GaleriaSync || !GaleriaSync.getIdToken) return;
+    const idToken = await GaleriaSync.getIdToken();
+    fetch(url, {
+      method: "POST", mode: "no-cors",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ idToken, type }),
+    }).catch(() => {});
+  } catch (e) { /* e-mail é extra: nunca quebra o app */ }
+}
+
+/* ---------------- Foto de perfil: arrastar/zoom, 320px (v22) ---------------- */
+let crop = null;
+function openCrop(file) {
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    crop = { img, url, scale: 1, x: 0, y: 0 };
+    const box = $("cropBox"), el = $("cropImg");
+    el.src = url;
+    $("cropZoom").value = "1";
+    $("sheetBackdrop").hidden = false;
+    $("cropSheet").hidden = false;
+    requestAnimationFrame(() => layoutCrop(true));
+    history.pushState({ crop: true }, "");
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); snackbar("Não consegui abrir essa imagem."); };
+  img.src = url;
+}
+function cropBase() { // escala mínima p/ cobrir o quadrado
+  const box = $("cropBox").clientWidth || 280;
+  return { box, base: box / Math.min(crop.img.width, crop.img.height) };
+}
+function layoutCrop(center) {
+  if (!crop) return;
+  const { box, base } = cropBase();
+  const s = base * crop.scale;
+  const w = crop.img.width * s, h = crop.img.height * s;
+  if (center) { crop.x = (box - w) / 2; crop.y = (box - h) / 2; }
+  crop.x = Math.min(0, Math.max(box - w, crop.x));
+  crop.y = Math.min(0, Math.max(box - h, crop.y));
+  const el = $("cropImg");
+  el.style.width = w + "px"; el.style.height = h + "px";
+  el.style.transform = "translate(" + crop.x + "px," + crop.y + "px)";
+}
+function closeCrop(fromPop) {
+  $("cropSheet").hidden = true;
+  $("sheetBackdrop").hidden = true;
+  if (crop) URL.revokeObjectURL(crop.url);
+  crop = null;
+  if (!fromPop && history.state && history.state.crop) history.back();
+}
+async function saveCrop() {
+  if (!crop || !profile.role) return;
+  const { box, base } = cropBase();
+  const s = base * crop.scale;
+  const canvas = document.createElement("canvas");
+  canvas.width = 320; canvas.height = 320;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff8e6"; ctx.fillRect(0, 0, 320, 320);
+  ctx.drawImage(crop.img,
+    -crop.x / s, -crop.y / s, box / s, box / s, 0, 0, 320, 320);
+  const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+  const id = "profile-" + profile.role;
+  let item = items.find((i) => i.id === id);
+  if (!item) { item = { ...baseItem("profile"), id }; items.push(item); }
+  Object.assign(item, {
+    type: "profile", author: profile.role, dataUrl, thumb: dataUrl,
+    caption: "", text: "", deleted: false,
+    updatedAt: Date.now(), pendingSync: true,
+  });
+  await idbPut(item);
+  closeCrop(); render(); renderChat(); vibrate(20);
+  snackbar("Foto de perfil atualizada 🌻 sincronizando…");
+  if (window.GaleriaSync) GaleriaSync.flush();
+}
+function setupCrop() {
+  const box = $("cropBox");
+  let drag = null;
+  box.addEventListener("pointerdown", (e) => {
+    if (!crop) return;
+    drag = { x: e.clientX - crop.x, y: e.clientY - crop.y };
+    box.setPointerCapture(e.pointerId);
+  });
+  box.addEventListener("pointermove", (e) => {
+    if (!drag || !crop) return;
+    crop.x = e.clientX - drag.x; crop.y = e.clientY - drag.y;
+    layoutCrop(false);
+  });
+  ["pointerup", "pointercancel"].forEach((ev) =>
+    box.addEventListener(ev, () => { drag = null; }));
+  $("cropZoom").addEventListener("input", (e) => {
+    if (!crop) return;
+    const { box: size, base } = cropBase();
+    const cx = (size / 2 - crop.x) / (base * crop.scale);
+    const cy = (size / 2 - crop.y) / (base * crop.scale);
+    crop.scale = Number(e.target.value) || 1;
+    crop.x = size / 2 - cx * base * crop.scale;
+    crop.y = size / 2 - cy * base * crop.scale;
+    layoutCrop(false);
+  });
+  $("cropSave").addEventListener("click", saveCrop);
+  $("cropCancel").addEventListener("click", () => closeCrop());
+}
+
 /* ---------------- Eventos ---------------- */
 function bind() {
   $("publishFab").addEventListener("click", () => { vibrate(); openSheet(); });
   $("cancelSheetBtn").addEventListener("click", () => closeSheet());
   $("sheetBackdrop").addEventListener("click", () => {
-    if (!$("profileSheet").hidden) closeProfile(); else closeSheet();
+    if (!$("cropSheet").hidden) closeCrop();
+    else if (!$("profileSheet").hidden) closeProfile(); else closeSheet();
   });
   document.querySelectorAll("[data-type]").forEach((b) =>
     b.addEventListener("click", () => setPublishType(b.dataset.type)));
@@ -963,6 +1203,16 @@ function bind() {
   $("tabSearch").addEventListener("click", () => { setView("search"); setTimeout(() => $("searchInput").focus(), 60); });
   $("tabProfile").addEventListener("click", () => { profileWho = profile.role; setView("profile"); });
   $("settingsBtn").addEventListener("click", () => openProfile(false));
+  $("notifBtn").addEventListener("click", () => { vibrate(); openNotif(); });
+  $("notifClose").addEventListener("click", () => closeNotif());
+  $("profileBack").addEventListener("click", () => setView("home"));
+  $("profileMessageBtn").addEventListener("click", () => openChat());
+  $("editAvatarBtn").addEventListener("click", () => $("avatarInput").click());
+  $("avatarInput").addEventListener("change", (e) => {
+    const f = (e.target.files || [])[0]; e.target.value = "";
+    if (f) openCrop(f);
+  });
+  setupCrop();
   $("viewVitor").addEventListener("click", () => { profileWho = "Vitor"; render(); });
   $("viewLenara").addEventListener("click", () => { profileWho = "Lenara"; render(); });
   document.querySelectorAll("[data-ptab]").forEach((b) =>
@@ -1054,7 +1304,9 @@ function bind() {
   });
 
   window.addEventListener("popstate", () => {
-    if (!$("chatPanel").hidden) closeChat(true);
+    if (!$("notifPanel").hidden) closeNotif(true);
+    else if (!$("cropSheet").hidden) closeCrop(true);
+    else if (!$("chatPanel").hidden) closeChat(true);
     else if (!$("storyViewer").hidden) closeStory(true);
     else if (!$("lightbox").hidden) closeLightbox(true);
     else if (!$("profileSheet").hidden) closeProfile(true);
@@ -1138,7 +1390,8 @@ function setupPullRefresh() {
   document.addEventListener("touchstart", (e) => {
     if (refreshing || !authorized || window.scrollY > 2) { startY = null; return; }
     if (!$("chatPanel").hidden || !$("lightbox").hidden || !$("storyViewer").hidden ||
-        !$("publishSheet").hidden || !$("profileSheet").hidden) { startY = null; return; }
+        !$("publishSheet").hidden || !$("profileSheet").hidden ||
+        !$("notifPanel").hidden || !$("cropSheet").hidden) { startY = null; return; }
     startY = e.changedTouches[0].clientY; pulling = false; dist = 0;
   }, { passive: true });
   document.addEventListener("touchmove", (e) => {

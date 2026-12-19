@@ -398,6 +398,9 @@
     configured: configured, init: init, login: login, flush: flush,
     switchAccount: switchAccount, logout: logout,
     emailLink: emailLink, clearOldSession: clearOldSession,
-    userEmail: function () { return auth && auth.currentUser ? auth.currentUser.email : ""; }
+    userEmail: function () { return auth && auth.currentUser ? auth.currentUser.email : ""; },
+    getIdToken: function () {
+      return (auth && auth.currentUser) ? auth.currentUser.getIdToken() : Promise.reject(new Error("sem login"));
+    }
   };
 })();
