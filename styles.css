@@ -2206,3 +2206,7 @@ html:not([data-theme="dark"]) .logout-btn{background:#fdecea;color:#8c1d18;borde
 /* Foco visivel (teclado/leitor de tela, teclado Bluetooth no iPad) */
 :where(button,a[href],summary,[role="tab"],input[type="checkbox"],input[type="range"]):focus-visible{outline:3px solid #f5b921;outline-offset:2px}
 .search-box:focus-within,.cfg-search:focus-within{box-shadow:0 0 0 3px rgba(245,185,33,.9)!important}
+
+/* v57: selo do cartão de texto não cobre mais o título */
+.search-grid>.text-tile{padding-top:28px}
+.search-grid>.text-tile .thumb-badge{top:4px;right:4px;font-size:11px;padding:1px 6px}
