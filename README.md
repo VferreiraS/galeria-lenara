@@ -4,6 +4,16 @@
 - 🌻 **Galeria (app):** <https://vferreiras.github.io/galeria-lenara/app/>
 - 💻 **Repositório:** <https://github.com/VferreiraS/galeria-lenara>
 
+## v43 — Google Maps como provedor 🗺️
+
+- **Google Maps gratuito, sem chave/custo**: busca e mapa embutido
+  (`maps.google.com/maps?q=...&output=embed`) para escolher o lugar e
+  abrir o lugar de um post, com botões Google/Apple Maps.
+- **Pin exato**: GPS do aparelho ou colar link/coordenadas do Google
+  Maps (o embed sem chave não devolve o toque no mapa para o app);
+  busca pelo nome salva o lugar e reabre a busca no Google Maps.
+- Leaflet/OpenStreetMap removidos do app e do cache offline.
+
 ## v42 — carrossel resiliente + mapa de verdade 🗺️
 
 - **Carrossel**: uma decodificação por foto (`createImageBitmap` com
@@ -14,13 +24,12 @@
   código (nada de erro genérico).
 - **Sync**: sem falso "Sincronizado", sem loop de retry — fila com espera
   crescente, pausa em permissão/sessão, status com contagem na fila.
-- **Mapa real (OpenStreetMap, grátis)**: "🗺️ Escolher no mapa" na publicação
+- **Mapa real (na v42 era OpenStreetMap; desde a v43 é Google Maps)**: "🗺️ Escolher no mapa" na publicação
   (foto e texto) — buscar lugar, tocar/arrastar o pin, GPS, descobrir o
   nome do ponto e confirmar; o lugar salvo sincroniza entre os aparelhos.
   Tocar no 📍 de um post (feed ou foto ampliada) abre o mapa com o pin e
   botões Google/Apple Maps; post antigo só com nome ganha mapa aproximado.
-  Leaflet 1.9.4 vendorizado em `vendor/leaflet/` (BSD-2), tiles e busca do
-  OpenStreetMap com atribuição visível.
+  Na época, Leaflet/OpenStreetMap; substituído pelo Google Maps na v43.
 
 Galeria do casal, inspirada em **Van Gogh e girassóis** (pinturas reais em
 domínio público na capa, no fundo e no rodapé), feita para o Android da Lenara:

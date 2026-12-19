@@ -1,16 +1,15 @@
-/* Service worker v42 — landing em / e app em /app/.
+/* Service worker v43 — landing em / e app em /app/.
    HTML/JS/CSS: NETWORK-FIRST (rede primeiro; cache só como reserva
    offline), para tela antiga não prender o aparelho numa versão velha.
    Ícones/arte: cache-first. Suba a versão a cada publicação. */
-const CACHE = "galeria-lenara-v42";
+const CACHE = "galeria-lenara-v43";
 const ASSETS = [
-  "./", "./index.html", "./landing.css?v=42", "./landing.js?v=42",
+  "./", "./index.html", "./landing.css?v=43", "./landing.js?v=43",
   "./app/", "./app/index.html",
-  "./styles.css?v=42", "./app.js?v=42", "./art.js",
-  "./firebase-config.js?v=42", "./firebase-sync.js?v=42",
-  "./poesias.js?v=42", "./poesias.json",
+  "./styles.css?v=43", "./app.js?v=43", "./art.js",
+  "./firebase-config.js?v=43", "./firebase-sync.js?v=43",
+  "./poesias.js?v=43", "./poesias.json",
   "./manifest.webmanifest",
-  "./vendor/leaflet/leaflet.css", "./vendor/leaflet/leaflet.js",
   "./icons/icon.svg", "./icons/icon-192.svg",
   "./icons/icon-maskable-512.svg", "./icons/apple-touch-icon.svg",
 ];

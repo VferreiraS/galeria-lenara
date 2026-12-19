@@ -10,7 +10,7 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.svg">
-<link rel="stylesheet" href="../styles.css?v=42">
+<link rel="stylesheet" href="../styles.css?v=43">
 </head>
 <body class="locked">
 
@@ -37,7 +37,7 @@
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v42</p></div>
+  <p class="app-version">versão v43</p></div>
 </section>
 
 <div class="sky" aria-hidden="true">
@@ -244,7 +244,7 @@
     <button class="cfg-row" type="button" data-cfg="switch" data-search="trocar conta outro email"><span class="cfg-ico">⇄</span><span class="cfg-label">Trocar de conta</span><span class="cfg-chev">›</span></button>
     <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev">›</span></button>
-    <p class="cfg-version">V&amp;L · versão v42 🌻</p>
+    <p class="cfg-version">V&amp;L · versão v43 🌻</p>
   </div>
 </section>
 
@@ -354,31 +354,36 @@
   <button id="cancelSheetBtn" class="ghost-btn" type="button">Cancelar</button>
 </section>
 
-<!-- Folha do mapa real (OpenStreetMap): escolher lugar e ver lugar do post -->
+<!-- Folha do Google Maps (embed gratuito, sem chave): escolher e ver lugar -->
 <div id="mapBackdrop" class="backdrop map-backdrop" hidden></div>
 <section id="mapSheet" class="sheet map-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="mapTitle">
   <div class="sheet-handle" aria-hidden="true"></div>
-  <h2 id="mapTitle">🗺️ Escolher no mapa</h2>
-  <p id="mapSub" class="pane-note">Busque o lugar ou toque no mapa para colocar o pin 📍</p>
+  <h2 id="mapTitle">🗺️ Escolher no Google Maps</h2>
+  <p id="mapSub" class="pane-note">Busque o lugar no Google Maps 📍</p>
   <div id="mapSearchRow" class="map-search-row">
-    <input id="mapSearchInput" type="search" maxlength="120" placeholder="Ex.: Parque Mãe Bonifácia, Cuiabá" aria-label="Buscar lugar no mapa">
+    <input id="mapSearchInput" type="search" maxlength="120" placeholder="Ex.: Parque Mãe Bonifácia, Cuiabá" aria-label="Buscar lugar no Google Maps">
     <button id="mapSearchBtn" class="chip-btn" type="button">Buscar</button>
   </div>
-  <div id="mapResults" class="map-results" role="listbox" aria-label="Resultados da busca"></div>
-  <div id="mapCanvas" aria-label="Mapa"></div>
+  <div id="mapCanvas">
+    <iframe id="mapFrame" title="Google Maps" loading="eager" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
+  </div>
   <p id="mapStatus" class="pane-note" aria-live="polite"></p>
   <label class="field" id="mapNameField">Nome do lugar
     <input id="mapNameInput" type="text" maxlength="80" placeholder="Ex.: nosso parque 🌻">
   </label>
+  <div id="mapExactRow" class="map-exact-row">
+    <input id="mapExactInput" type="text" maxlength="500" placeholder="Pin exato: cole link do Google Maps ou coordenadas" aria-label="Link do Google Maps ou coordenadas do pin exato">
+    <button id="mapExactBtn" class="chip-btn" type="button">Usar pin</button>
+  </div>
   <div class="map-actions">
     <button id="mapGpsBtn" class="ghost-btn" type="button">📍 Usar minha localização</button>
-    <button id="mapReverseBtn" class="ghost-btn" type="button">Descobrir nome deste ponto</button>
+    <a id="mapGooglePick" class="ghost-btn map-btn" target="_blank" rel="noopener noreferrer">Escolher pin no Google Maps ↗</a>
     <a id="mapGoogle" class="ghost-btn map-btn" target="_blank" rel="noopener noreferrer" hidden>Abrir no Google Maps</a>
     <a id="mapApple" class="ghost-btn map-btn" target="_blank" rel="noopener noreferrer" hidden>Abrir no Apple Maps</a>
     <button id="mapConfirmBtn" class="primary-btn" type="button">Usar este lugar 🌻</button>
     <button id="mapClose" class="ghost-btn" type="button">Cancelar</button>
   </div>
-  <p class="pane-note">Mapa e busca: OpenStreetMap. Só vocês dois veem o lugar salvo no post.</p>
+  <p class="pane-note">Mapa e busca: Google Maps (grátis, sem chave). Busca pelo nome salva o lugar; para pin exato, use GPS ou cole o link/coordenadas. Só vocês dois veem o lugar salvo no post.</p>
 </section>
 
 <!-- Folha inferior: perfil deste aparelho + exportar/importar cópia -->
@@ -455,9 +460,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="../firebase-config.js?v=42"></script>
-<script src="../firebase-sync.js?v=42"></script>
-<script src="../poesias.js?v=42"></script>
-<script src="../app.js?v=42"></script>
+<script src="../firebase-config.js?v=43"></script>
+<script src="../firebase-sync.js?v=43"></script>
+<script src="../poesias.js?v=43"></script>
+<script src="../app.js?v=43"></script>
 </body>
 </html>

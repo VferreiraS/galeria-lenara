@@ -1731,19 +1731,24 @@ function setupCrop() {
 }
 
 
-/* ---------- Localização + mapa real (OpenStreetMap, v42) ----------
-   Leaflet vendorizado em ../vendor/leaflet (carrega só ao abrir o mapa),
-   tiles do OpenStreetMap com atribuição visível, busca Nominatim só por
-   botão/Enter (política do serviço: sem autocomplete, máx. 1 req/s). */
+/* ---------- Localização + Google Maps (v43) ----------
+   Provedor: Google Maps em embed gratuito, sem chave/custo
+   (maps.google.com/maps?q=...&output=embed). O iframe é de outra
+   origem: o app não lê toque/arrasto dentro dele. Por isso:
+   - buscar pelo nome mostra o pin do Google e salva o lugar;
+   - pin exato (lat/lng sincronizado) vem do GPS ou de link/
+     coordenadas colados do Google Maps. */
 const hasGeo = (p) => Number.isFinite(p.lat) && Number.isFinite(p.lng) &&
   Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180;
-let mapState = null; // {map, marker, lat, lng, mode:"pick"|"view"}
-let leafletPromise = null;
-let nominatimLast = 0;
-const nominatimCache = new Map();
+let mapState = null; // {mode:"pick"|"view", lat, lng, query}
+const roundCoord = (n) => Math.round(n * 1e6) / 1e6;
+const googleEmbedUrl = (query, zoom) =>
+  "https://maps.google.com/maps?q=" + encodeURIComponent(query) +
+  "&z=" + (zoom || 16) + "&hl=pt-BR&output=embed";
+const googleSearchUrl = (query) =>
+  "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(query);
 
-function setPendingLocation(lat, lng, name) {
-  pendingLocation = { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 };
+function setPendingLabel(name) {
   const input = $(publishType === "text" ? "textPlaceInput" : "placeInput");
   if (name) input.value = name.slice(0, 80);
   else if (!input.value.trim()) input.value = "Nosso lugar 📍";
@@ -1751,6 +1756,14 @@ function setPendingLocation(lat, lng, name) {
   $("locationStatus").textContent = label;
   const ts = $("textLocationStatus"); if (ts) ts.textContent = label;
   $("clearLocationBtn").hidden = false;
+}
+function setPendingLocation(lat, lng, name) {
+  pendingLocation = { lat: roundCoord(lat), lng: roundCoord(lng) };
+  setPendingLabel(name);
+}
+function setPendingPlace(query, name) {
+  pendingLocation = { lat: null, lng: null, query: String(query || "").slice(0, 120) };
+  setPendingLabel(name || query);
 }
 function clearPendingLocation() {
   pendingLocation = null;
@@ -1760,219 +1773,164 @@ function clearPendingLocation() {
 }
 function useMyLocation(onDone) {
   const st = $("locationStatus");
-  if (!navigator.geolocation) { st.textContent = "Este aparelho não tem GPS aqui. Escolha no mapa 🗺️"; return; }
+  if (!navigator.geolocation) { st.textContent = "Este aparelho não tem GPS aqui. Escolha no Google Maps 🗺️"; return; }
   st.textContent = "Pedindo permissão de localização…";
   navigator.geolocation.getCurrentPosition((pos) => {
     setPendingLocation(pos.coords.latitude, pos.coords.longitude, "");
     if (onDone) onDone(pendingLocation.lat, pendingLocation.lng);
     vibrate(15);
   }, () => {
-    st.textContent = "Sem permissão de localização. Sem problema: escolha no mapa 🗺️";
+    st.textContent = "Sem permissão de localização. Sem problema: escolha no Google Maps 🗺️";
     const ms = $("mapStatus"); if (ms && !$("mapSheet").hidden)
-      ms.textContent = "Sem permissão de GPS. Toque no mapa para colocar o pin 📍";
+      ms.textContent = "Sem permissão de GPS. Busque o lugar ou cole o link/coordenadas do pin 📍";
   }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
 }
-function loadLeaflet() {
-  if (window.L) return Promise.resolve();
-  if (!leafletPromise) leafletPromise = new Promise((resolve, reject) => {
-    const css = document.createElement("link");
-    css.rel = "stylesheet"; css.href = "../vendor/leaflet/leaflet.css";
-    document.head.appendChild(css);
-    const js = document.createElement("script");
-    js.src = "../vendor/leaflet/leaflet.js";
-    js.onload = resolve;
-    js.onerror = () => { leafletPromise = null; reject(new Error("leaflet")); };
-    document.head.appendChild(js);
-  });
-  return leafletPromise;
+function showGoogleMap(query, zoom) {
+  const frame = $("mapFrame");
+  const src = googleEmbedUrl(query, zoom);
+  if (frame.dataset.src !== src) { frame.dataset.src = src; frame.src = src; }
+  $("mapGooglePick").href = googleSearchUrl(query);
 }
-function initMap() {
-  const map = window.L.map("mapCanvas", { zoomControl: true, attributionControl: true });
-  window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
-  }).addTo(map);
-  const marker = window.L.marker([0, 0], {
-    draggable: true,
-    icon: window.L.divIcon({ className: "map-pin", html: "📍", iconSize: [36, 36], iconAnchor: [18, 34] }),
-  }).addTo(map);
-  map.on("click", (e) => { if (mapState.mode === "pick") setMapPin(e.latlng.lat, e.latlng.lng, false); });
-  marker.on("dragend", () => {
-    if (mapState.mode !== "pick") return;
-    const p = marker.getLatLng(); setMapPin(p.lat, p.lng, false);
-  });
-  mapState = { map, marker, lat: null, lng: null, mode: "pick" };
+function setMapSelection(lat, lng, query) {
+  mapState.lat = lat === null ? null : Math.max(-90, Math.min(90, roundCoord(lat)));
+  mapState.lng = lng === null ? null : Math.max(-180, Math.min(180, roundCoord(lng)));
+  mapState.query = query || (mapState.lat !== null ? mapState.lat + "," + mapState.lng : "");
+  $("mapConfirmBtn").disabled = !mapState.query;
+  if (mapState.query) showGoogleMap(mapState.query, mapState.lat !== null ? 16 : 15);
 }
-function setMapPin(lat, lng, pan) {
-  mapState.lat = Math.max(-90, Math.min(90, Math.round(lat * 1e6) / 1e6));
-  mapState.lng = Math.max(-180, Math.min(180, Math.round(lng * 1e6) / 1e6));
-  mapState.marker.setLatLng([mapState.lat, mapState.lng]);
-  if (pan) mapState.map.panTo([mapState.lat, mapState.lng]);
-  $("mapConfirmBtn").disabled = false;
-}
-async function nominatim(path) {
-  const wait = Math.max(0, nominatimLast + 1100 - Date.now());
-  if (wait) await new Promise((r) => setTimeout(r, wait));
-  nominatimLast = Date.now();
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 8000);
-  try {
-    const res = await fetch("https://nominatim.openstreetmap.org/" + path, { signal: ctrl.signal });
-    if (!res.ok) throw new Error("nominatim " + res.status);
-    return await res.json();
-  } finally { clearTimeout(timer); }
-}
-function shortPlaceName(r) {
-  const a = r.address || {};
-  const main = r.name || a.amenity || a.leisure || a.tourism || a.road || a.suburb || a.neighbourhood || "";
-  const city = a.city || a.town || a.village || a.municipality || "";
-  const name = [main, city].filter(Boolean).join(", ") ||
-    String(r.display_name || "").split(",").slice(0, 2).join(",").trim();
-  return name.slice(0, 80);
-}
-async function searchMapPlace() {
+function searchMapPlace() {
   const q = $("mapSearchInput").value.trim();
-  const box = $("mapResults"), st = $("mapStatus");
-  box.innerHTML = "";
-  if (q.length < 3) { st.textContent = "Digite pelo menos 3 letras para buscar 🔎"; return; }
-  const key = "s:" + q.toLowerCase();
-  $("mapSearchBtn").disabled = true;
-  st.textContent = "Buscando no OpenStreetMap…";
-  try {
-    let results = nominatimCache.get(key);
-    if (!results) {
-      results = await nominatim("search?format=jsonv2&limit=5&addressdetails=1&accept-language=pt-BR&q=" + encodeURIComponent(q));
-      nominatimCache.set(key, results);
-    }
-    if (!results.length) { st.textContent = "Não achei esse lugar. Tente outro nome ou toque no mapa 📍"; return; }
-    st.textContent = "Toque num resultado para colocar o pin:";
-    for (const r of results) {
-      const b = document.createElement("button");
-      b.type = "button"; b.className = "map-result"; b.setAttribute("role", "option");
-      b.textContent = "📍 " + r.display_name;
-      b.addEventListener("click", () => {
-        const lat = parseFloat(r.lat), lng = parseFloat(r.lon);
-        setMapPin(lat, lng, true);
-        mapState.map.setZoom(Math.max(mapState.map.getZoom(), 15));
-        $("mapNameInput").value = shortPlaceName(r);
-        st.textContent = "Pin em " + shortPlaceName(r) + " — ajuste tocando no mapa e confirme 🌻";
-      });
-      box.appendChild(b);
-    }
-  } catch (e) {
-    st.textContent = "Sem conexão para buscar agora. Toque no mapa para colocar o pin 📍";
-  } finally { $("mapSearchBtn").disabled = false; }
-}
-async function reverseMapName() {
-  if (!mapState || mapState.lat === null) return;
   const st = $("mapStatus");
-  const key = "r:" + mapState.lat.toFixed(4) + "," + mapState.lng.toFixed(4);
-  $("mapReverseBtn").disabled = true;
-  st.textContent = "Descobrindo o nome deste ponto…";
-  try {
-    let r = nominatimCache.get(key);
-    if (!r) {
-      r = await nominatim("reverse?format=jsonv2&zoom=16&addressdetails=1&accept-language=pt-BR&lat=" +
-        mapState.lat + "&lon=" + mapState.lng);
-      nominatimCache.set(key, r);
-    }
-    const name = r && r.display_name ? shortPlaceName(r) : "";
-    if (name) { $("mapNameInput").value = name; st.textContent = "📍 " + name; }
-    else st.textContent = "Não achei nome para este ponto — escreva o nome do lugar 🌻";
-  } catch (e) {
-    st.textContent = "Sem conexão para descobrir o nome. Escreva o nome do lugar 🌻";
-  } finally { $("mapReverseBtn").disabled = false; }
+  if (q.length < 3) { st.textContent = "Digite pelo menos 3 letras para buscar 🔎"; return; }
+  if (navigator.onLine === false) {
+    st.textContent = "Sem internet agora — o Google Maps precisa de conexão. O lugar já escolhido continua salvo no post 🌻";
+    return;
+  }
+  setMapSelection(null, null, q);
+  if (!$("mapNameInput").value.trim() || $("mapNameInput").dataset.fromSearch === "1") {
+    $("mapNameInput").value = q.slice(0, 80);
+    $("mapNameInput").dataset.fromSearch = "1";
+  }
+  st.textContent = "📍 " + q + " no Google Maps — confira o pin e toque em “Usar este lugar”. Pin exato: GPS ou cole o link/coordenadas.";
 }
-async function showMapSheet() {
+/* Aceita "lat, lng" ou link completo do Google Maps
+   (@lat,lng / !3dLAT!4dLNG / q= / ll= / center= / destination=). */
+function parseExactPin(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return null;
+  let decoded = text;
+  try { decoded = decodeURIComponent(text); } catch (e) { /* mantém cru */ }
+  const num = "(-?\\d{1,3}(?:\\.\\d+)?)";
+  const patterns = [
+    new RegExp("!3d" + num + "!4d" + num),
+    new RegExp("@" + num + "," + num),
+    new RegExp("[?&](?:q|ll|center|destination)=" + num + "," + num),
+    new RegExp("^" + num + "\\s*,\\s*" + num + "$"),
+  ];
+  for (const re of patterns) {
+    const m = decoded.match(re);
+    if (!m) continue;
+    const lat = parseFloat(m[1]), lng = parseFloat(m[2]);
+    if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat !== 0 || lng !== 0))
+      return { lat, lng };
+  }
+  return null;
+}
+function useExactPin() {
+  const raw = $("mapExactInput").value.trim();
+  const st = $("mapStatus");
+  const pin = parseExactPin(raw);
+  if (!pin) {
+    st.textContent = "Não achei coordenadas aí. Cole o link completo do Google Maps ou “latitude, longitude” 📍";
+    return;
+  }
+  setMapSelection(pin.lat, pin.lng, "");
+  const placeMatch = raw.match(/\/place\/([^/@]+)/);
+  if (placeMatch && !$("mapNameInput").value.trim()) {
+    try {
+      $("mapNameInput").value = decodeURIComponent(placeMatch[1].replace(/\+/g, " ")).slice(0, 80);
+    } catch (e) { /* nome é opcional */ }
+  }
+  st.textContent = "📍 Pin exato marcado no Google Maps — confirme em “Usar este lugar” 🌻";
+  vibrate(15);
+}
+function showMapSheet() {
   $("mapBackdrop").hidden = false;
   $("mapSheet").hidden = false;
   history.pushState({ map: true }, "");
-  try {
-    await loadLeaflet();
-    if (!mapState) initMap();
-    requestAnimationFrame(() => mapState.map.invalidateSize());
-    return true;
-  } catch (e) {
-    $("mapStatus").textContent = "Não consegui carregar o mapa agora. Confira a internet e tente de novo.";
-    return false;
-  }
 }
-async function openMapPicker() {
-  $("mapTitle").textContent = "🗺️ Escolher no mapa";
-  $("mapSub").textContent = "Busque o lugar ou toque no mapa para colocar o pin 📍";
+function openMapPicker() {
+  $("mapTitle").textContent = "🗺️ Escolher no Google Maps";
+  $("mapSub").textContent = "Busque o lugar, use o GPS ou cole o pin exato 📍";
   $("mapSearchRow").hidden = false;
   $("mapNameField").hidden = false;
+  $("mapExactRow").hidden = false;
   $("mapConfirmBtn").hidden = false;
   $("mapGpsBtn").hidden = false;
-  $("mapReverseBtn").hidden = false;
+  $("mapGooglePick").hidden = false;
   $("mapGoogle").hidden = true; $("mapApple").hidden = true;
   $("mapClose").textContent = "Cancelar";
-  $("mapResults").innerHTML = "";
   $("mapStatus").textContent = "";
+  $("mapExactInput").value = "";
   const input = $(publishType === "text" ? "textPlaceInput" : "placeInput");
-  $("mapNameInput").value = input.value.trim();
-  if (!(await showMapSheet())) return;
-  mapState.mode = "pick";
-  mapState.marker.dragging.enable();
-  const start = pendingLocation || { lat: -15.6014, lng: -56.0979 }; // Cuiabá aprox.
-  mapState.map.setView([start.lat, start.lng], pendingLocation ? 16 : 12);
-  setMapPin(start.lat, start.lng, false);
+  const place = input.value.trim();
+  $("mapNameInput").value = place;
+  delete $("mapNameInput").dataset.fromSearch;
+  $("mapSearchInput").value = place && place !== "Nosso lugar 📍" ? place : "";
+  mapState = { mode: "pick", lat: null, lng: null, query: "" };
+  showMapSheet();
+  if (pendingLocation && hasGeo(pendingLocation)) {
+    setMapSelection(pendingLocation.lat, pendingLocation.lng, "");
+    $("mapStatus").textContent = "📍 Pin exato já marcado — busque outro lugar ou confirme 🌻";
+  } else if (pendingLocation && pendingLocation.query) {
+    setMapSelection(null, null, pendingLocation.query);
+    $("mapStatus").textContent = "📍 Lugar já escolhido no Google Maps — confira e confirme 🌻";
+  } else if (place && place !== "Nosso lugar 📍") {
+    setMapSelection(null, null, place);
+    $("mapStatus").textContent = "📍 " + place + " no Google Maps — confira o pin e confirme 🌻";
+  } else {
+    $("mapConfirmBtn").disabled = true;
+    showGoogleMap("Cuiabá, MT", 12);
+    $("mapStatus").textContent = "Busque o lugar no Google Maps ou use sua localização 📍";
+  }
 }
-async function openMapView(p) {
+function openMapView(p) {
   const place = (p.place || "").trim();
   $("mapTitle").textContent = "📍 " + (place || "Nosso lugar");
   $("mapSub").textContent = [fmtDate(p.date), p.author ? "por " + p.author : ""].filter(Boolean).join(" · ");
   $("mapSearchRow").hidden = true;
   $("mapNameField").hidden = true;
+  $("mapExactRow").hidden = true;
   $("mapConfirmBtn").hidden = true;
   $("mapGpsBtn").hidden = true;
-  $("mapReverseBtn").hidden = true;
+  $("mapGooglePick").hidden = true;
   $("mapClose").textContent = "Fechar";
-  $("mapResults").innerHTML = "";
-  $("mapStatus").textContent = "";
-  let lat = hasGeo(p) ? p.lat : null, lng = hasGeo(p) ? p.lng : null, approx = false;
-  const generic = ["nosso lugar", "casa", "aqui", "parque", "rua", "cidade"]
-    .includes(place.replace(/[^\p{L}\s]/gu, "").trim().toLowerCase());
-  if (lat === null && place && !generic) {
-    $("mapStatus").textContent = "Procurando o lugar pelo nome…";
-    try {
-      const key = "s:" + place.toLowerCase();
-      let results = nominatimCache.get(key);
-      if (!results) {
-        results = await nominatim("search?format=jsonv2&limit=1&accept-language=pt-BR&q=" + encodeURIComponent(place));
-        nominatimCache.set(key, results);
-      }
-      if (results[0]) { lat = parseFloat(results[0].lat); lng = parseFloat(results[0].lon); approx = true; }
-    } catch (e) { /* fallback por nome abaixo */ }
-  }
-  const q = lat !== null ? lat + "," + lng : encodeURIComponent(place);
-  $("mapGoogle").href = "https://www.google.com/maps/search/?api=1&query=" + q;
-  $("mapApple").href = lat !== null
-    ? "https://maps.apple.com/?ll=" + lat + "," + lng + "&q=" + encodeURIComponent(place || "Nosso lugar")
+  const exact = hasGeo(p);
+  const query = exact ? p.lat + "," + p.lng : place;
+  mapState = { mode: "view", lat: exact ? p.lat : null, lng: exact ? p.lng : null, query };
+  $("mapGoogle").href = googleSearchUrl(query || "Cuiabá, MT");
+  $("mapApple").href = exact
+    ? "https://maps.apple.com/?ll=" + p.lat + "," + p.lng + "&q=" + encodeURIComponent(place || "Nosso lugar")
     : "https://maps.apple.com/?q=" + encodeURIComponent(place);
   $("mapGoogle").hidden = false; $("mapApple").hidden = false;
-  if (!(await showMapSheet())) return;
-  mapState.mode = "view";
-  mapState.marker.dragging.disable();
-  if (lat !== null) {
-    mapState.map.setView([lat, lng], 16);
-    setMapPin(lat, lng, false);
-    $("mapStatus").textContent = approx
-      ? "Local aproximado pelo nome — confira o pin 📍"
-      : "📍 " + (place || "Nosso lugar") + " — só vocês dois veem.";
-  } else {
-    mapState.map.setView([-15.6014, -56.0979], 12);
-    $("mapStatus").textContent = "Este post não tem coordenadas salvas — abra a busca pelo nome nos botões abaixo.";
-  }
+  showMapSheet();
+  showGoogleMap(query || "Cuiabá, MT", exact ? 16 : 15);
+  $("mapStatus").textContent = exact
+    ? "📍 " + (place || "Nosso lugar") + " no Google Maps — só vocês dois veem."
+    : "📍 " + (place || "Nosso lugar") + " buscado pelo nome no Google Maps — confira o pin.";
 }
 function closeMapSheet(fromPop) {
   $("mapSheet").hidden = true;
   $("mapBackdrop").hidden = true;
+  const frame = $("mapFrame");
+  frame.removeAttribute("src"); delete frame.dataset.src;
   if (!fromPop && history.state && history.state.map) history.back();
 }
 function confirmMapPlace() {
-  if (!mapState || mapState.lat === null) return;
-  setPendingLocation(mapState.lat, mapState.lng, $("mapNameInput").value.trim());
+  if (!mapState || !mapState.query) return;
+  const name = $("mapNameInput").value.trim();
+  if (mapState.lat !== null) setPendingLocation(mapState.lat, mapState.lng, name);
+  else setPendingPlace(mapState.query, name || mapState.query);
   closeMapSheet();
   snackbar("📍 Lugar salvo no post — só vocês dois veem 🌻");
   vibrate(15);
@@ -2005,10 +1963,13 @@ function bind() {
   $("mapSearchInput").addEventListener("keydown", (e) => {
     if (e.key === "Enter") { e.preventDefault(); searchMapPlace(); }
   });
-  $("mapReverseBtn").addEventListener("click", reverseMapName);
+  $("mapExactBtn").addEventListener("click", useExactPin);
+  $("mapExactInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); useExactPin(); }
+  });
   $("mapGpsBtn").addEventListener("click", () => useMyLocation((lat, lng) => {
-    if (mapState) { mapState.map.setView([lat, lng], 16); setMapPin(lat, lng, false); }
-    $("mapStatus").textContent = "📍 Você está aqui — ajuste o pin se quiser e confirme 🌻";
+    if (mapState) setMapSelection(lat, lng, "");
+    $("mapStatus").textContent = "📍 Você está aqui no Google Maps — confirme em “Usar este lugar” 🌻";
   }));
 
   $("profileBtn").addEventListener("click", () => { profileWho = profile.role; setView("profile"); });
