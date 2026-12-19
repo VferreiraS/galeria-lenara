@@ -1876,3 +1876,12 @@ body.locked .fx49-top,body.locked .fx49-progress{display:none}
   html.fx49-compact .topbar .top-actions{transform:none}
   .sky-svg{transform:none!important;will-change:auto}
 }
+
+/* v52 Android: chrome sem blur recorrente; blur pontual mantido */
+@media (hover:none) and (pointer:coarse){
+ .topbar,.bottom-nav,.search-box,.poesia-card.glass,.chip-btn,.choice-card,.profile-tabs,.type-tabs,.chat-panel .chat-head,.chat-form{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+ .topbar{background:rgba(20,38,76,.97)!important}.bottom-nav{background:rgba(14,29,61,.98)!important}
+ .showcase-skip{backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+}
+@media (prefers-reduced-transparency:reduce){.search-box,.chip-btn,.choice-card,.profile-tabs,.type-tabs,.chat-panel .chat-head,.chat-form,.snackbar,.pull-refresh,.dynamic-island{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}
+.chat-older{display:block;margin:8px auto;padding:8px 14px;border-radius:999px;border:1px solid rgba(255,248,230,.35);background:rgba(20,38,76,.9);color:#fff8e6;font-weight:700}
