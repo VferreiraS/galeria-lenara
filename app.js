@@ -691,7 +691,7 @@ function onAuth(email, ok) {
   document.body.classList.toggle("locked", !authorized);
   const gateMsg = $("gateMsg");
   if (authorized) {
-    profile.role = email === "santoslenara71@gmail.com" ? "Lenara" : "Vitor";
+    profile.role = String(email || "").trim().toLowerCase() === "santoslenara71@gmail.com" ? "Lenara" : "Vitor";
     saveProfile();
     if (gateMsg) gateMsg.textContent = "Bem-vindo(a), " + profile.role + " 🌻";
     render(); renderChat();

@@ -75,3 +75,12 @@ python3 -m http.server 8000
 | `art.js` | Pinturas do Van Gogh embutidas (domínio público, via Wikimedia Commons) |
 | `sw.js` | Service worker (app abre sem internet) |
 | `manifest.webmanifest` + `icons/` | Instalável como app no Android |
+
+
+## Se a Lenara não conseguir entrar no Android
+
+1. Abrir o link direto no **Chrome atualizado** (não dentro de outro app): https://vferreiras.github.io/galeria-lenara/app/
+2. Tocar em **Trocar de conta / Entrar com outro e-mail** e escolher `santoslenara71@gmail.com`.
+3. Se aparecer erro, ler a mensagem na tela (ela mostra o código, ex.: `auth/popup-blocked`) e mandar print.
+4. Conferir se a conta Google dela está com o e-mail verificado e se ela sabe a senha / aprova a confirmação no celular.
+5. Depois de entrar uma vez no Chrome, instalar de novo na tela inicial pelo menu ⋮.
