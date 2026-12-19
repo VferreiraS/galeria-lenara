@@ -1,8 +1,8 @@
-/* Service worker v36 — landing em / e app em /app/.
+/* Service worker v37 — landing em / e app em /app/.
    HTML/JS/CSS: NETWORK-FIRST (rede primeiro; cache só como reserva
    offline), para tela antiga não prender o aparelho numa versão velha.
    Ícones/arte: cache-first. Suba a versão a cada publicação. */
-const CACHE = "galeria-lenara-v36";
+const CACHE = "galeria-lenara-v37";
 const ASSETS = [
   "./", "./index.html", "./landing.css?v=36", "./landing.js?v=36",
   "./app/", "./app/index.html",

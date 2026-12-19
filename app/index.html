@@ -36,7 +36,7 @@
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v36</p></div>
+  <p class="app-version">versão v37</p></div>
 </section>
 
 <div class="sky" aria-hidden="true">
@@ -124,6 +124,7 @@
       <div><strong id="countFavs">0</strong><span>favoritas</span></div>
       <div><strong id="countLikes">0</strong><span>curtidas</span></div>
     </div>
+    <button id="profileLogoutBtn" class="logout-btn profile-logout" type="button">🚪 Sair da conta</button>
     <div class="profile-tabs" role="tablist" aria-label="Conteúdo do perfil">
       <button type="button" data-ptab="grid" class="active">▦ Grade</button>
       <button type="button" data-ptab="texts">✍️ Textos</button>
@@ -287,12 +288,12 @@
   <hr class="sheet-sep">
   <h2>Sincronização entre aparelhos</h2>
   <p class="pane-note" id="syncInfo">☁️ Entre com Google para sincronizar. Para liberar de vez, as regras do Firestore precisam ser publicadas no console com os e-mails reais do casal.</p>
-  <details class="settings-account">
+  <details class="settings-account" open>
     <summary>⚙️ Configurações da conta</summary>
     <p id="settingsEmail" class="pane-note settings-email">Nenhuma conta conectada.</p>
     <button id="googleLoginBtn" class="google-btn" type="button">Entrar com Google</button>
     <button id="googleSwitchBtn" class="google-btn" type="button">Trocar de conta / Entrar com outro e-mail</button>
-    <button id="googleLogoutBtn" class="ghost-btn" type="button">Sair</button>
+    <button id="googleLogoutBtn" class="logout-btn" type="button">🚪 Sair da conta</button>
   </details>
   <hr class="sheet-sep">
   <h2>Trocar com o outro aparelho</h2>
