@@ -188,7 +188,7 @@ function htmlPoesia_(poesia) {
 <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#14264c;background-image:linear-gradient(180deg,#14264c 0%,#2e5aa8 55%,#14264c 100%);\">
 <tr><td align=\"center\" style=\"padding:28px 14px 36px;\">
 <table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" style=\"width:100%;max-width:600px;border-radius:28px;overflow:hidden;background:#fff8e6;box-shadow:0 18px 50px rgba(0,0,0,.45);border:3px solid #f5b921;\">
-<tr><td style=\"padding:0;\"><img src=\"https://raw.githubusercontent.com/VferreiraS/galeria-lenara/main/art/capa-girassois.jpg\" alt=\"Girassóis, de Vincent van Gogh\" width=\"600\" style=\"display:block;width:100%;height:auto;\"></td></tr>
+<tr><td style=\"padding:0;\"><img src=\"https://upload.wikimedia.org/wikipedia/commons/thumb/9/9d/Vincent_van_Gogh_-_Sunflowers_-_VGM_F458.jpg/500px-Vincent_van_Gogh_-_Sunflowers_-_VGM_F458.jpg\" alt=\"Girassóis, de Vincent van Gogh\" width=\"600\" style=\"display:block;width:100%;height:auto;\"></td></tr>
 <tr><td align=\"center\" style=\"padding:26px 30px 6px;background:#fff8e6;\">
 <div style=\"font-family:'Segoe Script','Brush Script MT',cursive;font-size:34px;color:#2e5aa8;\">V &amp; L</div>
 <div style=\"font-family:Georgia,'Times New Roman',serif;font-size:15px;letter-spacing:3px;text-transform:uppercase;color:#b07d10;margin-top:6px;\">🌻 Para Lenara 🌻</div>
