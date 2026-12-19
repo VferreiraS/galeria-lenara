@@ -43,16 +43,11 @@
     </div>
   </div>
   <div class="top-actions">
-    <span id="netStatus" class="net-badge" title="Estado da conexão">●</span>
-    <button id="authBtn" class="chip-btn" type="button">Entrar</button>
+    <span class="local-seal" title="Tudo fica guardado neste aparelho">📱 Só neste aparelho</span>
+    <button id="profileBtn" class="chip-btn" type="button">Quem sou eu</button>
   </div>
 </header>
 
-<div id="syncBanner" class="sync-banner" hidden>
-  <span id="syncText"></span>
-  <button id="syncNowBtn" class="sync-btn" type="button">Sincronizar agora</button>
-</div>
-<div id="modeBanner" class="mode-banner" hidden></div>
 
 <main id="main">
   <figure class="hero-art">
@@ -77,13 +72,15 @@
     <img class="empty-art" data-art="story" alt="A Noite Estrelada, pintura de Vincent van Gogh" loading="lazy" decoding="async">
     <h2>Nada por aqui ainda</h2>
     <p>Toque no botão <strong>+</strong> aqui embaixo e publique a primeira foto ou texto de vocês.</p>
-    <p class="empty-note">Sem internet? Pode publicar do mesmo jeito — fica guardado no aparelho e sincroniza quando a conexão voltar.</p>
+    <p class="empty-note">Sem internet? Pode publicar do mesmo jeito — fica guardado neste aparelho.</p>
   </section>
 
   <footer class="foot">
     <img class="foot-art" data-art="rodape" alt="Detalhe de Girassóis, de Vincent van Gogh" loading="lazy" decoding="async">
     <p>Feito para <strong>LENARA</strong> 🌻 · Vitor &amp; Lenara</p>
     <p class="art-credit">Girassóis e A Noite Estrelada, Vincent van Gogh (domínio público, via Wikimedia Commons)</p>
+    <p class="local-note">📱 Tudo fica só neste aparelho. Para a Lenara ver o que você publicou (e você ver o dela), toque em <strong>Quem sou eu → Exportar cópia</strong>, mande o arquivo para ela e ela toca em <strong>Importar cópia</strong> — e vice-versa.</p>
+    <p class="local-note">📱 Tudo fica só neste aparelho. Para a Lenara ver o que você publicou (e você ver o dela), toque em <strong>Quem sou eu → Exportar cópia</strong>, mande o arquivo para ela e ela toca em <strong>Importar cópia</strong> — e vice-versa.</p>
   </footer>
 </main>
 
@@ -172,55 +169,36 @@
     </label>
   </div>
 
-  <label class="field">Quem está publicando?
-    <select id="authorInput">
-      <option value="Vitor">Vitor</option>
-      <option value="Lenara">Lenara</option>
-    </select>
-  </label>
+  <p id="publishAuthor" class="pane-note"></p>
 
   <button id="publishBtn" class="primary-btn" type="button" disabled>Publicar</button>
   <button id="cancelSheetBtn" class="ghost-btn" type="button">Cancelar</button>
 </section>
 
-<!-- Folha inferior: conta -->
-<section id="authSheet" class="sheet" hidden aria-label="Conta">
+<!-- Folha inferior: perfil deste aparelho + exportar/importar cópia -->
+<section id="profileSheet" class="sheet" hidden aria-label="Perfil deste aparelho">
   <div class="sheet-handle" aria-hidden="true"></div>
   <img class="auth-art" data-art="conta" alt="Girassóis, pintura de Vincent van Gogh" loading="lazy" decoding="async">
-  <h2 id="authTitle">Sua conta 🌻</h2>
-  <p id="authModeNote" class="pane-note"></p>
-
-  <div id="authForm">
-    <div class="type-tabs" role="tablist" aria-label="Entrar ou criar conta">
-      <button type="button" class="type-tab active" data-auth="login">Entrar</button>
-      <button type="button" class="type-tab" data-auth="register">Criar conta</button>
-    </div>
-    <label class="field" id="nameField" hidden>Seu nome
-      <input id="authName" type="text" maxlength="40" placeholder="Ex.: Lenara" autocomplete="name">
-    </label>
-    <label class="field">Quem é você?
-      <select id="authRole">
-        <option value="Vitor">Vitor</option>
-        <option value="Lenara">Lenara</option>
-      </select>
-    </label>
-    <label class="field">E-mail
-      <input id="authEmail" type="email" placeholder="voce@exemplo.com" autocomplete="email">
-    </label>
-    <label class="field">Senha
-      <input id="authPassword" type="password" placeholder="••••••••" autocomplete="current-password">
-    </label>
-    <p id="authError" class="auth-error" hidden></p>
-    <button id="authSubmitBtn" class="primary-btn" type="button">Entrar</button>
-    <button id="googleBtn" class="google-btn" type="button">Entrar com Google</button>
-    <button id="localModeBtn" class="ghost-btn" type="button">Continuar sem conta (só neste aparelho)</button>
+  <h2 id="profileTitle">Quem está usando este aparelho? 🌻</h2>
+  <p class="pane-note">Perfil deste aparelho. Não é login e não protege o conteúdo.</p>
+  <div class="sheet-choices">
+    <button id="profileVitor" class="choice-card profile-choice" type="button">
+      <span class="choice-icon" aria-hidden="true">🌻</span><span>Sou o Vitor</span>
+    </button>
+    <button id="profileLenara" class="choice-card profile-choice" type="button">
+      <span class="choice-icon" aria-hidden="true">🌻</span><span>Sou a Lenara</span>
+    </button>
   </div>
-
-  <div id="authLogged" hidden>
-    <p id="authWho" class="pane-note"></p>
-    <button id="signOutBtn" class="primary-btn" type="button">Sair da conta</button>
-  </div>
-  <button id="cancelAuthBtn" class="ghost-btn" type="button">Fechar</button>
+  <p id="profileCurrent" class="pane-note"></p>
+  <hr class="sheet-sep">
+  <h2>Trocar com o outro aparelho</h2>
+  <p class="pane-note">Exporte uma cópia (fotos e textos), mande o arquivo para o outro celular e importe lá. Importar junta sem apagar nada e sem duplicar.</p>
+  <button id="exportBtn" class="primary-btn" type="button">📤 Exportar cópia</button>
+  <label class="google-btn import-label">📥 Importar cópia
+    <input id="importInput" type="file" accept="application/json,.json" hidden>
+  </label>
+  <p id="copyInfo" class="pane-note"></p>
+  <button id="cancelProfileBtn" class="ghost-btn" type="button">Fechar</button>
 </section>
 
 <!-- Foto ampliada -->
@@ -257,7 +235,6 @@
 
 <div id="snackbar" class="snackbar" role="status" hidden></div>
 
-<script src="firebase-config.js"></script>
 <script src="art.js"></script>
 <script src="app.js"></script>
 </body>

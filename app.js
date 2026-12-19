@@ -1,21 +1,23 @@
-/* Galeria Vitor & Lenara 🌻 v2
-   Correções da inspeção do Claude + contas, textos e stories.
-   - Offline tipo StoK: tudo no IndexedDB + fila de sincronização.
-   - Com Firebase configurado: contas (e-mail+senha e Google), tempo real.
-   - Sem Firebase: modo local claramente identificado, sem conta. */
+/* Galeria Vitor & Lenara 🌻 v3 — 100% local (plano do Claude, CEO)
+   - Sem servidor: tudo fica neste aparelho (IndexedDB + service worker).
+   - Perfil local sem senha (Vitor/Lenara) só diz quem publicou.
+   - Troca entre aparelhos: Exportar cópia / Importar cópia (arquivo JSON). */
 "use strict";
 
 /* ---------------- IndexedDB (store única: foto/texto/story) ---------------- */
 const DB_NAME = "galeria-lenara";
-const STORE = "photos"; // nome mantido p/ não perder fotos da v1
+const STORE = "photos"; // nome mantido p/ não perder fotos das versões anteriores
+const META = "meta"; // perfil deste aparelho
 let dbPromise = null;
 function openDB() {
   if (!dbPromise) {
     dbPromise = new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, 1);
+      const req = indexedDB.open(DB_NAME, 2);
       req.onupgradeneeded = () => {
         if (!req.result.objectStoreNames.contains(STORE))
           req.result.createObjectStore(STORE, { keyPath: "id" });
+        if (!req.result.objectStoreNames.contains(META))
+          req.result.createObjectStore(META, { keyPath: "key" });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -50,30 +52,35 @@ async function idbDelete(id) {
   });
 }
 
+async function metaGet(key) {
+  const db = await openDB();
+  return new Promise((resolve) => {
+    const req = db.transaction(META, "readonly").objectStore(META).get(key);
+    req.onsuccess = () => resolve(req.result ? req.result.value : null);
+    req.onerror = () => resolve(null);
+  });
+}
+async function metaPut(key, value) {
+  const db = await openDB();
+  return new Promise((resolve) => {
+    const tx = db.transaction(META, "readwrite");
+    tx.objectStore(META).put({ key, value });
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => resolve();
+  });
+}
+
 /* ---------------- Estado / perfil local ---------------- */
 const $ = (id) => document.getElementById(id);
 let items = [];
 let view = "gallery";
 let search = "";
 let publishType = "photo";
-let authTab = "login";
 let lightboxList = [], lightboxIndex = 0;
 let pendingFiles = [], storyFile = null;
-let firebase = null, firebaseInitPromise = null, syncing = false;
-let unsubscribers = [];
-let profile = { name: "", role: "Vitor" };
-try { profile = { ...profile, ...JSON.parse(localStorage.getItem("galeria-perfil") || "{}") }; } catch (e) {}
-function saveProfile() { try { localStorage.setItem("galeria-perfil", JSON.stringify(profile)); } catch (e) {} }
+let profile = { role: null }; // "Vitor" | "Lenara" | null (primeira abertura)
+async function saveProfile() { await metaPut("perfil", profile); }
 
-const firebaseConfigured = () => {
-  const c = window.GALERIA_FIREBASE_CONFIG || {};
-  return !!(c.apiKey && !String(c.apiKey).includes("COLE_AQUI") &&
-            c.projectId && !String(c.projectId).includes("COLE_AQUI"));
-};
-const allowedEmails = () => (window.GALERIA_ALLOWED_EMAILS || [])
-  .map((e) => String(e).trim().toLowerCase())
-  .filter((e) => e && !e.includes("exemplo.com")); // placeholder não bloqueia ninguém
-const loggedIn = () => !!(firebase && firebase.user);
 
 function uid() { return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10); }
 function vibrate(ms) { try { navigator.vibrate && navigator.vibrate(ms || 12); } catch (e) {} }
@@ -114,7 +121,7 @@ function fileToDataUrl(file, maxSide) {
 function mediaSrc(item) {
   if (item.dataUrl) return item.dataUrl;
   if (item.blob) { if (!item._objUrl) item._objUrl = URL.createObjectURL(item.blob); return item._objUrl; }
-  return item.remoteUrl || item.thumb || "";
+  return item.srcUrl || item.thumb || "";
 }
 
 /* ---------------- Datas / filtros ---------------- */
@@ -167,7 +174,7 @@ function render() {
   const favTotal = items.filter((i) => !i.deleted && !isStory(i) && i.favorite).length;
   $("favCount").hidden = favTotal === 0;
   $("favCount").textContent = String(favTotal);
-  updateSyncBanner(); updateNetBadge(); updateModeBanner(); updateAuthBtn();
+  updateProfileBtn();
 }
 function subLine(p) {
   const sub = document.createElement("div");
@@ -175,8 +182,7 @@ function subLine(p) {
   const left = document.createElement("span");
   left.textContent = [p.place, fmtDate(p.date), p.author ? "por " + p.author : ""].filter(Boolean).join(" · ");
   const right = document.createElement("span");
-  right.innerHTML = (p.favorite ? '<span class="fav-star">⭐</span> ' : "") +
-    (p.pending ? '<span class="pending-dot" title="Aguardando sincronização">⏳</span>' : "");
+  right.innerHTML = p.favorite ? '<span class="fav-star">⭐</span>' : "";
   sub.append(left, right);
   return sub;
 }
@@ -236,44 +242,8 @@ function renderStories() {
     bar.appendChild(b);
   });
 }
-function updateNetBadge() {
-  const badge = $("netStatus"), online = navigator.onLine;
-  badge.textContent = online ? "● online" : "● offline";
-  badge.classList.toggle("offline", !online);
-  badge.style.fontSize = "12px"; badge.style.fontWeight = "700";
-}
-function pendingCount() { return items.filter((i) => i.pending).length; }
-function updateSyncBanner() {
-  const n = pendingCount(), banner = $("syncBanner");
-  if (n === 0 || !firebaseConfigured()) { banner.hidden = true; return; }
-  banner.hidden = false;
-  $("syncText").textContent = !navigator.onLine
-    ? "Offline: " + n + (n === 1 ? " item na fila" : " itens na fila") + ", sincroniza quando a internet voltar."
-    : !loggedIn()
-      ? n + (n === 1 ? " item aguardando" : " itens aguardando") + " — entre na conta para sincronizar."
-      : n + (n === 1 ? " item aguardando" : " itens aguardando") + " sincronização.";
-  $("syncNowBtn").textContent = loggedIn() ? "Sincronizar agora" : "Entrar para sincronizar";
-}
-function updateModeBanner() {
-  const el = $("modeBanner");
-  if (!firebaseConfigured()) {
-    el.hidden = false;
-    el.textContent = "📱 Modo local (sem conta): fotos, textos e stories ficam só neste aparelho.";
-  } else if (!loggedIn()) {
-    el.hidden = false;
-    el.textContent = "🌻 Toque em Entrar para criar sua conta ou entrar — assim vocês veem tudo um do outro.";
-  } else {
-    el.hidden = true;
-  }
-}
-function updateAuthBtn() {
-  const btn = $("authBtn");
-  if (loggedIn()) {
-    const u = firebase.user;
-    btn.textContent = "👤 " + (profile.name || u.displayName || profile.role || "Conta");
-  } else {
-    btn.textContent = firebaseConfigured() ? "Entrar" : "Conta local";
-  }
+function updateProfileBtn() {
+  $("profileBtn").textContent = profile.role ? "👤 " + profile.role : "Quem sou eu";
 }
 
 /* ---------------- Publicar (foto / texto / story) ---------------- */
@@ -283,7 +253,7 @@ function openSheet(type) {
   $("publishSheet").hidden = false;
   $("dateInput").value = todayLocal();
   $("textDateInput").value = todayLocal();
-  $("authorInput").value = profile.role || "Vitor";
+  $("publishAuthor").textContent = profile.role ? "Publicando como " + profile.role + " 🌻" : "";
   refreshPublishBtn();
   history.pushState({ sheet: true }, "");
 }
@@ -353,18 +323,16 @@ async function onStoryChosen(input) {
 function baseItem(type) {
   return {
     id: uid(), type, caption: "", text: "", place: "", date: todayLocal(),
-    author: $("authorInput").value || profile.role || "Vitor",
-    authorName: profile.name || "", favorite: false, deleted: false,
-    dataUrl: "", thumb: "", remoteUrl: "", mediaType: "", expiresAt: 0,
-    // modo local: não fica "pending" eterno; vira fila quando houver conta
-    pending: firebaseConfigured(), localOnly: !firebaseConfigured(),
+    author: profile.role || "Vitor",
+    favorite: false, deleted: false,
+    dataUrl: "", thumb: "", mediaType: "", expiresAt: 0,
     createdAt: Date.now(),
   };
 }
 async function publish() {
   const type = publishType;
-  const author = $("authorInput").value;
-  profile.role = author; saveProfile();
+  if (!profile.role) { openProfile(true); return; }
+  const author = profile.role;
   let saved = 0;
   try {
     if (type === "photo") {
@@ -405,28 +373,16 @@ async function publish() {
     }
   } catch (e) { snackbar("Não consegui publicar. Tente de novo."); }
   render(); vibrate(25);
-  if (saved) {
-    snackbar(!firebaseConfigured()
-      ? "Guardado neste aparelho 🌻 (modo local)"
-      : navigator.onLine && loggedIn() ? "Publicado 🌻 Sincronizando…"
-      : "Guardado no aparelho 🌻 Sincroniza quando der.");
-    syncNow();
-  }
+  if (saved) snackbar("Guardado neste aparelho 🌻");
 }
 async function touchItem(item) {
-  if (firebaseConfigured()) { item.pending = true; item.localOnly = false; }
-  await idbPut(item); render(); syncNow();
+  await idbPut(item); render();
 }
 async function deleteItem(item, msg) {
   if (!confirm(msg)) return;
-  if (firebaseConfigured()) {
-    item.deleted = true; item.pending = true; item.localOnly = false;
-    await idbPut(item);
-  } else {
-    items = items.filter((x) => x.id !== item.id);
-    await idbDelete(item.id);
-  }
-  render(); syncNow();
+  items = items.filter((x) => x.id !== item.id);
+  await idbDelete(item.id);
+  render();
   snackbar("Apagado.");
 }
 
@@ -453,8 +409,7 @@ function showLightbox() {
   const cap = $("lbCaption");
   cap.textContent = p.caption || "🌻";
   const small = document.createElement("small");
-  small.textContent = [p.place, fmtDate(p.date), p.author ? "por " + p.author : "",
-    p.pending ? "⏳ aguardando sincronização" : ""].filter(Boolean).join(" · ");
+  small.textContent = [p.place, fmtDate(p.date), p.author ? "por " + p.author : ""].filter(Boolean).join(" · ");
   cap.appendChild(small);
   $("lbFav").textContent = p.favorite ? "⭐ Favoritada" : "⭐ Favoritar";
   $("lbPrev").style.visibility = lightboxIndex > 0 ? "visible" : "hidden";
@@ -539,304 +494,128 @@ function prevStory() {
   else showStory();
 }
 
-/* ---------------- Conta (criar / entrar / local) ---------------- */
-function openAuth() {
+/* ---------------- Perfil deste aparelho (sem senha) ---------------- */
+function openProfile(firstTime) {
   $("sheetBackdrop").hidden = false;
-  $("authSheet").hidden = false;
-  $("authError").hidden = true;
-  $("authRole").value = profile.role || "Vitor";
-  $("authName").value = profile.name || "";
-  const configured = firebaseConfigured();
-  $("authModeNote").textContent = configured
-    ? "Crie sua conta ou entre para vocês dois verem fotos, textos e stories um do outro."
-    : "📱 Modo local: o Firebase ainda não foi configurado neste site, então a conta fica só neste aparelho (nome e quem você é). Nada sai daqui.";
-  $("googleBtn").hidden = !configured;
-  $("authLogged").hidden = !loggedIn();
-  $("authForm").hidden = loggedIn();
-  if (loggedIn()) {
-    const u = firebase.user;
-    $("authWho").textContent = "Conectado como " + (profile.name || u.displayName || u.email || "") +
-      " (" + (profile.role || "") + ") · " + (u.email || "");
-  }
-  history.pushState({ auth: true }, "");
+  $("profileSheet").hidden = false;
+  $("profileTitle").textContent = firstTime || !profile.role
+    ? "Quem está usando este aparelho? 🌻" : "Perfil deste aparelho 🌻";
+  $("profileCurrent").textContent = profile.role
+    ? "Agora este aparelho publica como " + profile.role + "."
+    : "Escolha uma vez: as fotos, textos e stories saem com esse nome.";
+  $("profileVitor").classList.toggle("selected", profile.role === "Vitor");
+  $("profileLenara").classList.toggle("selected", profile.role === "Lenara");
+  $("cancelProfileBtn").hidden = !profile.role; // primeira abertura: escolher primeiro
+  $("copyInfo").textContent = copySummary();
+  history.pushState({ profile: true }, "");
 }
-function closeAuth(fromPop) {
+function closeProfile(fromPop) {
+  if (!profile.role) return; // sem perfil, não fecha
   $("sheetBackdrop").hidden = true;
-  $("authSheet").hidden = true;
-  if (!fromPop && history.state && history.state.auth) history.back();
+  $("profileSheet").hidden = true;
+  if (!fromPop && history.state && history.state.profile) history.back();
 }
-function setAuthTab(tab) {
-  authTab = tab;
-  document.querySelectorAll("[data-auth]").forEach((b) =>
-    b.classList.toggle("active", b.dataset.auth === tab));
-  $("nameField").hidden = tab !== "register";
-  $("authSubmitBtn").textContent = tab === "register" ? "Criar conta" : "Entrar";
-  $("authPassword").autocomplete = tab === "register" ? "new-password" : "current-password";
-  $("authError").hidden = true;
-}
-function authErrorMsg(e) {
-  const code = (e && e.code) || "";
-  const map = {
-    "auth/email-already-in-use": "Este e-mail já tem conta. Toque em Entrar.",
-    "auth/invalid-email": "E-mail inválido. Confira e tente de novo.",
-    "auth/weak-password": "Senha fraca: use pelo menos 6 caracteres.",
-    "auth/wrong-password": "Senha incorreta.",
-    "auth/invalid-credential": "E-mail ou senha incorretos.",
-    "auth/user-not-found": "Conta não encontrada. Toque em Criar conta.",
-    "auth/unauthorized-domain": "Este site ainda não foi autorizado no Firebase (Authentication → Settings → Authorized domains: adicione vferreiras.github.io).",
-    "auth/operation-not-allowed": "Este tipo de login ainda não foi ativado no Firebase (Authentication → Sign-in method).",
-    "auth/popup-closed-by-user": "Janela de login fechada antes de concluir.",
-    "auth/network-request-failed": "Sem internet agora. Tente quando a conexão voltar.",
-    "auth/too-many-requests": "Muitas tentativas. Espere um pouco e tente de novo.",
-  };
-  return map[code] || "Não consegui concluir. Tente de novo. (" + (code || "erro") + ")";
-}
-function showAuthError(msg) {
-  const el = $("authError");
-  el.textContent = msg; el.hidden = false;
-}
-async function submitAuth() {
-  profile.role = $("authRole").value;
-  if ($("authName").value.trim()) profile.name = $("authName").value.trim();
-  saveProfile();
-  if (!firebaseConfigured()) {
-    // Conta local: só nome/papel neste aparelho, claramente identificado
-    closeAuth(); render();
-    snackbar("Conta local salva neste aparelho 🌻 " + (profile.name || profile.role));
-    return;
-  }
-  const email = $("authEmail").value.trim();
-  const password = $("authPassword").value;
-  if (!email || !password) { showAuthError("Preencha e-mail e senha."); return; }
-  const allowed = allowedEmails();
-  if (allowed.length && !allowed.includes(email.toLowerCase())) {
-    showAuthError("Este e-mail não está na lista da galeria. Só Vitor e Lenara entram 🌻");
-    return;
-  }
-  try {
-    if (!firebase) await initFirebase();
-    if (!firebase) { showAuthError("Não consegui conectar ao Firebase. Confira a internet."); return; }
-    const f = firebase.fns;
-    let cred;
-    if (authTab === "register") {
-      cred = await f.createUserWithEmailAndPassword(firebase.auth, email, password);
-      if (profile.name) await f.updateProfile(cred.user, { displayName: profile.name });
-    } else {
-      cred = await f.signInWithEmailAndPassword(firebase.auth, email, password);
-    }
-    await saveUserDoc(cred.user);
-    closeAuth();
-    snackbar(authTab === "register" ? "Conta criada 🌻 Bem-vindo(a)!" : "Bem-vindo(a) de volta 🌻");
-  } catch (e) { showAuthError(authErrorMsg(e)); }
-}
-async function googleAuth() {
-  profile.role = $("authRole").value; saveProfile();
-  try {
-    if (!firebase) await initFirebase();
-    if (!firebase) { showAuthError("Não consegui conectar ao Firebase. Confira a internet."); return; }
-    const f = firebase.fns;
-    const cred = await f.signInWithPopup(firebase.auth, new f.GoogleAuthProvider());
-    await saveUserDoc(cred.user);
-    closeAuth();
-    snackbar("Bem-vindo(a) 🌻");
-  } catch (e) { showAuthError(authErrorMsg(e)); }
-}
-async function saveUserDoc(user) {
-  if (!firebase || !user) return;
-  try {
-    const { doc, setDoc } = firebase.fns;
-    await setDoc(doc(firebase.db, "users", user.uid), {
-      name: profile.name || user.displayName || "",
-      role: profile.role || "",
-      email: user.email || "",
-      updatedAt: Date.now(),
-    }, { merge: true });
-  } catch (e) { /* regras podem ainda não incluir users; não bloqueia o login */ }
+async function chooseProfile(role) {
+  if (profile.role && profile.role !== role &&
+      !confirm("Trocar o perfil deste aparelho para " + role + "? As próximas publicações saem como " + role + ".")) return;
+  const first = !profile.role;
+  profile.role = role;
+  await saveProfile();
+  vibrate(20);
+  closeProfile();
+  render();
+  snackbar(first ? "Pronto, " + role + " 🌻" : "Perfil trocado para " + role + " 🌻");
 }
 
-/* ---------------- Firebase: init único + tempo real ---------------- */
-function initFirebase() {
-  if (!firebaseConfigured()) return Promise.resolve(null);
-  if (firebase) return Promise.resolve(firebase);
-  if (firebaseInitPromise) return firebaseInitPromise; // sem dupla inicialização
-  firebaseInitPromise = (async () => {
-    try {
-      const [appMod, authMod, fsMod, stMod] = await Promise.all([
-        import("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js"),
-        import("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js"),
-        import("https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js"),
-        import("https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js"),
-      ]);
-      const app = appMod.getApps().length ? appMod.getApp()
-        : appMod.initializeApp(window.GALERIA_FIREBASE_CONFIG);
-      firebase = {
-        auth: authMod.getAuth(app),
-        db: fsMod.getFirestore(app),
-        storage: stMod.getStorage(app),
-        user: null,
-        fns: { ...authMod, ...fsMod, ...stMod },
-      };
-      authMod.onAuthStateChanged(firebase.auth, async (user) => {
-        const allowed = allowedEmails();
-        if (user && allowed.length && !allowed.includes(String(user.email || "").toLowerCase())) {
-          snackbar("Este e-mail não está na lista da galeria. Só Vitor e Lenara entram 🌻");
-          await authMod.signOut(firebase.auth);
-          return;
-        }
-        firebase.user = user;
-        if (user) {
-          if (!profile.name && user.displayName) { profile.name = user.displayName; saveProfile(); }
-          // itens do modo local entram na fila agora que há conta
-          let converted = false;
-          for (const i of items) if (i.localOnly && !i.deleted) {
-            i.localOnly = false; i.pending = true; await idbPut(i); converted = true;
-          }
-          subscribeRemote();
-          syncNow();
-          if (converted) render();
-        } else {
-          unsubscribers.forEach((u) => { try { u(); } catch (e) {} });
-          unsubscribers = [];
-        }
-        render();
-      });
-      return firebase;
-    } catch (e) {
-      firebase = null; firebaseInitPromise = null;
-      return null;
-    }
-  })();
-  return firebaseInitPromise;
+/* ---------------- Exportar / importar cópia ---------------- */
+function exportableItems() {
+  return items.filter((i) => !i.deleted && !isStory(i));
 }
-function applyRemote(id, r, removed) {
-  const local = items.find((i) => i.id === id);
-  if (removed) {
-    // exclusão remota sincroniza (correção Claude)
-    if (local && !local.pending) {
-      items = items.filter((i) => i.id !== id);
-      idbDelete(id);
-      return true;
+function copySummary() {
+  const list = exportableItems();
+  const fotos = list.filter((i) => i.type !== "text").length;
+  const textos = list.filter((i) => i.type === "text").length;
+  return "Neste aparelho: " + fotos + (fotos === 1 ? " foto" : " fotos") + " e " +
+    textos + (textos === 1 ? " texto" : " textos") + " para exportar. Stories não vão na cópia (duram 24h).";
+}
+function fmtSize(bytes) {
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + " KB";
+  return (bytes / (1024 * 1024)).toFixed(1).replace(".", ",") + " MB";
+}
+async function exportCopy() {
+  const list = exportableItems().map((i) => ({
+    id: i.id, type: i.type || "photo", caption: i.caption || "", text: i.text || "",
+    place: i.place || "", date: i.date || "", author: i.author || "",
+    favorite: !!i.favorite, mediaType: i.mediaType || "image",
+    dataUrl: i.dataUrl || i.thumb || "", thumb: i.thumb || "",
+    createdAt: i.createdAt || 0,
+  }));
+  if (!list.length) { snackbar("Nada para exportar ainda. Publique uma foto ou texto primeiro 🌻"); return; }
+  const payload = {
+    app: "galeria-lenara", version: 3, exportedAt: new Date().toISOString(),
+    exportedBy: profile.role || "", items: list,
+  };
+  const json = JSON.stringify(payload);
+  const size = new Blob([json]).size;
+  if (!confirm("Exportar cópia com " + list.length + (list.length === 1 ? " item" : " itens") +
+      " (" + fmtSize(size) + ")?\n\nMande o arquivo para o outro celular e importe lá.")) return;
+  const name = "galeria-lenara-" + todayLocal() + ".json";
+  const file = new File([json], name, { type: "application/json" });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ title: "Cópia da galeria 🌻", files: [file] });
+      snackbar("Cópia pronta para enviar 🌻 (" + fmtSize(size) + ")");
+      return;
     }
-    return false;
+  } catch (e) { if (e && e.name === "AbortError") return; }
+  const url = URL.createObjectURL(file);
+  const a = document.createElement("a");
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  snackbar("Cópia exportada 🌻 (" + fmtSize(size) + ") — mande o arquivo para o outro celular.");
+}
+async function importCopy(input) {
+  const f = (input.files || [])[0];
+  input.value = "";
+  if (!f) return;
+  let payload;
+  try { payload = JSON.parse(await f.text()); }
+  catch (e) { snackbar("Esse arquivo não é uma cópia da galeria."); return; }
+  const incoming = Array.isArray(payload && payload.items) ? payload.items : null;
+  if (!incoming) { snackbar("Esse arquivo não é uma cópia da galeria."); return; }
+  const known = new Set(items.map((i) => i.id));
+  const novos = incoming.filter((i) => i && i.id && !known.has(i.id) && i.type !== "story");
+  const repetidos = incoming.length - novos.length;
+  if (!novos.length) {
+    snackbar("Nada novo: essa cópia já está neste aparelho 🌻");
+    return;
   }
-  if (!local) {
+  if (!confirm("Importar " + novos.length + (novos.length === 1 ? " item novo" : " itens novos") +
+      (payload.exportedBy ? " de " + payload.exportedBy : "") +
+      "?\n\nJunta com o que já tem aqui, sem apagar nada" +
+      (repetidos ? " e sem duplicar " + repetidos + " repetido(s)" : "") + ".")) return;
+  let added = 0;
+  for (const r of novos) {
     const item = {
-      id, type: r.type || "photo", caption: r.caption || "", text: r.text || "",
-      place: r.place || "", date: r.date || "", author: r.author || "",
-      authorName: r.authorName || "", favorite: !!r.favorite,
-      dataUrl: "", thumb: r.thumb || "", remoteUrl: r.remoteUrl || "",
-      mediaType: r.mediaType || "image", expiresAt: r.expiresAt || 0,
-      pending: false, localOnly: false, deleted: !!r.deleted,
-      createdAt: r.createdAt || 0,
+      id: String(r.id), type: r.type === "text" ? "text" : "photo",
+      caption: String(r.caption || ""), text: String(r.text || ""),
+      place: String(r.place || ""), date: String(r.date || ""),
+      author: String(r.author || ""), favorite: !!r.favorite, deleted: false,
+      dataUrl: typeof r.dataUrl === "string" ? r.dataUrl : "",
+      thumb: typeof r.thumb === "string" ? r.thumb : "",
+      mediaType: "image", expiresAt: 0, createdAt: r.createdAt || Date.now(),
     };
-    items.push(item); idbPut(item);
-    cacheRemoteImage(item);
-    return true;
-  }
-  if (!local.pending) {
-    Object.assign(local, {
-      type: r.type || local.type, caption: r.caption ?? local.caption,
-      text: r.text ?? local.text, place: r.place ?? local.place,
-      date: r.date ?? local.date, author: r.author ?? local.author,
-      favorite: !!r.favorite, remoteUrl: r.remoteUrl || local.remoteUrl,
-      thumb: r.thumb || local.thumb, expiresAt: r.expiresAt || local.expiresAt,
-      deleted: !!r.deleted,
-    });
-    idbPut(local);
-    if (!local.dataUrl && !local.blob) cacheRemoteImage(local);
-    return true;
-  }
-  return false;
-}
-async function cacheRemoteImage(item) {
-  // guarda cópia local p/ ver offline (correção Claude); se CORS barrar, o SW cacheia
-  if (!item.remoteUrl || item.dataUrl || item.mediaType === "video") return;
-  try {
-    const res = await fetch(item.remoteUrl);
-    if (!res.ok) return;
-    const blob = await res.blob();
-    const dataUrl = await new Promise((resolve, reject) => {
-      const r = new FileReader();
-      r.onload = () => resolve(r.result); r.onerror = reject;
-      r.readAsDataURL(blob);
-    });
-    item.dataUrl = dataUrl;
+    items.push(item);
     await idbPut(item);
-    render();
-  } catch (e) { /* fica só a URL remota + cache do service worker */ }
-}
-function subscribeRemote() {
-  if (!firebase || !firebase.user || unsubscribers.length) return;
-  const { collection, onSnapshot } = firebase.fns;
-  ["posts", "stories", "photos"].forEach((col) => { // photos = legado v1
-    try {
-      const unsub = onSnapshot(collection(firebase.db, col), (snap) => {
-        let changed = false;
-        snap.docChanges().forEach((ch) => {
-          const r = ch.doc.data();
-          if (col === "photos" && !r.type) r.type = "photo";
-          if (col === "stories") r.type = "story";
-          if (applyRemote(ch.doc.id, r, ch.type === "removed")) changed = true;
-        });
-        if (changed) render();
-      }, () => { /* offline/permissão: mantém cópia local */ });
-      unsubscribers.push(unsub);
-    } catch (e) {}
-  });
-}
-async function syncNow() {
-  if (syncing || !firebaseConfigured() || !navigator.onLine) { updateSyncBanner(); return; }
-  if (!firebase) await initFirebase();
-  if (!firebase || !firebase.user) { updateSyncBanner(); return; }
-  syncing = true;
-  try {
-    const { ref, uploadString, uploadBytes, getDownloadURL, doc, setDoc, deleteDoc, deleteObject } = firebase.fns;
-    for (const p of items.filter((x) => x.pending)) {
-      try {
-        const col = isStory(p) ? "stories" : "posts";
-        if (p.deleted) {
-          await deleteDoc(doc(firebase.db, col, p.id)).catch(() => {});
-          if (col === "posts") await deleteDoc(doc(firebase.db, "photos", p.id)).catch(() => {});
-          const ext = p.mediaType === "video" ? "mp4" : "jpg";
-          await deleteObject(ref(firebase.storage, col + "/" + p.id + "." + ext)).catch(() => {});
-          items = items.filter((x) => x.id !== p.id);
-          await idbDelete(p.id);
-          continue;
-        }
-        let remoteUrl = p.remoteUrl || "";
-        if (!remoteUrl && p.blob) {
-          const ext = (p.mime || "").includes("quicktime") ? "mov" : "mp4";
-          const sref = ref(firebase.storage, col + "/" + p.id + "." + ext);
-          await uploadBytes(sref, p.blob, { contentType: p.mime || "video/mp4" });
-          remoteUrl = await getDownloadURL(sref);
-        } else if (!remoteUrl && p.dataUrl) {
-          const sref = ref(firebase.storage, col + "/" + p.id + ".jpg");
-          await uploadString(sref, p.dataUrl, "data_url");
-          remoteUrl = await getDownloadURL(sref);
-        }
-        await setDoc(doc(firebase.db, col, p.id), {
-          type: p.type || "photo", remoteUrl, thumb: p.thumb || "",
-          caption: p.caption || "", text: p.text || "", place: p.place || "",
-          date: p.date || "", author: p.author || "", authorName: p.authorName || "",
-          favorite: !!p.favorite, mediaType: p.mediaType || "",
-          expiresAt: p.expiresAt || 0, deleted: false,
-          createdAt: p.createdAt || Date.now(),
-          updatedBy: firebase.user.email || "",
-        }, { merge: true });
-        p.remoteUrl = remoteUrl;
-        p.pending = false; p.localOnly = false;
-        // não guarda base64 grande no IndexedDB depois de sincronizar (fica thumb)
-        if (p.dataUrl && p.thumb) p.dataUrl = "";
-        await idbPut(p);
-      } catch (e) { /* continua na fila */ }
-    }
-    render();
-    if (pendingCount() === 0) snackbar("Tudo sincronizado 🌻");
-  } finally {
-    syncing = false;
-    updateSyncBanner();
+    added++;
   }
+  render(); vibrate(25);
+  $("copyInfo").textContent = copySummary();
+  snackbar(added + (added === 1 ? " item importado" : " itens importados") + " 🌻");
 }
+
 function purgeExpiredStories() {
   const now = Date.now();
   let changed = false;
@@ -852,7 +631,7 @@ function bind() {
   $("publishFab").addEventListener("click", () => { vibrate(); openSheet(); });
   $("cancelSheetBtn").addEventListener("click", () => closeSheet());
   $("sheetBackdrop").addEventListener("click", () => {
-    if (!$("authSheet").hidden) closeAuth(); else closeSheet();
+    if (!$("profileSheet").hidden) closeProfile(); else closeSheet();
   });
   document.querySelectorAll("[data-type]").forEach((b) =>
     b.addEventListener("click", () => setPublishType(b.dataset.type)));
@@ -862,27 +641,13 @@ function bind() {
   $("storyGalleryInput").addEventListener("change", (e) => onStoryChosen(e.target));
   $("textInput").addEventListener("input", refreshPublishBtn);
   $("publishBtn").addEventListener("click", publish);
-  $("syncNowBtn").addEventListener("click", () => {
-    if (loggedIn()) syncNow(); else openAuth();
-  });
 
-  $("authBtn").addEventListener("click", openAuth);
-  $("cancelAuthBtn").addEventListener("click", () => closeAuth());
-  document.querySelectorAll("[data-auth]").forEach((b) =>
-    b.addEventListener("click", () => setAuthTab(b.dataset.auth)));
-  $("authSubmitBtn").addEventListener("click", submitAuth);
-  $("googleBtn").addEventListener("click", googleAuth);
-  $("localModeBtn").addEventListener("click", () => {
-    profile.role = $("authRole").value;
-    if ($("authName").value.trim()) profile.name = $("authName").value.trim();
-    saveProfile(); closeAuth(); render();
-    snackbar("Modo local: só neste aparelho 🌻");
-  });
-  $("signOutBtn").addEventListener("click", async () => {
-    if (firebase) await firebase.fns.signOut(firebase.auth).catch(() => {});
-    closeAuth(); render();
-    snackbar("Você saiu da conta.");
-  });
+  $("profileBtn").addEventListener("click", () => openProfile(false));
+  $("cancelProfileBtn").addEventListener("click", () => closeProfile());
+  $("profileVitor").addEventListener("click", () => chooseProfile("Vitor"));
+  $("profileLenara").addEventListener("click", () => chooseProfile("Lenara"));
+  $("exportBtn").addEventListener("click", exportCopy);
+  $("importInput").addEventListener("change", (e) => importCopy(e.target));
 
   $("tabGallery").addEventListener("click", () => setView("gallery"));
   $("tabFavs").addEventListener("click", () => setView("favs"));
@@ -962,11 +727,11 @@ function bind() {
 
   // Arrastar folha p/ baixo fecha
   let sheetStartY = null;
-  [$("publishSheet"), $("authSheet")].forEach((sheet) => {
+  [$("publishSheet"), $("profileSheet")].forEach((sheet) => {
     sheet.addEventListener("touchstart", (e) => { sheetStartY = e.changedTouches[0].clientY; }, { passive: true });
     sheet.addEventListener("touchend", (e) => {
       if (sheetStartY !== null && e.changedTouches[0].clientY - sheetStartY > 110 && sheet.scrollTop === 0) {
-        if (sheet.id === "authSheet") closeAuth(); else closeSheet();
+        if (sheet.id === "profileSheet") closeProfile(); else closeSheet();
       }
       sheetStartY = null;
     }, { passive: true });
@@ -975,13 +740,9 @@ function bind() {
   window.addEventListener("popstate", () => {
     if (!$("storyViewer").hidden) closeStory(true);
     else if (!$("lightbox").hidden) closeLightbox(true);
-    else if (!$("authSheet").hidden) closeAuth(true);
+    else if (!$("profileSheet").hidden) closeProfile(true);
     else if (!$("publishSheet").hidden) closeSheet(true);
   });
-  window.addEventListener("online", () => {
-    updateNetBadge(); snackbar("Internet voltou 🌻 Sincronizando…"); syncNow();
-  });
-  window.addEventListener("offline", () => { updateNetBadge(); updateSyncBanner(); });
   document.addEventListener("keydown", (e) => {
     if (!$("lightbox").hidden) {
       if (e.key === "ArrowRight") $("lbNext").click();
@@ -1004,16 +765,33 @@ function setView(v) {
 /* ---------------- Início ---------------- */
 (async function start() {
   bind();
-  setAuthTab("login");
+  // perfil: IndexedDB; migra o perfil antigo do localStorage, se houver
+  try { profile = (await metaGet("perfil")) || { role: null }; } catch (e) { profile = { role: null }; }
+  if (!profile.role) {
+    try {
+      const old = JSON.parse(localStorage.getItem("galeria-perfil") || "{}");
+      if (old.role === "Vitor" || old.role === "Lenara") {
+        profile.role = old.role;
+        await saveProfile();
+      }
+    } catch (e) {}
+  }
   try { items = await idbAll(); } catch (e) { items = []; }
-  items.forEach((i) => { if (!i.type) i.type = "photo"; });
+  // migração sem perder nada: limpa marcas da era com servidor
+  for (const i of items) {
+    if (!i.type) i.type = "photo";
+    if (i.remoteUrl && !i.dataUrl && !i.thumb) i.srcUrl = i.remoteUrl;
+    let dirty = false;
+    for (const k of ["pending", "localOnly", "remoteUrl", "authorName"]) {
+      if (k in i) { delete i[k]; dirty = true; }
+    }
+    if (dirty) await idbPut(i);
+  }
   purgeExpiredStories();
   render();
   setInterval(purgeExpiredStories, 60000);
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
   }
-  await initFirebase();
-  render();
-  syncNow();
+  if (!profile.role) openProfile(true);
 })();
