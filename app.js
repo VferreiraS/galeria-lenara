@@ -80,7 +80,8 @@ let search = "";
 let publishType = "photo";
 let lightboxList = [], lightboxIndex = 0;
 let pendingFiles = [], storyFile = null;
-let profile = { role: null }; // "Vitor" | "Lenara" | null (primeira abertura)
+let profile = { role: null }; // "Vitor" | "Lenara" (vem do e-mail do login)
+let authorized = false; // só abre com login Google de e-mail autorizado
 async function saveProfile() { await metaPut("perfil", profile); }
 
 
@@ -150,6 +151,7 @@ function activeStories() {
 
 /* ---------------- Renderização ---------------- */
 function render() {
+  if (!authorized) return;
   renderStories();
   const list = timelineItems();
   const gallery = $("gallery");
@@ -643,6 +645,7 @@ function chatMessages() {
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
 }
 function renderChat() {
+  if (!authorized) return;
   const box = $("chatMessages"); if (!box) return;
   const list = chatMessages();
   box.innerHTML = "";
@@ -683,7 +686,24 @@ function closeChat(fromPop) {
   $("chatPanel").hidden = true;
   if (!fromPop && history.state && history.state.chat) history.back();
 }
+function onAuth(email, ok) {
+  authorized = !!ok;
+  document.body.classList.toggle("locked", !authorized);
+  const gateMsg = $("gateMsg");
+  if (authorized) {
+    profile.role = email === "santoslenara71@gmail.com" ? "Lenara" : "Vitor";
+    saveProfile();
+    if (gateMsg) gateMsg.textContent = "Bem-vindo(a), " + profile.role + " 🌻";
+    render(); renderChat();
+  } else if (gateMsg) {
+    gateMsg.textContent = email
+      ? "⛔ " + email + " não está autorizado. Entre com o e-mail do Vitor ou da Lenara."
+      : "Entre com o Google usando o e-mail autorizado de vocês.";
+  }
+}
 function syncStatus(text, seal) {
+  const gateMsg = $("gateMsg");
+  if (gateMsg && !authorized) gateMsg.textContent = text;
   const info = $("syncInfo"); if (info) info.textContent = text;
   const s = $("syncSeal"); if (s && seal) { s.textContent = seal; s.title = text; }
   const note = $("syncNote");
@@ -733,6 +753,15 @@ function bind() {
   });
   $("googleLoginBtn").addEventListener("click", () => {
     if (window.GaleriaSync) GaleriaSync.login();
+  });
+  $("gateLoginBtn").addEventListener("click", () => {
+    const gateMsg = $("gateMsg");
+    if (gateMsg) gateMsg.textContent = "Abrindo o login do Google…";
+    if (window.GaleriaSync) GaleriaSync.login();
+  });
+  $("googleLogoutBtn").addEventListener("click", () => {
+    closeProfile();
+    if (window.GaleriaSync) GaleriaSync.logout();
   });
   $("cancelProfileBtn").addEventListener("click", () => closeProfile());
   $("profileVitor").addEventListener("click", () => chooseProfile("Vitor"));
@@ -884,11 +913,11 @@ function setView(v) {
   if (window.GaleriaSync) GaleriaSync.init({
     getItems: () => items,
     saveItem: (item) => idbPut(item),
-    applyRemote, onStatus: syncStatus,
+    applyRemote, onStatus: syncStatus, onAuth,
   });
   setInterval(purgeExpiredStories, 60000);
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("../sw.js").catch(() => {});
   }
-  if (!profile.role) openProfile(true);
+  /* sem perfil/login autorizado, a tela de entrada obrigatória fica */
 })();

@@ -1,6 +1,6 @@
 /* Service worker — landing em / e app em /app/, local-first, abre offline tipo StoK.
    Suba a versão do CACHE a cada publicação para o aparelho atualizar. */
-const CACHE = "galeria-lenara-v9";
+const CACHE = "galeria-lenara-v10";
 const ASSETS = [
   "./", "./index.html", "./landing.css", "./landing.js",
   "./app/", "./app/index.html",
