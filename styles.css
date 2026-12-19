@@ -279,3 +279,13 @@ body:not(.locked) .auth-gate{display:none}
 .auth-gate-msg{margin:0;color:#ffe9a8;font-size:14.5px;min-height:22px;max-width:88vw}
 .auth-switch-btn{background:#f5b921;border-color:#f5b921;color:#14264c}
 .auth-logout-btn{width:min(88vw,360px);min-height:48px;border:1.5px solid rgba(255,248,230,.65);border-radius:999px;background:transparent;color:#fff8e6;font-size:15.5px;font-weight:800;cursor:pointer}
+
+/* Refinamentos login (Claude CEO) */
+.topbar{flex-wrap:wrap}
+.connected-bar{flex-basis:100%;display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;color:#cfe0ff;overflow-wrap:anywhere;text-align:center}
+.connected-bar[hidden]{display:none!important}
+.connected-switch{border:0;background:transparent;color:#ffcf3f;font:inherit;font-weight:800;cursor:pointer;min-height:44px;padding:6px 8px;text-decoration:underline}
+.inapp-banner{width:min(88vw,360px);background:#fff3cd;color:#3d2c00;border-radius:16px;padding:14px;font-size:15px;line-height:1.45}
+.inapp-banner[hidden]{display:none!important}
+.inapp-banner p{margin:0 0 10px}
+.inapp-banner .google-btn{width:100%}
