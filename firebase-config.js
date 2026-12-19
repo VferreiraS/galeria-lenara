@@ -13,10 +13,10 @@ window.GALERIA_FIREBASE = {
   appId: "1:496861216442:web:b3f81dfb28717548880c83",
   /* E-mails do casal autorizados (os mesmos das regras publicadas).
      Coleções do código: photos e chat (liberadas nas regras). */
-  /* Notificação por e-mail (opcional): cole aqui a URL do Web App do
-     Apps Script (apps-script/Code.gs) depois de publicar. Vazio =
-     desligado, o app funciona igual. Nunca cole senha aqui. */
-  notifyEmailUrl: "",
+  /* Notificação por e-mail ligada: URL pública do Web App do
+     Apps Script (apps-script/Code.gs). Sem senha; o script valida
+     o token do Firebase e só avisa a outra pessoa do casal. */
+  notifyEmailUrl: "https://script.google.com/macros/s/AKfycbxWUxKd-qykA62WpZXL62bVcif8KM87sp6FD5mEnyXd2-P_ildeI0u3JCiOThenkc-v/exec",
   coupleEmails: [
     "vitorhugoferreirasilva820@gmail.com",
     "santoslenara71@gmail.com"
