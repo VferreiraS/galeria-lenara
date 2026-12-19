@@ -436,7 +436,7 @@ function renderPoesia() {
   const arteAtual = artePoesia(Math.max(0, indice));
   if (arteAtual) {
     const fig = document.createElement("figure"); fig.className = "poesia-arte";
-    const img = document.createElement("img"); img.src = arteAtual.url; img.alt = arteAtual.titulo + ", de Vincent van Gogh"; img.loading = "lazy";
+    const img = document.createElement("img"); img.src = arteAtual.url; img.alt = arteAtual.titulo + ", de Vincent van Gogh"; img.loading = "lazy"; img.decoding = "async";
     const cap = document.createElement("figcaption"); cap.textContent = "🎨 " + arteAtual.credito;
     fig.append(img, cap); card.appendChild(fig);
   }
@@ -500,7 +500,7 @@ function render() {
 }
 function searchThumb(p) {
   const b = document.createElement("button"); b.type = "button"; b.className = "search-thumb";
-  const img = document.createElement("img"); img.loading = "lazy"; img.src = p.thumb || mediaSrc(p); img.alt = p.caption || "";
+  const img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async"; img.src = p.thumb || mediaSrc(p); img.alt = p.caption || "";
   b.appendChild(img);
   if (p._slides && p._slides.length > 1) { const bd = document.createElement("span"); bd.className = "thumb-badge"; bd.textContent = "▦ " + p._slides.length; b.appendChild(bd); }
   b.addEventListener("click", () => openLightbox(p.id));
@@ -516,7 +516,7 @@ function postCard(p) {
     card.appendChild(carouselEl(p));
   } else {
     const media = document.createElement("div"); media.className = "post-media";
-    const img = document.createElement("img"); img.loading = "lazy";
+    const img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async";
     img.src = mediaSrc(p); img.alt = p.caption || "Foto de Vitor e Lenara";
     const burst = document.createElement("span"); burst.className = "like-burst"; burst.textContent = "🌻";
     media.append(img, burst);
@@ -1250,7 +1250,7 @@ function renderChat() {
       pb.type = "button"; pb.className = "chat-photo-btn";
       pb.setAttribute("aria-label", "Ampliar foto");
       const img = document.createElement("img");
-      img.src = m.thumb || m.dataUrl; img.alt = m.text || "Foto enviada no chat"; img.loading = "lazy";
+      img.src = m.thumb || m.dataUrl; img.alt = m.text || "Foto enviada no chat"; img.loading = "lazy"; img.decoding = "async";
       pb.appendChild(img); pb.onclick = () => openChatPhoto(m);
       el.appendChild(pb);
       if (m.text) el.appendChild(document.createTextNode(m.text));
@@ -2410,7 +2410,7 @@ document.addEventListener("DOMContentLoaded",()=>{
   au.addEventListener("play",()=>{ ambEl("ambPlay").textContent="⏸"; const sb=$("soundBtn"); if(sb){sb.textContent="🎶";sb.setAttribute("aria-pressed","true");} });
   au.addEventListener("pause",()=>{ ambEl("ambPlay").textContent="▶️"; const sb=$("soundBtn"); if(sb){sb.textContent="🎵";sb.setAttribute("aria-pressed","false");} });
   au.addEventListener("ended",()=>ambLoad(ambIdx+1,true));
-  au.addEventListener("error",()=>{ if(ambStarted) island("🎵","Sem conexão para a música"); });
+  let ambErrs=0; au.addEventListener("error",()=>{ if(ambStarted && ambErrs<AMB.length){ ambErrs++; ambIdx=(ambIdx+1)%AMB.length; ambLoad(ambIdx,true); } else island("🎵","Sem conexão para a música"); }); au.addEventListener("playing",()=>{ambErrs=0;});
   au.addEventListener("timeupdate",()=>{ if(au.duration) ambEl("ambSeek").value=(au.currentTime/au.duration)*100; });
   ambEl("ambSeek").addEventListener("input",e=>{ if(au.duration) au.currentTime=(e.target.value/100)*au.duration; });
   ambEl("ambVolume").addEventListener("input",e=>{ au.volume=e.target.value/100; try{localStorage.setItem("galeria-amb-vol",e.target.value);}catch(err){} });
@@ -2478,7 +2478,7 @@ function carouselEl(p) {
   const slides = p._slides;
   slides.forEach((sl) => {
     const d = document.createElement("div"); d.className = "carousel-slide";
-    const img = document.createElement("img"); img.loading = "lazy";
+    const img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async";
     img.src = mediaSrc(sl); img.alt = sl.caption || "Foto de Vitor e Lenara";
     let lastTap = 0, timer = null;
     img.addEventListener("click", () => {
@@ -2492,10 +2492,15 @@ function carouselEl(p) {
   count.textContent = "1/" + slides.length;
   const dots = document.createElement("div"); dots.className = "carousel-dots";
   slides.forEach((_, i) => { const dot = document.createElement("i"); if (!i) dot.className = "on"; dots.appendChild(dot); });
+  const dotEls = Array.from(dots.children); let carTick = false, carLast = 0;
   track.addEventListener("scroll", () => {
-    const i = Math.min(slides.length - 1, Math.max(0, Math.round(track.scrollLeft / Math.max(1, track.clientWidth))));
-    count.textContent = (i + 1) + "/" + slides.length;
-    dots.querySelectorAll("i").forEach((d, j) => d.classList.toggle("on", j === i));
+    if (carTick) return; carTick = true;
+    requestAnimationFrame(() => { carTick = false;
+      const i = Math.min(slides.length - 1, Math.max(0, Math.round(track.scrollLeft / Math.max(1, track.clientWidth))));
+      if (i === carLast) return; carLast = i;
+      count.textContent = (i + 1) + "/" + slides.length;
+      dotEls.forEach((d, j) => d.classList.toggle("on", j === i));
+    });
   }, { passive: true });
   wrap.append(track, count, dots);
   return wrap;
@@ -3022,23 +3027,26 @@ document.addEventListener("DOMContentLoaded", () => {
         target = span > 0 ? clamp(-rect.top / span, 0, 1) : 0;
       };
 
-      var frame = function () {
+      var lastT = 0;
+      var frame = function (now) {
         raf = 0;
         if (!near || document.hidden) return;
         measure();
-        /* Lerp: o scrub persegue o scroll, nunca trava nele */
-        current += (target - current) * 0.085;
-        if (Math.abs(target - current) < 0.0001) current = target;
+        var dt = lastT ? Math.min(50, now - lastT) : 16.7; lastT = now;
+        var k = 1 - Math.pow(1 - 0.085, dt / 16.7);
+        current += (target - current) * k;
+        if (Math.abs(target - current) < 0.0001) { current = target; render(current); lastT = 0; return; }
         render(current);
         raf = requestAnimationFrame(frame);
       };
+      window.addEventListener("scroll", function () { if (near) start(); }, { passive: true });
       var start = function () { if (!raf && near && !document.hidden) raf = requestAnimationFrame(frame); };
       var stop = function () { if (raf) cancelAnimationFrame(raf); raf = 0; };
 
       /* rAF continuo SO com a cena perto da viewport */
       if ("IntersectionObserver" in window) {
         new IntersectionObserver(function (entries) {
-          near = entries[0].isIntersecting;
+          near = entries[0].isIntersecting; section.classList.toggle("sc-live", near);
           if (near) { measure(); current = target; render(current); start(); }
           else stop();
         }, { rootMargin: "30% 0px 30% 0px" }).observe(section);
@@ -3496,3 +3504,26 @@ document.addEventListener("DOMContentLoaded", () => {
   } catch (err) { /* decorativo: nunca quebra o app */ }
 })();
 
+
+/* v47: arte fora do caminho crítico + notificação do aparelho */
+(function(){
+  function assignArt(){ var art=window.GALERIA_ART||{}; document.querySelectorAll("[data-art]").forEach(function(img){ var src=art[img.getAttribute("data-art")]; if(src&&!img.src) img.src=src; }); }
+  function loadArt(){ if(window.GALERIA_ART){assignArt();return;} var s=document.createElement("script"); s.src="../art.js"; s.onload=assignArt; document.head.appendChild(s); }
+  if("requestIdleCallback" in window) requestIdleCallback(loadArt,{timeout:1200}); else setTimeout(loadArt,350);
+  var btn=document.getElementById("prefPushBtn"), state=document.getElementById("prefPushState");
+  function pushState(){ if(!state) return; if(!("Notification" in window)) state.textContent="não suportado neste navegador"; else if(Notification.permission==="granted") state.textContent="ativadas neste aparelho ✓"; else if(Notification.permission==="denied") state.textContent="bloqueadas — libere nas configurações do app"; else state.textContent="toque para ativar no Android"; }
+  pushState();
+  if(btn) btn.addEventListener("click",function(){ if(!("Notification" in window)){snackbar("Notificações não suportadas aqui.");return;} Notification.requestPermission().then(function(p){ pushState(); snackbar(p==="granted"?"Notificações ativadas 📲":"Permissão não concedida."); }); });
+  var lastNotified=0; try{lastNotified=Number(localStorage.getItem("galeria-notif-aparelho")||0);}catch(e){}
+  setInterval(function(){
+    try{
+      if(!("Notification" in window)||Notification.permission!=="granted"||!document.hidden||!profile.role) return;
+      var list=notifications().filter(function(n){return (n.createdAt||0)>lastNotified;});
+      if(!list.length) return;
+      var n=list[0]; lastNotified=n.createdAt||Date.now();
+      try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
+      var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.svg",badge:"../icons/icon-192.svg",tag:"galeria-"+n.id,data:{url:"./"}}); });
+    }catch(e){}
+  },12000);
+})();

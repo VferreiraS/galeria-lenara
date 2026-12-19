@@ -54,7 +54,7 @@
   }
   function isIOS() { return /iPhone|iPad|iPod/i.test(navigator.userAgent || ""); }
   function isInAppBrowser() {
-    return /WhatsApp|Instagram|FBAN|FBAV|FB_IAB|FBIOS|Messenger|Line\/|MicroMessenger/i
+    return /WhatsApp|Instagram|FBAN|FBAV|FB_IAB|FBIOS|Messenger|Line\/|MicroMessenger|; wv\)|Telegram|TikTok/i
       .test(navigator.userAgent || "");
   }
   function isMobileOrInstalled() {
@@ -427,7 +427,10 @@
     /* Se a página foi aberta pelo link e o e-mail não estava guardado
        neste aparelho, o mesmo botão conclui a entrada. */
     if (auth.isSignInWithEmailLink(location.href)) {
-      completeEmailLink(email).then(finish, fail);
+      completeEmailLink(email).then(finish, function(e){
+        if(e&&(e.code==="auth/invalid-action-code"||e.code==="auth/expired-action-code")){ cleanEmailLinkFromUrl(); try{localStorage.removeItem("galeria-email-link");}catch(_){} status("⚠️ Esse link expirou. Toque em “Entrar pelo e-mail” de novo para receber um novo.","⚠️ Link expirado"); finish(); }
+        else fail(e);
+      });
       return;
     }
     status("Enviando o link para " + email + "…", "✉️ Enviando link");
