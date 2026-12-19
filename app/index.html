@@ -2,7 +2,8 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#14264c">
 <script>try{var _p=JSON.parse(localStorage.getItem("galeria-prefs")||"{}");if(_p.dark){document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#050b1d";}}catch(e){}</script>
 <meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
@@ -10,7 +11,7 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.svg">
-<link rel="stylesheet" href="../styles.css?v=46">
+<link rel="stylesheet" href="../styles.css?v=47">
 </head>
 <body class="locked">
 
@@ -37,11 +38,11 @@
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v46</p></div>
+  <p class="app-version">versão v47</p></div>
 </section>
 
 <div class="sky" aria-hidden="true">
-  <img class="sky-art" data-art="fundo" alt="" loading="eager" decoding="async">
+  <img class="sky-art" data-art="fundo" alt="" loading="lazy" decoding="async">
   <svg class="sky-svg" viewBox="0 0 800 500" preserveAspectRatio="xMidYMin slice">
     <defs>
       <radialGradient id="swirl" cx="50%" cy="50%" r="50%">
@@ -77,7 +78,7 @@
 <main id="main">
 <section class="showcase" id="showcase" aria-label="Apresentação da galeria de Vitor e Lenara">
   <div class="showcase-stage">
-    <img class="showcase-bg" data-art="capa" alt="Girassóis, pintura de Vincent van Gogh" loading="eager" decoding="async">
+    <img class="showcase-bg" data-art="capa" alt="Girassóis, pintura de Vincent van Gogh" loading="lazy" decoding="async">
     <div class="showcase-shade" aria-hidden="true"></div>
     <h2 class="showcase-word back" aria-hidden="true">LENARA</h2>
     <div id="showcaseFlower" class="showcase-flower" aria-hidden="true"></div>
@@ -263,6 +264,7 @@
     <div id="cfgSound" class="cfg-expand" hidden><p>🎵 Sem barra na tela: o botão 🎵 do topo toca e pausa. Créditos das faixas:</p><div id="ambCredits"></div></div>
     <button class="cfg-row" type="button" data-cfg="appearance" data-search="modo escuro tema aparencia noite dark"><span class="cfg-ico">🌙</span><span class="cfg-label">Modo escuro</span><span class="cfg-value" id="cfgDarkValue">Desligado</span><span class="cfg-chev">›</span></button>
     <div id="cfgAppearance" class="cfg-expand" hidden>
+      <button class="cfg-row" type="button" id="prefPushBtn" data-search="notificacoes aparelho android permissao push"><span class="cfg-ico">📲</span><span class="cfg-label">Notificações no aparelho<small id="prefPushState">toque para ativar no Android</small></span><span class="cfg-chev">›</span></button>
       <label class="cfg-toggle"><span>🌙 Modo escuro</span><input id="prefDark" type="checkbox"></label>
       <p>Escurece cartões e telas. A escolha fica lembrada neste aparelho.</p>
     </div>
@@ -274,7 +276,7 @@
     <button class="cfg-row" type="button" data-cfg="switch" data-search="trocar conta outro email"><span class="cfg-ico">⇄</span><span class="cfg-label">Trocar de conta</span><span class="cfg-chev">›</span></button>
     <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev">›</span></button>
-    <p class="cfg-version">V&amp;L · versão v46 🌻</p>
+    <p class="cfg-version">V&amp;L · versão v47 🌻</p>
   </div>
 </section>
 
@@ -486,13 +488,12 @@
 
 <div id="snackbar" class="snackbar" role="status" hidden></div>
 
-<script src="../art.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="../firebase-config.js?v=46"></script>
-<script src="../firebase-sync.js?v=46"></script>
-<script src="../poesias.js?v=46"></script>
-<script src="../app.js?v=46"></script>
+<script src="../firebase-config.js?v=47"></script>
+<script src="../firebase-sync.js?v=47"></script>
+<script src="../poesias.js?v=47"></script>
+<script src="../app.js?v=47"></script>
 </body>
 </html>

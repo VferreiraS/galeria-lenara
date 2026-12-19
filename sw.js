@@ -1,14 +1,14 @@
-/* Service worker v46 — landing em / e app em /app/.
+/* Service worker v47 — landing em / e app em /app/.
    HTML/JS/CSS: NETWORK-FIRST (rede primeiro; cache só como reserva
    offline), para tela antiga não prender o aparelho numa versão velha.
    Ícones/arte: cache-first. Suba a versão a cada publicação. */
-const CACHE = "galeria-lenara-v46";
+const CACHE = "galeria-lenara-v47";
 const ASSETS = [
-  "./", "./index.html", "./landing.css?v=46", "./landing.js?v=46",
+  "./", "./index.html", "./landing.css?v=47", "./landing.js?v=47",
   "./app/", "./app/index.html",
-  "./styles.css?v=46", "./app.js?v=46", "./art.js",
-  "./firebase-config.js?v=46", "./firebase-sync.js?v=46",
-  "./poesias.js?v=46", "./poesias.json",
+  "./styles.css?v=47", "./app.js?v=47", "./art.js",
+  "./firebase-config.js?v=47", "./firebase-sync.js?v=47",
+  "./poesias.js?v=47",
   "./manifest.webmanifest",
   "./icons/icon.svg", "./icons/icon-192.svg",
   "./icons/icon-maskable-512.svg", "./icons/apple-touch-icon.svg",
@@ -34,19 +34,26 @@ self.addEventListener("activate", (event) => {
 });
 function networkFirst(event, fallbackUrl) {
   const req = event.request;
-  event.respondWith(
+  const cachedP = caches.match(fallbackUrl || req, { ignoreSearch: true });
+  event.respondWith(Promise.race([
     fetch(req, { cache: "no-store" }).then((res) => {
       if (res.ok) {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(fallbackUrl || req, copy));
       }
       return res;
-    }).catch(() =>
-      caches.match(fallbackUrl || req, { ignoreSearch: true })
-        .then((cached) => cached || caches.match(req, { ignoreSearch: true }))
-    )
-  );
+    }).catch(() => cachedP.then((c) => c || caches.match(req, { ignoreSearch: true }))),
+    new Promise((resolve) => setTimeout(() => cachedP.then((c) => { if (c) resolve(c); }), 2500))
+  ]));
 }
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || "./app/";
+  event.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    for (const c of list) { if ("focus" in c) return c.focus(); }
+    return clients.openWindow(url);
+  }));
+});
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;

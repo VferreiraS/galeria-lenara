@@ -1815,3 +1815,22 @@ html.fx46-on #gallery .month-title.fx46 { backface-visibility: hidden; }
   html.fx46-on #gallery .month-title.fx46-live { will-change: auto; }
 }
 
+
+/* v47 Android/fluidez: menos blur/repaint, scroll 60fps */
+html{overscroll-behavior-y:none}
+body{overscroll-behavior-y:none}
+.sheet,.chat-panel,.cfg-panel,.notif-panel,.carousel-track{overscroll-behavior:contain}
+.glass,.bottom-nav,.sheet,.chat-panel .chat-head,.chat-form,.search-box,.chip-btn,.choice-card,.profile-switch,.profile-tabs,.type-tabs,.snackbar,.pull-refresh{backdrop-filter:blur(8px) saturate(140%);-webkit-backdrop-filter:blur(8px) saturate(140%)}
+.post,.empty,.profile-counters>div{backdrop-filter:none;-webkit-backdrop-filter:none;background:linear-gradient(160deg,rgba(20,38,76,.92),rgba(14,29,61,.96))}
+.dynamic-island{backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.auth-card{backdrop-filter:blur(12px) saturate(150%);-webkit-backdrop-filter:blur(12px) saturate(150%)}
+.post-card{content-visibility:auto;contain-intrinsic-size:auto 640px}
+.showcase{height:340vh}
+.showcase-stage{height:100vh}
+@supports (height:100svh){.showcase{height:340svh}.showcase-stage{height:100svh}}
+.showcase:not(.sc-live) *{animation-play-state:paused!important}
+.sky-art,.auth-gate-art,.hero-art img{will-change:auto}
+.topbar,.bottom-nav,.sheet,.chat-head,.chat-form{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+#searchInput,.comment-input,.cfg-search input{font-size:16px}
+.showcase-progress-bar{transform-origin:left;will-change:transform}
+@media (pointer:coarse){.story-ring{animation:none}.showcase-flower{filter:none}}
