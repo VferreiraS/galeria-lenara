@@ -25,7 +25,7 @@ Projeto Firebase **separado** `galeria-lenara` criado no plano **Spark
   documento do Firestore** e **stories são só de foto** (vídeo fica local).
 
 **Entrada obrigatória:** o app só abre com login Google de um dos dois
-e-mails autorizados (`ferreiravitorhugo819@gmail.com` ou
+e-mails autorizados (`vitorhugoferreirasilva820@gmail.com` ou
 `santoslenara71@gmail.com`); e-mail fora da lista é deslogado e bloqueado
 com aviso, sem mostrar conteúdo. A landing apresenta o projeto, mas o
 botão de entrar cai nessa tela. No app: atualização em tempo real (`onSnapshot`) de fotos,
@@ -35,7 +35,7 @@ e envia ao voltar a conexão).
 ### O que ainda falta (uma vez)
 
 1. ✅ **E-mails reais do casal** já preenchidos em `firebase-config.js`
-   e `firestore.rules`: `ferreiravitorhugo819@gmail.com` (Vitor) e
+   e `firestore.rules`: `vitorhugoferreirasilva820@gmail.com` (Vitor) e
    `santoslenara71@gmail.com` (Lenara).
 2. **Publicar as regras:** no console → Firestore Database → aba
    **Regras** → cole o conteúdo de `firestore.rules` → **Publicar**.
