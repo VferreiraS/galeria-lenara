@@ -30,10 +30,13 @@
     await loadScript(base + "firebase-firestore-compat.js");
   }
   function coupleOk(email) {
-    var list = (cfg.coupleEmails || []).filter(function (e) {
-      return e && e.indexOf("exemplo.com") === -1;
-    });
-    return !list.length || list.indexOf(email) !== -1;
+    var list = (cfg.coupleEmails || []).map(function (e) {
+      return String(e || "").trim().toLowerCase();
+    }).filter(function (e) { return e && e.indexOf("exemplo.com") === -1; });
+    return list.indexOf(String(email || "").trim().toLowerCase()) !== -1;
+  }
+  function notifyAuth(email, authorized) {
+    if (hooks && hooks.onAuth) hooks.onAuth(email || "", !!authorized);
   }
   function cleanForRemote(item) {
     var out = {};
@@ -135,13 +138,16 @@
       auth.onAuthStateChanged(function (u) {
         user = u;
         if (!u) {
-          status("Entre com Google para sincronizar entre os aparelhos.", "🔐 Entrar para sincronizar");
+          notifyAuth("", false);
+          status("Entre com Google para abrir a galeria.", "🔐 Entrar");
           return;
         }
         if (!coupleOk(u.email)) {
-          status("Este e-mail não está na lista do casal (" + u.email + ").", "⚠️ E-mail não autorizado");
+          notifyAuth(u.email, false);
+          status("⛔ " + u.email + " não é um dos e-mails autorizados. Esta galeria é só do Vitor e da Lenara.", "⛔ E-mail não autorizado");
           auth.signOut(); return;
         }
+        notifyAuth(u.email, true);
         status("☁️ Sincronizando como " + u.email, "☁️ Sincronizado");
         listen(); flush();
       });
@@ -162,6 +168,7 @@
   }
   window.GaleriaSync = {
     configured: configured, init: init, login: login, flush: flush,
+    logout: function () { if (auth) auth.signOut(); },
     userEmail: function () { return user ? user.email : ""; }
   };
 })();

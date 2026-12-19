@@ -24,7 +24,11 @@ Projeto Firebase **separado** `galeria-lenara` criado no plano **Spark
   Por isso as fotos sincronizam **comprimidas (até ~900 KB) dentro do
   documento do Firestore** e **stories são só de foto** (vídeo fica local).
 
-No app: login Google, atualização em tempo real (`onSnapshot`) de fotos,
+**Entrada obrigatória:** o app só abre com login Google de um dos dois
+e-mails autorizados (`ferreiravitorhugo819@gmail.com` ou
+`santoslenara71@gmail.com`); e-mail fora da lista é deslogado e bloqueado
+com aviso, sem mostrar conteúdo. A landing apresenta o projeto, mas o
+botão de entrar cai nessa tela. No app: atualização em tempo real (`onSnapshot`) de fotos,
 textos, stories e chat do casal, e **fila offline** (publica sem internet
 e envia ao voltar a conexão).
 

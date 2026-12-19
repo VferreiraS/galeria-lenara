@@ -11,7 +11,17 @@
 <link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.svg">
 <link rel="stylesheet" href="../styles.css">
 </head>
-<body>
+<body class="locked">
+
+<!-- Entrada obrigatória: só Vitor e Lenara, pelos e-mails autorizados -->
+<section id="authGate" class="auth-gate" aria-label="Entrada da galeria">
+  <img class="auth-gate-art" data-art="conta" alt="Girassóis, pintura de Vincent van Gogh" loading="eager" decoding="async">
+  <h2>Vitor &amp; LENARA 🌻</h2>
+  <p class="auth-gate-note">Esta galeria é só de vocês dois.<br>
+  Entre com o Google usando o e-mail autorizado para abrir.</p>
+  <button id="gateLoginBtn" class="google-btn auth-gate-btn" type="button">Entrar com Google</button>
+  <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
+</section>
 
 <div class="sky" aria-hidden="true">
   <img class="sky-art" data-art="fundo" alt="" loading="eager" decoding="async">
@@ -192,9 +202,9 @@
 <section id="profileSheet" class="sheet" hidden aria-label="Perfil deste aparelho">
   <div class="sheet-handle" aria-hidden="true"></div>
   <img class="auth-art" data-art="conta" alt="Girassóis, pintura de Vincent van Gogh" loading="lazy" decoding="async">
-  <h2 id="profileTitle">Quem está usando este aparelho? 🌻</h2>
-  <p class="pane-note">Perfil deste aparelho. Não é login e não protege o conteúdo.</p>
-  <div class="sheet-choices">
+  <h2 id="profileTitle">Conta do casal 🌻</h2>
+  <p class="pane-note">Acesso só pelos e-mails autorizados do casal. Seu perfil vem do login Google.</p>
+  <div class="sheet-choices" hidden>
     <button id="profileVitor" class="choice-card profile-choice" type="button">
       <span class="choice-icon" aria-hidden="true">🌻</span><span>Sou o Vitor</span>
     </button>
@@ -206,7 +216,8 @@
   <hr class="sheet-sep">
   <h2>Sincronização entre aparelhos</h2>
   <p class="pane-note" id="syncInfo">☁️ Entre com Google para sincronizar. Para liberar de vez, as regras do Firestore precisam ser publicadas no console com os e-mails reais do casal.</p>
-  <button id="googleLoginBtn" class="google-btn" type="button">Entrar com Google para sincronizar</button>
+  <button id="googleLoginBtn" class="google-btn" type="button">Entrar com Google</button>
+  <button id="googleLogoutBtn" class="ghost-btn" type="button">Sair da conta</button>
   <hr class="sheet-sep">
   <h2>Trocar com o outro aparelho</h2>
   <p class="pane-note">Exporte uma cópia (fotos e textos), mande o arquivo para o outro celular e importe lá. Importar junta sem apagar nada e sem duplicar.</p>
