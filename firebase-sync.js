@@ -99,7 +99,7 @@
     var out = {};
     ["id","type","caption","text","place","date","author","favorite",
      "deleted","mediaType","lat","lng","expiresAt","createdAt","updatedAt","thumb","targetId","readBy","seenAt",
-     "dataUrl","mime"].forEach(function (k) {
+     "dataUrl","mime","bio","musicIdx","archived","hideLikes","commentsOff","pinned","pinnedAt","carouselId","carouselIndex"].forEach(function (k) {
        if (item[k] !== undefined) out[k] = item[k];
      });
     return out;

@@ -138,13 +138,14 @@ const isStory = (i) => i.type === "story";
 const storyAlive = (i) => isStory(i) && !i.deleted && (i.expiresAt || 0) > Date.now();
 function timelineItems() {
   return items
-    .filter((i) => !i.deleted && !isStory(i) && !["chat","like","comment","profile"].includes(i.type))
+    .filter((i) => !i.deleted && !i.archived && !isStory(i) && !["chat","like","comment","profile"].includes(i.type))
     .filter((i) => {
       if (!search) return true;
       return ((i.caption || "") + " " + (i.text || "") + " " + (i.place || "") + " " + (i.author || ""))
         .toLowerCase().includes(search);
     })
-    .sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.createdAt || 0) - (a.createdAt || 0));
+    .sort((a, b) => (!!b.pinned - !!a.pinned) || (b.pinnedAt || 0) - (a.pinnedAt || 0) ||
+      (b.date || "").localeCompare(a.date || "") || (b.createdAt || 0) - (a.createdAt || 0));
 }
 function activeStories() {
   return items.filter(storyAlive).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
@@ -232,12 +233,11 @@ function postHead(p) {
     if (t) sub.appendChild(document.createTextNode(" · " + t));
   } else sub.textContent = timeAgo(p.createdAt, p.date);
   who.append(name, sub); head.appendChild(who);
-  if (p.author === profile.role) {
-    const del = document.createElement("button"); del.type = "button"; del.className = "post-menu";
-    del.textContent = "•••"; del.setAttribute("aria-label", "Apagar publicação");
-    del.addEventListener("click", () => deleteItem(p, "Apagar esta publicação?"));
-    head.appendChild(del);
-  }
+  if (p.pinned) { const pin = document.createElement("span"); pin.className = "post-pinned"; pin.textContent = "📌 Fixado"; head.appendChild(pin); }
+  const menu = document.createElement("button"); menu.type = "button"; menu.className = "post-menu";
+  menu.textContent = "•••"; menu.setAttribute("aria-label", "Opções da publicação");
+  menu.addEventListener("click", () => openPostMenu(p));
+  head.appendChild(menu);
   return head;
 }
 function postActions(p) {
@@ -246,21 +246,26 @@ function postActions(p) {
   const liked = !!myLike(p.id), likes = likesFor(p.id).length, comments = commentsFor(p.id);
   const likeBtn = document.createElement("button"); likeBtn.type = "button";
   likeBtn.className = "action-btn" + (liked ? " liked" : "");
-  likeBtn.textContent = (liked ? "🌻" : "🤍") + (likes ? " " + likes : "");
+  likeBtn.textContent = (liked ? "🌻" : "🤍") + (likes && !p.hideLikes ? " " + likes : "");
   likeBtn.setAttribute("aria-label", "Curtir");
   likeBtn.addEventListener("click", () => { vibrate(10); toggleLike(p); });
   const comBtn = document.createElement("button"); comBtn.type = "button"; comBtn.className = "action-btn";
-  comBtn.textContent = "💬" + (comments.length ? " " + comments.length : "");
+  comBtn.textContent = "💬" + (comments.length && !p.commentsOff ? " " + comments.length : "");
   comBtn.setAttribute("aria-label", "Comentar");
   const favBtn = document.createElement("button"); favBtn.type = "button";
   favBtn.className = "action-btn fav" + (p.favorite ? " liked" : "");
   favBtn.textContent = p.favorite ? "⭐" : "☆"; favBtn.setAttribute("aria-label", "Favoritar");
-  favBtn.addEventListener("click", async () => { p.favorite = !p.favorite; await touchItem(p); });
+  favBtn.addEventListener("click", async () => { await toggleGroupFlag(p, "favorite", !p.favorite); });
   bar.append(likeBtn, comBtn, favBtn); wrap.appendChild(bar);
-  if (likes) {
+  if (likes && !p.hideLikes) {
     const l = document.createElement("p"); l.className = "post-likes";
     l.textContent = "🌻 " + likesFor(p.id).map((i) => i.author).join(" e ") + (likes === 1 ? " curtiu" : " curtiram");
     wrap.appendChild(l);
+  }
+  if (p.commentsOff) {
+    const off = document.createElement("p"); off.className = "post-likes";
+    off.textContent = "Comentários desativados 🌻"; wrap.appendChild(off);
+    return wrap;
   }
   const list = document.createElement("div"); list.className = "comment-list";
   comments.forEach((c) => {
@@ -422,13 +427,15 @@ function render() {
   $("emptyState").hidden = isProfile || list.length > 0;
   if (!list.length) $("emptyState").querySelector("h2").textContent =
     view === "search" ? "Nada encontrado" : "Nada por aqui ainda";
-  for (const p of list) gallery.appendChild(view === "search" && p.type !== "text" ? searchThumb(p) : postCard(p));
+  for (const p of groupCarousel(list)) gallery.appendChild(view === "search" && p.type !== "text" ? searchThumb(p) : postCard(p));
   updateProfileBtn();
 }
 function searchThumb(p) {
   const b = document.createElement("button"); b.type = "button"; b.className = "search-thumb";
   const img = document.createElement("img"); img.loading = "lazy"; img.src = p.thumb || mediaSrc(p); img.alt = p.caption || "";
-  b.appendChild(img); b.addEventListener("click", () => openLightbox(p.id));
+  b.appendChild(img);
+  if (p._slides && p._slides.length > 1) { const bd = document.createElement("span"); bd.className = "thumb-badge"; bd.textContent = "▦ " + p._slides.length; b.appendChild(bd); }
+  b.addEventListener("click", () => openLightbox(p.id));
   return b;
 }
 function postCard(p) {
@@ -437,6 +444,8 @@ function postCard(p) {
   if (p.type === "text") {
     const body = document.createElement("div"); body.className = "post-text"; body.textContent = p.text || "";
     card.appendChild(body);
+  } else if (p._slides && p._slides.length > 1) {
+    card.appendChild(carouselEl(p));
   } else {
     const media = document.createElement("div"); media.className = "post-media";
     const img = document.createElement("img"); img.loading = "lazy";
@@ -508,17 +517,21 @@ function renderProfile() {
   $("profileMessageBtn").hidden = who === profile.role;
   $("viewVitor").classList.toggle("active", who === "Vitor");
   $("viewLenara").classList.toggle("active", who === "Lenara");
-  const mine = items.filter((i) => !i.deleted && i.author === who && !["chat","like","comment","story","profile"].includes(i.type));
-  $("countPosts").textContent = mine.length;
+  const mineAll = items.filter((i) => !i.deleted && i.author === who && !["chat","like","comment","story","profile"].includes(i.type));
+  const mine = mineAll.filter((i) => !i.archived);
+  $("countPosts").textContent = groupCarousel(mine).length;
   $("countTexts").textContent = mine.filter((i) => i.type === "text").length;
   $("countFavs").textContent = mine.filter((i) => i.favorite).length;
   $("countLikes").textContent = items.filter((i) => i.type === "like" && !i.deleted &&
     mine.some((p) => p.id === i.targetId)).length;
   document.querySelectorAll("[data-ptab]").forEach((b) => b.classList.toggle("active", b.dataset.ptab === profileTab));
   const box = $("profileContent"); box.innerHTML = "";
-  let list = mine.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  let list = (profileTab === "archived" ? mineAll.filter((i) => i.archived) : mine)
+    .slice().sort((a, b) => (!!b.pinned - !!a.pinned) || (b.createdAt || 0) - (a.createdAt || 0));
   if (profileTab === "texts") list = list.filter((i) => i.type === "text");
   if (profileTab === "favs") list = list.filter((i) => i.favorite);
+  list = groupCarousel(list);
+  renderIgProfile(who, mine);
   if (!list.length) {
     const e = document.createElement("p"); e.className = "profile-empty";
     e.textContent = "Nada aqui ainda 🌻"; box.appendChild(e); return;
@@ -592,6 +605,7 @@ async function onFilesChosen(input) {
     row.appendChild(img);
   }
   refreshPublishBtn(); vibrate();
+  if (pendingFiles.length > 1) snackbar("▦ Carrossel com " + Math.min(pendingFiles.length, 10) + " fotos — deslize para ver 🌻");
 }
 async function onStoryChosen(input) {
   const f = (input.files || [])[0];
@@ -618,6 +632,8 @@ function baseItem(type) {
     id: uid(), type, caption: "", text: "", place: "", lat: null, lng: null, date: todayLocal(),
     author: profile.role || "Vitor",
     favorite: false, deleted: false, pendingSync: true, updatedAt: Date.now(),
+    archived: false, hideLikes: false, commentsOff: false, pinned: false, pinnedAt: 0,
+    carouselId: "", carouselIndex: 0, bio: "",
     dataUrl: "", thumb: "", mediaType: "", expiresAt: 0,
     createdAt: Date.now(),
   };
@@ -633,12 +649,15 @@ async function publish() {
       const place = $("placeInput").value.trim();
       const geo = pendingLocation;
       const date = $("dateInput").value || todayLocal();
-      const files = pendingFiles.slice();
+      const files = pendingFiles.slice().slice(0, 10);
       closeSheet();
-      for (const f of files) {
+      const carouselId = files.length > 1 ? uid() : "";
+      for (let idx = 0; idx < files.length; idx++) {
+        const f = files[idx];
         const dataUrl = await fileToDataUrl(f, 1600);
         const thumb = await fileToDataUrl(f, 360);
         const item = { ...baseItem("photo"), dataUrl, thumb, caption, place, date, author, mediaType: "image",
+          carouselId, carouselIndex: idx,
           lat: geo ? geo.lat : null, lng: geo ? geo.lng : null };
         items.push(item); await idbPut(item); saved++;
       }
@@ -1086,8 +1105,10 @@ function notifications() {
 function notifSeenAt() {
   try { return Number(localStorage.getItem("galeria-notif-vistas") || 0); } catch (e) { return 0; }
 }
+function galeriaPrefs() { try { return { bell: true, email: true, ...JSON.parse(localStorage.getItem("galeria-prefs") || "{}") }; } catch (e) { return { bell: true, email: true }; } }
 function updateNotifBadge() {
   const badge = $("notifBadge"); if (!badge) return;
+  if (!galeriaPrefs().bell) { badge.hidden = true; return; }
   const seen = notifSeenAt();
   const n = notifications().filter((i) => (i.createdAt || 0) > seen).length;
   badge.hidden = !n; badge.textContent = n > 9 ? "9+" : n;
@@ -1153,7 +1174,7 @@ function closeNotif(fromPop) {
 async function notifyPartnerEmail(type) {
   try {
     const url = (window.GALERIA_FIREBASE || {}).notifyEmailUrl || "";
-    if (!url || !authorized || !window.GaleriaSync || !GaleriaSync.getIdToken) return;
+    if (!url || !authorized || !galeriaPrefs().email || !window.GaleriaSync || !GaleriaSync.getIdToken) return;
     const idToken = await GaleriaSync.getIdToken();
     fetch(url, {
       method: "POST", mode: "no-cors",
@@ -1367,7 +1388,7 @@ function bind() {
   $("tabHome").addEventListener("click", () => setView("home"));
   $("tabSearch").addEventListener("click", () => { setView("search"); setTimeout(() => $("searchInput").focus(), 60); });
   $("tabProfile").addEventListener("click", () => { profileWho = profile.role; setView("profile"); });
-  $("settingsBtn").addEventListener("click", () => openProfile(false));
+  $("settingsBtn").addEventListener("click", () => openCfg());
   $("notifBtn").addEventListener("click", () => { vibrate(); openNotif(); });
   $("notifClose").addEventListener("click", () => closeNotif());
   $("profileBack").addEventListener("click", () => setView("home"));
@@ -1469,7 +1490,9 @@ function bind() {
   });
 
   window.addEventListener("popstate", () => {
-    if (!$("notifPanel").hidden) closeNotif(true);
+    if (!$("postMenuSheet").hidden) closePostMenu(true);
+    else if (!$("cfgPanel").hidden) closeCfg(true);
+    else if (!$("notifPanel").hidden) closeNotif(true);
     else if (!$("cropSheet").hidden) closeCrop(true);
     else if (!$("chatPanel").hidden) closeChat(true);
     else if (!$("storyViewer").hidden) closeStory(true);
@@ -1722,3 +1745,288 @@ if(_tabHome) _tabHome.addEventListener("click",async()=>{
   }catch(e){}
 });
 
+
+/* v38: perfil/configurações/menu estilo Instagram + carrossel.
+   5 frentes: perfil/bio/destaques, configurações, menu do post,
+   privacidade/notificações/salvos/arquivados, sair/trocar conta. */
+function groupCarousel(list) {
+  const groups = new Map(), out = [];
+  for (const i of list) {
+    if (i.carouselId) {
+      if (!groups.has(i.carouselId)) { groups.set(i.carouselId, []); }
+      groups.get(i.carouselId).push(i);
+    }
+  }
+  const seen = new Set();
+  for (const i of list) {
+    if (i.carouselId && groups.get(i.carouselId).length > 1) {
+      if (seen.has(i.carouselId)) continue;
+      seen.add(i.carouselId);
+      const slides = groups.get(i.carouselId).slice()
+        .sort((a, b) => (a.carouselIndex || 0) - (b.carouselIndex || 0));
+      out.push({ ...slides[0], _slides: slides });
+    } else out.push(i);
+  }
+  return out;
+}
+function groupOf(p) {
+  if (p._slides) return p._slides;
+  if (p.carouselId) return items.filter((i) => i.carouselId === p.carouselId && !i.deleted)
+    .sort((a, b) => (a.carouselIndex || 0) - (b.carouselIndex || 0));
+  return [items.find((i) => i.id === p.id) || p];
+}
+async function toggleGroupFlag(p, flag, value, extra) {
+  for (const it of groupOf(p)) {
+    it[flag] = value;
+    if (extra) Object.assign(it, extra);
+    it.updatedAt = Date.now(); it.pendingSync = true;
+    await idbPut(it);
+  }
+  render();
+  if (window.GaleriaSync) GaleriaSync.flush();
+}
+function carouselEl(p) {
+  const wrap = document.createElement("div"); wrap.className = "carousel";
+  const track = document.createElement("div"); track.className = "carousel-track";
+  const slides = p._slides;
+  slides.forEach((sl) => {
+    const d = document.createElement("div"); d.className = "carousel-slide";
+    const img = document.createElement("img"); img.loading = "lazy";
+    img.src = mediaSrc(sl); img.alt = sl.caption || "Foto de Vitor e Lenara";
+    let lastTap = 0, timer = null;
+    img.addEventListener("click", () => {
+      const now = Date.now();
+      if (now - lastTap < 320) { clearTimeout(timer); lastTap = 0; vibrate(18); toggleLike(p, true); }
+      else { lastTap = now; timer = setTimeout(() => openLightbox(sl.id), 330); }
+    });
+    d.appendChild(img); track.appendChild(d);
+  });
+  const count = document.createElement("span"); count.className = "carousel-count";
+  count.textContent = "1/" + slides.length;
+  const dots = document.createElement("div"); dots.className = "carousel-dots";
+  slides.forEach((_, i) => { const dot = document.createElement("i"); if (!i) dot.className = "on"; dots.appendChild(dot); });
+  track.addEventListener("scroll", () => {
+    const i = Math.min(slides.length - 1, Math.max(0, Math.round(track.scrollLeft / Math.max(1, track.clientWidth))));
+    count.textContent = (i + 1) + "/" + slides.length;
+    dots.querySelectorAll("i").forEach((d, j) => d.classList.toggle("on", j === i));
+  }, { passive: true });
+  wrap.append(track, count, dots);
+  return wrap;
+}
+/* ---- Perfil IG: bio, destaques, botões ---- */
+function profileItem(author) { return items.find((i) => i.id === "profile-" + author && !i.deleted); }
+function renderIgProfile(who, mine) {
+  const own = who === profile.role;
+  const it = profileItem(who);
+  const bio = $("igBio");
+  if (bio) bio.textContent = (it && it.bio) || (who === "Lenara" ? "girassóis para o Vitor 🌻" : "girassóis para a Lenara 🌻");
+  const partner = who === "Lenara" ? "Vitor" : "Lenara";
+  const link = $("igPartnerLink");
+  if (link) { link.textContent = "com " + partner; link.onclick = () => openProfileOf(partner); }
+  const edit = $("igEditBtn"); if (edit) edit.hidden = !own;
+  const avatarBtn = $("editAvatarBtn"); if (avatarBtn) avatarBtn.hidden = !own;
+  const logout = $("profileLogoutBtn"); if (logout) logout.hidden = !own;
+  const archTab = $("ptabArchived"); if (archTab) archTab.hidden = !own;
+  const musicName = $("igMusicName");
+  if (musicName) {
+    try { const tr = AMBIENT_TRACKS[ambIdx || 0];
+      if (tr) musicName.textContent = tr.t + " · " + tr.a; } catch (e) {}
+  }
+  const box = $("igHighlights"); if (!box) return;
+  box.innerHTML = "";
+  const addHl = (label, imgSrc, icon, fn) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "ig-hl";
+    const ring = document.createElement("span"); ring.className = "ig-hl-ring";
+    if (imgSrc) { const im = document.createElement("img"); im.src = imgSrc; im.alt = ""; ring.appendChild(im); }
+    else { const sp = document.createElement("span"); sp.textContent = icon; ring.appendChild(sp); }
+    const sm = document.createElement("small"); sm.textContent = label;
+    b.append(ring, sm); b.addEventListener("click", fn); box.appendChild(b);
+  };
+  if (own) addHl("Novo", "", "+", () => openSheet("story"));
+  const stories = activeStories().filter((s) => s.author === who);
+  if (stories.length) addHl("hoje", stories[stories.length - 1].thumb || mediaSrc(stories[stories.length - 1]), "⭕",
+    () => openStory(0, stories));
+  groupCarousel(mine.filter((i) => i.favorite && i.type !== "text")).slice(0, 8).forEach((p) =>
+    addHl(p.caption || fmtDate(p.date) || "favorita", p.thumb || mediaSrc(p), "⭐", () => openLightbox(p.id)));
+}
+async function saveBio() {
+  if (!profile.role) return;
+  const bio = $("cfgBioInput").value.trim().slice(0, 150);
+  const id = "profile-" + profile.role;
+  let item = items.find((i) => i.id === id);
+  if (!item) { item = { ...baseItem("profile"), id, author: profile.role }; items.push(item); }
+  item.bio = bio; item.deleted = false;
+  item.updatedAt = Date.now(); item.pendingSync = true;
+  await idbPut(item); render();
+  if (window.GaleriaSync) GaleriaSync.flush();
+  snackbar("Bio atualizada 🌻");
+}
+/* ---- Menu do post ---- */
+let postMenuTarget = null;
+function openPostMenu(p) {
+  postMenuTarget = p;
+  const list = $("postMenuList"); list.innerHTML = "";
+  const own = p.author === profile.role;
+  const row = (icon, label, fn, danger) => {
+    const b = document.createElement("button"); b.type = "button";
+    b.className = "pm-row" + (danger ? " pm-danger" : "");
+    const i = document.createElement("span"); i.className = "pm-ico"; i.textContent = icon;
+    const t = document.createElement("span"); t.textContent = label;
+    b.append(i, t);
+    b.addEventListener("click", async () => { closePostMenu(); await fn(); });
+    list.appendChild(b);
+  };
+  row("🔖", p.favorite ? "Remover dos salvos" : "Salvar", async () => {
+    await toggleGroupFlag(p, "favorite", !p.favorite);
+    snackbar(p.favorite ? "Removido dos salvos" : "Salvo 🔖");
+  });
+  row("↗", "Compartilhar", async () => {
+    const text = (p.caption || "Vitor & Lenara 🌻") + (p.place ? " · " + p.place : "");
+    try {
+      if (navigator.share) await navigator.share({ title: "Vitor & Lenara 🌻", text, url: location.href });
+      else { await navigator.clipboard.writeText(text + " " + location.href); snackbar("Link copiado 🌻"); }
+    } catch (e) {}
+  });
+  if (own) {
+    row("🗄️", p.archived ? "Desarquivar" : "Arquivar", async () => {
+      await toggleGroupFlag(p, "archived", !p.archived);
+      snackbar(p.archived ? "De volta ao feed 🌻" : "Arquivado 🗄️ (Configurações → Arquivados)");
+    });
+    row("🙈", p.hideLikes ? "Reexibir número de curtidas" : "Ocultar número de curtidas", async () => {
+      await toggleGroupFlag(p, "hideLikes", !p.hideLikes);
+    });
+    row("💬", p.commentsOff ? "Ativar comentários" : "Desativar comentários", async () => {
+      await toggleGroupFlag(p, "commentsOff", !p.commentsOff);
+    });
+    row("✏️", "Editar legenda", async () => {
+      const novo = prompt("Nova legenda:", p.caption || "");
+      if (novo === null) return;
+      for (const it of groupOf(p)) { it.caption = novo.trim(); it.updatedAt = Date.now(); it.pendingSync = true; await idbPut(it); }
+      render(); if (window.GaleriaSync) GaleriaSync.flush();
+      snackbar("Legenda atualizada 🌻");
+    });
+    row("📌", p.pinned ? "Desafixar do topo" : "Fixar no topo", async () => {
+      if (!p.pinned && groupCarousel(items.filter((i) => i.author === profile.role && i.pinned && !i.deleted && !i.archived)).length >= 3) {
+        snackbar("Máximo de 3 fixados 📌 Desafixe um antes."); return;
+      }
+      await toggleGroupFlag(p, "pinned", !p.pinned, { pinnedAt: !p.pinned ? Date.now() : 0 });
+      snackbar(p.pinned ? "Desafixado" : "Fixado no topo 📌");
+    });
+    row("🗑️", "Excluir", async () => {
+      if (!confirm("Excluir esta publicação" + (groupOf(p).length > 1 ? " (carrossel inteiro)" : "") + "?")) return;
+      for (const it of groupOf(p)) {
+        it.deleted = true; it.updatedAt = Date.now(); it.pendingSync = true;
+        await idbPut(it);
+      }
+      render(); if (window.GaleriaSync) GaleriaSync.flush();
+      snackbar("Excluído.");
+    }, true);
+  }
+  $("sheetBackdrop").hidden = false;
+  $("postMenuSheet").hidden = false;
+  history.pushState({ postMenu: true }, "");
+}
+function closePostMenu(fromPop) {
+  $("postMenuSheet").hidden = true;
+  if ($("publishSheet").hidden && $("profileSheet").hidden && $("cropSheet").hidden)
+    $("sheetBackdrop").hidden = true;
+  if (!fromPop && history.state && history.state.postMenu) history.back();
+}
+/* ---- Configurações e atividade ---- */
+function openCfg() {
+  const prefs = galeriaPrefs();
+  $("prefBell").checked = prefs.bell; $("prefEmail").checked = prefs.email;
+  const it = profileItem(profile.role);
+  $("cfgBioInput").value = (it && it.bio) || "";
+  const mine = items.filter((i) => !i.deleted && i.author === profile.role);
+  $("cfgSavedValue").textContent = groupCarousel(mine.filter((i) => i.favorite && !i.archived)).length || "";
+  $("cfgArchivedValue").textContent = groupCarousel(mine.filter((i) => i.archived)).length || "";
+  $("cfgPanel").hidden = false;
+  history.pushState({ cfg: true }, "");
+}
+function closeCfg(fromPop) {
+  $("cfgPanel").hidden = true;
+  if (!fromPop && history.state && history.state.cfg) history.back();
+}
+function renderActivity() {
+  const box = $("cfgActivity"); box.innerHTML = "";
+  const mine = items.filter((i) => !i.deleted && i.author === profile.role &&
+    ["photo", "text", "story", "like", "comment", "chat"].includes(i.type))
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 30);
+  if (!mine.length) { box.textContent = "Nenhuma atividade ainda 🌻"; return; }
+  const labels = { photo: "📷 publicou foto", text: "✍️ publicou texto", story: "⭕ postou story",
+    like: "🌻 curtiu", comment: "💬 comentou", chat: "💬 mandou mensagem" };
+  mine.forEach((i) => {
+    const row = document.createElement("div"); row.className = "cfg-act";
+    const t = document.createElement("span"); t.textContent = labels[i.type] || i.type;
+    const when = document.createElement("small"); when.textContent = timeAgo(i.createdAt, i.date);
+    row.append(t, when); box.appendChild(row);
+  });
+}
+function cfgAction(action) {
+  const expand = (id) => { const el = $(id); el.hidden = !el.hidden; return el; };
+  if (action === "central") { closeCfg(); openProfile(false); }
+  else if (action === "edit") expand("cfgEdit");
+  else if (action === "saved") { closeCfg(); profileWho = profile.role; profileTab = "favs"; setView("profile"); }
+  else if (action === "archived") { closeCfg(); profileWho = profile.role; profileTab = "archived"; setView("profile"); }
+  else if (action === "activity") { const el = expand("cfgActivity"); if (!el.hidden) renderActivity(); }
+  else if (action === "notif") expand("cfgNotif");
+  else if (action === "sound") { closeCfg(); if (typeof ambToggle === "function") ambToggle(); }
+  else if (action === "poesia") { closeCfg(); setView("home"); window.scrollTo({ top: 0, behavior: "smooth" }); }
+  else if (action === "privacy") expand("cfgPrivacy");
+  else if (action === "switch") { if (window.GaleriaSync) GaleriaSync.switchAccount(); }
+  else if (action === "update") {
+    if (confirm("Atualizar o app? Você sai da conta e entra de novo. Fotos e textos locais NÃO são apagados.")) updateApp();
+  }
+  else if (action === "logout") {
+    const pending = items.filter((i) => i.pendingSync).length;
+    if (!confirm("Sair da conta" + (profile.role ? " de " + profile.role : "") + "? Você voltará para a tela de login." +
+      (pending ? " " + pending + " item(ns) aguardando sincronizar sobem no próximo login." : "") +
+      " Fotos e textos NÃO são apagados.")) return;
+    closeCfg();
+    if (window.GaleriaSync) GaleriaSync.logout();
+  }
+}
+document.addEventListener("DOMContentLoaded", () => {
+  const on = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
+  on("cfgBack", "click", () => closeCfg());
+  on("postMenuCancel", "click", () => closePostMenu());
+  on("sheetBackdrop", "click", () => { if (!$("postMenuSheet").hidden) closePostMenu(); });
+  on("cfgBioSave", "click", saveBio);
+  on("cfgAvatarBtn", "click", () => $("avatarInput").click());
+  on("cfgNotifOpen", "click", () => { closeCfg(); openNotif(); });
+  on("igEditBtn", "click", () => { openCfg(); $("cfgEdit").hidden = false; });
+  on("igMusicPill", "click", () => { if (typeof ambToggle === "function") ambToggle(); });
+  on("igShareBtn", "click", async () => {
+    const text = "Nossa galeria Vitor & Lenara 🌻 (só vocês dois conseguem abrir 🔒)";
+    try {
+      if (navigator.share) await navigator.share({ title: "Vitor & Lenara 🌻", text, url: location.href });
+      else { await navigator.clipboard.writeText(text + " " + location.href); snackbar("Link copiado 🌻"); }
+    } catch (e) {}
+  });
+  document.querySelectorAll("[data-cfg]").forEach((b) =>
+    b.addEventListener("click", () => cfgAction(b.dataset.cfg)));
+  on("cfgSearch", "input", (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    document.querySelectorAll("[data-cfg]").forEach((b) => {
+      const hay = (b.textContent + " " + (b.dataset.search || "")).toLowerCase();
+      b.hidden = !!q && !hay.includes(q);
+    });
+    document.querySelectorAll(".cfg-sec").forEach((sec) => {
+      let el = sec.nextElementSibling, any = false;
+      while (el && !el.classList.contains("cfg-sec")) {
+        if (el.dataset && el.dataset.cfg && !el.hidden) any = true;
+        el = el.nextElementSibling;
+      }
+      sec.hidden = !!q && !any;
+    });
+  });
+  const savePrefs = () => {
+    try { localStorage.setItem("galeria-prefs", JSON.stringify({
+      bell: $("prefBell").checked, email: $("prefEmail").checked })); } catch (e) {}
+    updateNotifBadge();
+    snackbar("Notificações atualizadas 🔔");
+  };
+  on("prefBell", "change", savePrefs);
+  on("prefEmail", "change", savePrefs);
+});
