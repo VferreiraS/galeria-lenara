@@ -9,7 +9,7 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.svg">
-<link rel="stylesheet" href="../styles.css?v=31">
+<link rel="stylesheet" href="../styles.css?v=32">
 </head>
 <body class="locked">
 
@@ -36,7 +36,7 @@
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v31</p></div>
+  <p class="app-version">versão v32</p></div>
 </section>
 
 <div class="sky" aria-hidden="true">
@@ -82,6 +82,8 @@
   <section class="stories-wrap" aria-label="Stories">
     <div id="storyBar" class="story-bar"></div>
   </section>
+
+  <section id="poesiaCard" class="poesia-card glass" aria-label="Poesia do dia para Lenara" hidden></section>
 
   <div class="search-row">
     <label class="search-box">
@@ -341,8 +343,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="../firebase-config.js?v=31"></script>
-<script src="../firebase-sync.js?v=31"></script>
-<script src="../app.js?v=31"></script>
+<script src="../firebase-config.js?v=32"></script>
+<script src="../firebase-sync.js?v=32"></script>
+<script src="../poesias.js?v=32"></script>
+<script src="../app.js?v=32"></script>
 </body>
 </html>

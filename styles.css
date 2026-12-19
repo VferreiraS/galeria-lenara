@@ -532,3 +532,19 @@ body.locked .ambient-player{display:none!important}
 .amb-credits a{color:#ffe9a8}
 body.amb-open main{padding-bottom:calc(170px + env(safe-area-inset-bottom))}
 @media(max-width:420px){#ambVolume{display:none}}
+
+/* v32 poesia do dia para Lenara */
+.poesia-card{margin:10px 12px 4px;padding:18px;border-radius:20px;color:#fff8e6}
+.poesia-card[hidden]{display:none!important}
+.poesia-kicker{margin:0;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#ffe9a8;font-weight:700}
+.poesia-card h2{margin:6px 0 2px;font-size:22px}
+.poesia-meta{margin:0 0 10px;font-size:13px;opacity:.85}
+.poesia-texto{white-space:pre-wrap;font-size:18px;line-height:1.55;margin:0}
+.poesia-assinatura{margin:12px 0 0;font-weight:700;color:#ffe9a8}
+.poesia-progress{height:8px;border-radius:99px;background:rgba(255,248,230,.2);overflow:hidden;margin-top:14px}
+.poesia-progress i{display:block;height:100%;background:linear-gradient(90deg,#f5b921,#ffcf3f);border-radius:99px}
+.poesia-arquivo{margin-top:14px;font-size:14px}
+.poesia-arquivo summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700}
+.poesia-arquivo article{border-top:1px solid rgba(255,248,230,.18);padding:12px 0}
+.poesia-arquivo h3{margin:0 0 4px;font-size:15px}
+.poesia-arquivo p{white-space:pre-wrap;margin:0;line-height:1.5;opacity:.95}
