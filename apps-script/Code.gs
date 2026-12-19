@@ -182,7 +182,7 @@ function escaparHtml_(t) {
 }
 function artePoesia_(dados, indice) {
   var artes = (dados && dados.artes) || [];
-  if (!artes.length) return { titulo: 'Girassóis', url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9d/Vincent_van_Gogh_-_Sunflowers_-_VGM_F458.jpg/800px-Vincent_van_Gogh_-_Sunflowers_-_VGM_F458.jpg', credito: 'Girassóis, Vincent van Gogh (domínio público, via Wikimedia Commons)' };
+  if (!artes.length) return { titulo: 'Girassóis', url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9d/Vincent_van_Gogh_-_Sunflowers_-_VGM_F458.jpg/500px-Vincent_van_Gogh_-_Sunflowers_-_VGM_F458.jpg', credito: 'Girassóis, Vincent van Gogh (domínio público, via Wikimedia Commons)' };
   var i = ((indice % artes.length) + artes.length) % artes.length;
   return artes[i];
 }

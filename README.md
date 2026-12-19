@@ -192,3 +192,9 @@ crédito no e-mail e no site, sem contagem para a Lenara. A lista
 fica em `artes` dentro de `poesias.json`; a obra do dia é
 `artes[indice % 14]`. Modelo do e-mail: `email-poesia.html`
 ({{SAUDACAO}}/{{TITULO}}/{{TEXTO}}/{{ARTE_URL}}/{{ARTE_TITULO}}/{{ARTE_CREDITO}}).
+
+## v35 — Foto do e-mail corrigida 🖼️
+
+As URLs das artes usam thumbnail Wikimedia de **500px** (tamanho
+aceito; 800px retornava erro e a foto não carregava no Gmail).
+Todas as 14 obras testadas com resposta de imagem.
