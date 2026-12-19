@@ -3527,3 +3527,133 @@ document.addEventListener("DOMContentLoaded", () => {
     }catch(e){}
   },12000);
 })();
+
+/* ===== v49: mais animacoes de rolagem, sem lag =====
+   Progresso, chrome que encolhe, voltar-ao-topo girassol,
+   stagger (stories/grade/destaques/config/chat) e ceu em
+   parallax. So transform/opacity; 1 rAF por rolagem (passive),
+   IO p/ reveals, anti-flicker por chave vista (like/sync nao
+   reanima). Reduced-motion: nem liga. Isolado, nao toca
+   login/sync/feed. */
+(function () {
+  "use strict";
+  try {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    var clamp = function (v, a, b) { return v < a ? a : v > b ? b : v; };
+
+    /* --- progresso + voltar ao topo --- */
+    var bar = document.createElement("div");
+    bar.className = "fx49-progress"; bar.setAttribute("aria-hidden", "true");
+    document.body.appendChild(bar);
+    var topBtn = document.createElement("button");
+    topBtn.type = "button"; topBtn.className = "fx49-top";
+    topBtn.setAttribute("aria-label", "Voltar ao topo");
+    var flower = document.createElement("span");
+    flower.className = "fx49-flower"; flower.textContent = "🌻";
+    flower.setAttribute("aria-hidden", "true");
+    topBtn.appendChild(flower);
+    document.body.appendChild(topBtn);
+    topBtn.addEventListener("click", function () {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+
+    var sky = document.querySelector(".sky-svg");
+    var docH = 1, lastY = window.scrollY || 0, accDown = 0, accUp = 0, tick = false;
+    var measure = function () {
+      docH = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    };
+    measure();
+
+    var frame = function () {
+      tick = false;
+      var y = window.scrollY || 0;
+      var p = clamp(y / docH, 0, 1);
+      bar.style.transform = "scaleX(" + p.toFixed(4) + ")";
+      bar.classList.toggle("on", y > 40);
+      topBtn.classList.toggle("on", y > 900);
+      if (y > 900) flower.style.transform = "rotate(" + (p * 540).toFixed(1) + "deg)";
+      if (sky) {
+        sky.style.transform = "translate3d(0," + (-p * 34).toFixed(1) +
+          "px,0) rotate(" + (p * 5 - 2.5).toFixed(2) + "deg) scale(1.06)";
+      }
+      /* chrome encolhe descendo, volta subindo (com folga anti-tremida) */
+      var dy = y - lastY; lastY = y;
+      if (dy > 0) { accDown += dy; accUp = 0; } else if (dy < 0) { accUp -= dy; accDown = 0; }
+      var root = document.documentElement;
+      if (y < 420 || accUp > 26) root.classList.remove("fx49-compact");
+      else if (accDown > 80 && y > 620) root.classList.add("fx49-compact");
+    };
+    var onScroll = function () {
+      if (!tick) { tick = true; requestAnimationFrame(frame); }
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    var resizeTick = false;
+    window.addEventListener("resize", function () {
+      if (resizeTick) return; resizeTick = true;
+      requestAnimationFrame(function () { resizeTick = false; measure(); onScroll(); });
+    }, { passive: true });
+    frame();
+
+    /* --- stagger reveal com anti-flicker --- */
+    if (!("IntersectionObserver" in window)) return;
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { e.target.classList.add("fx49-in"); io.unobserve(e.target); }
+      });
+    }, { threshold: 0.12, rootMargin: "0px 0px -4% 0px" });
+    var chatBox = document.getElementById("chatMessages");
+    var ioChat = chatBox ? new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { e.target.classList.add("fx49-in"); ioChat.unobserve(e.target); }
+      });
+    }, { root: chatBox, threshold: 0.1 }) : null;
+
+    var keyOf = function (el) {
+      var img = el.querySelector("img");
+      var src = img ? (img.getAttribute("src") || "") : "";
+      return el.className.split(" ")[0] + "|" +
+        (src ? src.length + ":" + src.slice(0, 40) : el.textContent.trim().slice(0, 48));
+    };
+    var SEL = ".story-bubble,.search-thumb,.ig-hl,.cfg-row";
+    var scan = function () {
+      document.querySelectorAll(SEL).forEach(function (el, i) {
+        if (el.dataset.fx49) return;
+        el.dataset.fx49 = "1";
+        var k = keyOf(el);
+        if (seen.has(k)) return; /* re-render: entra assentado, sem piscar */
+        seen.add(k);
+        if (seen.size > 600) seen.delete(seen.values().next().value);
+        el.style.setProperty("--fx49-d", ((i % 9) * 45) + "ms");
+        el.classList.add("fx49-rv");
+        io.observe(el);
+      });
+      if (chatBox && ioChat) {
+        chatBox.querySelectorAll(".chat-msg").forEach(function (el) {
+          if (el.dataset.fx49) return;
+          el.dataset.fx49 = "1";
+          var k = "chat|" + el.textContent.trim().slice(0, 64);
+          if (seen.has(k)) return;
+          seen.add(k);
+          el.classList.add("fx49-rv");
+          ioChat.observe(el);
+        });
+      }
+      measure(); /* altura mudou com conteudo novo */
+    };
+    var scanQueued = false;
+    var queueScan = function () {
+      if (scanQueued) return; scanQueued = true;
+      requestAnimationFrame(function () { scanQueued = false; scan(); });
+    };
+    if ("MutationObserver" in window) {
+      ["storyBar", "gallery", "profileContent", "igHighlights", "chatMessages"]
+        .forEach(function (id) {
+          var host = document.getElementById(id);
+          if (host) new MutationObserver(queueScan)
+            .observe(host, { childList: true, subtree: id === "profileContent" });
+        });
+    }
+    scan();
+  } catch (e) { /* decorativo: nunca quebra o app */ }
+})();
