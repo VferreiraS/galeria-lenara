@@ -4,6 +4,19 @@
 - 🌻 **Galeria (app):** <https://vferreiras.github.io/galeria-lenara/app/>
 - 💻 **Repositório:** <https://github.com/VferreiraS/galeria-lenara>
 
+## v46 — Showcase tela cheia estilo Apple/TikTok ✨🌻
+
+- **Cena em tela cheia dentro do app** (sem landing nova): girassol
+  gigante no centro como "produto", girando/deslizando/zoom conforme
+  rola (scrub suave tipo GSAP, sem biblioteca e sem custo), texto
+  gigante **LENARA** atrás e **VITOR &** na frente, fundo Girassóis
+  com zoom/parallax e 4 atos de storytelling (boas-vindas, fotos,
+  poesia diária, só vocês dois) + botão Pular e barra de progresso.
+- **Feed**: parallax interno forte nas fotos/carrossel, entrada em
+  scrub dos posts e do cartão de poesia. Só `transform/opacity`;
+  `prefers-reduced-motion` vira cena estática de uma tela.
+- Login, sync, chat, carrossel, mapa e modo escuro intactos.
+
 ## v45 — Girassol 3D + efeitos premium dentro do app ✨🌻
 
 - **Parallax** na capa, no céu e na tela de login; **scroll reveal**

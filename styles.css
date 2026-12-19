@@ -813,3 +813,1005 @@ button{-webkit-tap-highlight-color:transparent}
   box-shadow:inset 0 -8px 14px rgba(0,0,0,.55),inset 0 6px 10px rgba(255,210,120,.35),0 10px 24px rgba(0,0,0,.35)}
 @media (max-width:560px){.hero-art .sunfx-flower{width:84px;height:84px}}
 @media (prefers-reduced-motion:reduce){.sunfx-flower{display:none}}
+
+
+/* ===== v46: showcase tela cheia estilo Apple/TikTok (produto girando no scroll) ===== */
+/* ============================================================
+   v46 · Showcase storytelling (Apple Watch Ultra x Van Gogh)
+   Cena tela cheia dentro do app: pintura + palavra gigante atrás,
+   girassol 3D central girando com o scroll, palavra na frente e
+   atos de texto embaixo. Colar no FIM do styles.css.
+
+   Contrato com o JS (todas opcionais, com padrão parado bonito):
+     na .showcase / .showcase-stage:
+       --bg-s     scale do fundo            (número, ex.: 1.12 -> 1.35)
+       --bg-y     parallax vertical do fundo (comprimento, ex.: -40px)
+       --back-x   deslocamento X de "LENARA"  (comprimento, ex.: -12vw)
+       --front-x  deslocamento X de "VITOR &" (comprimento, ex.: 12vw)
+       --word-o   opacidade das palavras      (0 a 1)
+       --fx/--fy  deslocamento da flor        (comprimento)
+       --fs       scale da flor               (número)
+       --fr       rotate da flor              (graus, ex.: 140deg)
+       --fry      rotateY da flor             (graus, ex.: -38deg)
+       --progress progresso da barra          (0 a 1; ou --bar-w em %)
+     em cada .showcase-act (inline no elemento):
+       --act-o    opacidade do ato            (0 a 1)
+       --act-y    deslocamento Y do ato       (comprimento)
+   Sem JS: ato 0 visível, cena estática e legível.
+   Só transform/opacity animados pelo scroll (sem transition:
+   o JS dirige quadro a quadro, transition só atrasaria).
+   ============================================================ */
+
+.showcase {
+  /* Paleta Van Gogh (mesma do :root, repetida p/ a cena ser autônoma) */
+  --sc-night: #14264c;
+  --sc-sky: #2e5aa8;
+  --sc-sun: #f5b921;
+  --sc-petal: #ffcf3f;
+  --sc-cream: #fff8e6;
+  /* Estado inicial (JS sobrescreve durante o scroll) */
+  --bg-s: 1.12;
+  --bg-y: 0px;
+  --back-x: 0px;
+  --front-x: 0px;
+  --word-o: 1;
+  --fx: 0px;
+  --fy: 0px;
+  --fs: 1;
+  --fr: 0deg;
+  --fry: 0deg;
+  --progress: 0;
+
+  position: relative;
+  /* Tela cheia de verdade: escapa da coluna central do <main>
+     (max-width:980px + padding) sem precisar mudar o HTML. */
+  width: 100vw;
+  max-width: none;
+  margin-inline: calc(50% - 50vw);
+  height: 340dvh;
+  background: var(--sc-night);
+  color: var(--sc-cream);
+  /* Abaixo da topbar (z20) e da navegação inferior (z30) do app */
+  z-index: 5;
+}
+.showcase[hidden] { display: none !important; }
+
+.showcase-stage {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  overflow: hidden;
+  isolation: isolate;
+  /* Perspectiva do giro 3D da flor, centrada na altura dela */
+  perspective: 1100px;
+  perspective-origin: 50% 42%;
+  background:
+    radial-gradient(120% 90% at 50% 0%, var(--sc-sky) 0%, var(--sc-night) 58%, #0b1730 100%);
+}
+
+/* ---------- Fundo: pintura cover com zoom/parallax ---------- */
+.showcase-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 38%;
+  transform: translate3d(0, var(--bg-y), 0) scale(var(--bg-s));
+  filter: saturate(1.12) contrast(1.04) brightness(.94);
+  will-change: transform;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Véu: escurece topo/base p/ texto, vinheta nas bordas, respiro no centro */
+.showcase-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(11, 23, 48, .62) 0%, rgba(11, 23, 48, 0) 26%,
+      rgba(11, 23, 48, 0) 52%, rgba(11, 23, 48, .72) 88%, rgba(8, 17, 38, .92) 100%),
+    radial-gradient(115% 85% at 50% 42%, transparent 46%, rgba(8, 17, 38, .55) 100%);
+}
+/* Halo quente atrás da flor (sol do Van Gogh), pulso bem lento */
+.showcase-stage::before {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  top: 42%;
+  width: min(118vw, 720px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle,
+    rgba(255, 207, 63, .34) 0%, rgba(245, 185, 33, .16) 38%, transparent 68%);
+  animation: showcaseGlow 6s ease-in-out infinite alternate;
+}
+@keyframes showcaseGlow {
+  from { opacity: .65; }
+  to   { opacity: 1; }
+}
+
+/* ---------- Palavras gigantes (atrás / frente da flor) ---------- */
+.showcase-word {
+  position: absolute;
+  left: 50%;
+  z-index: 3;
+  margin: 0;
+  font-family: Roboto, system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  font-size: clamp(88px, 22vw, 360px);
+  font-weight: 900;
+  line-height: .92;
+  letter-spacing: -.02em;
+  white-space: nowrap;
+  text-transform: uppercase;
+  pointer-events: none;
+  user-select: none;
+  will-change: transform, opacity;
+}
+/* Atrás: só contorno, translúcida — a flor passa por cima dela */
+.showcase-word.back {
+  top: 24%;
+  color: rgba(255, 248, 230, .14);
+  -webkit-text-stroke: 2px rgba(255, 248, 230, .55);
+  opacity: calc(var(--word-o) * .95);
+  transform: translate(-50%, -50%) translateX(var(--back-x)) scaleY(1.12);
+}
+/* Frente: sólida creme com sombra funda — passa por cima da flor */
+.showcase-word.front {
+  top: 60%;
+  z-index: 5;
+  color: var(--sc-cream);
+  -webkit-text-stroke: 1px rgba(20, 38, 76, .18);
+  text-shadow:
+    0 3px 0 rgba(20, 38, 76, .35),
+    0 14px 34px rgba(8, 17, 38, .55),
+    0 30px 80px rgba(8, 17, 38, .45);
+  opacity: var(--word-o);
+  transform: translate(-50%, -50%) translateX(var(--front-x)) scaleY(1.12);
+}
+
+/* ---------- Flor central gigante (produto da cena) ---------- */
+.showcase-flower {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  z-index: 4;
+  /* 78vw no celular, teto de 440px; 60dvh protege telas baixas */
+  width: min(78vw, 440px, 60dvh);
+  aspect-ratio: 1;
+  pointer-events: none;
+  user-select: none;
+  transform-style: preserve-3d;
+  transform:
+    translate(-50%, -50%)
+    translate3d(var(--fx), var(--fy), 0)
+    rotate(var(--fr))
+    rotateY(var(--fry))
+    scale(var(--fs));
+  will-change: transform;
+}
+/* Sombra/halo no chão da cena, atrás das pétalas (sem filter no pai,
+   que achataria o 3D das pétalas) */
+.showcase-flower::before {
+  content: "";
+  position: absolute;
+  inset: 6% 2% -4%;
+  border-radius: 50%;
+  transform: translateZ(-70px);
+  background: radial-gradient(ellipse at 50% 62%,
+    rgba(8, 17, 38, .55) 0%, rgba(8, 17, 38, .22) 46%, transparent 70%);
+}
+/* O JS injeta .sunfx-flower aqui dentro: ela preenche o palco da flor
+   (no styles.css ela é absoluta com tamanho próprio p/ capa/login) */
+.showcase-flower .sunfx-flower {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: auto;
+}
+
+/* ---------- Atos de texto (storytelling embaixo) ---------- */
+.showcase-acts {
+  position: absolute;
+  z-index: 6;
+  left: 0;
+  right: 0;
+  /* Acima da navegação inferior do app + crédito + barra */
+  bottom: calc(var(--nav-h, 50px) + env(safe-area-inset-bottom) + 58px);
+  height: min(30dvh, 250px);
+  pointer-events: none;
+}
+.showcase-act {
+  --act-o: 0;
+  --act-y: 30px;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  text-align: center;
+  padding-inline: 22px;
+  opacity: var(--act-o);
+  transform: translate3d(0, var(--act-y), 0);
+  will-change: transform, opacity;
+}
+/* Sem JS (ou antes do 1º quadro), o ato de abertura já aparece */
+.showcase-act[data-act="0"] { --act-o: 1; --act-y: 0px; }
+
+.act-kicker {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: .34em;
+  text-transform: uppercase;
+  color: var(--sc-petal);
+  text-shadow: 0 2px 12px rgba(8, 17, 38, .8);
+}
+.showcase-act h3 {
+  margin: 0;
+  max-width: 14ch;
+  font-size: clamp(36px, 10vw, 68px);
+  font-weight: 900;
+  line-height: 1.02;
+  letter-spacing: -.03em;
+  color: var(--sc-cream);
+  text-wrap: balance;
+  text-shadow: 0 4px 22px rgba(8, 17, 38, .75), 0 18px 54px rgba(8, 17, 38, .5);
+}
+.showcase-act p:not(.act-kicker) {
+  margin: 12px 0 0;
+  max-width: 36ch;
+  font-size: clamp(15.5px, 4.2vw, 18px);
+  line-height: 1.5;
+  color: rgba(255, 248, 230, .94);
+  text-shadow: 0 2px 14px rgba(8, 17, 38, .85);
+}
+/* "Role para entrar" respirando, convidando o scroll */
+.showcase-act[data-act="0"] p:not(.act-kicker) {
+  animation: showcaseHint 2.2s ease-in-out infinite;
+}
+@keyframes showcaseHint {
+  0%, 100% { transform: translateY(0); opacity: .85; }
+  50%      { transform: translateY(5px); opacity: 1; }
+}
+
+/* ---------- Pular (glass) ---------- */
+.showcase-skip {
+  position: absolute;
+  z-index: 7;
+  /* Abaixo da topbar sticky do app */
+  top: calc(84px + env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  min-height: 44px;
+  padding: 10px 18px;
+  border: 1px solid rgba(255, 248, 230, .38);
+  border-radius: 999px;
+  background: rgba(20, 38, 76, .42);
+  -webkit-backdrop-filter: blur(14px) saturate(1.5);
+  backdrop-filter: blur(14px) saturate(1.5);
+  box-shadow: 0 8px 24px rgba(8, 17, 38, .35), inset 0 1px 0 rgba(255, 248, 230, .25);
+  color: var(--sc-cream);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: .02em;
+  cursor: pointer;
+  transition: transform .18s ease, background .18s ease;
+}
+.showcase-skip:hover { background: rgba(46, 90, 168, .55); }
+.showcase-skip:active { transform: scale(.95); }
+.showcase-skip:focus-visible {
+  outline: 3px solid var(--sc-petal);
+  outline-offset: 3px;
+}
+
+/* ---------- Crédito da pintura ---------- */
+.showcase-credit {
+  position: absolute;
+  z-index: 7;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--nav-h, 50px) + env(safe-area-inset-bottom) + 20px);
+  margin: 0;
+  padding-inline: 16px;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  color: rgba(255, 248, 230, .78);
+  text-shadow: 0 1px 8px rgba(8, 17, 38, .9);
+  pointer-events: none;
+}
+
+/* ---------- Barra de progresso da cena ---------- */
+.showcase-progress {
+  position: absolute;
+  z-index: 7;
+  left: max(18px, env(safe-area-inset-left));
+  right: max(18px, env(safe-area-inset-right));
+  bottom: calc(var(--nav-h, 50px) + env(safe-area-inset-bottom) + 10px);
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 248, 230, .2);
+  box-shadow: inset 0 1px 2px rgba(8, 17, 38, .45);
+  overflow: hidden;
+  pointer-events: none;
+}
+.showcase-progress span,
+#showcaseBar {
+  display: block;
+  height: 100%;
+  /* JS: --progress (0 a 1), --bar-w (%) ou width inline — todos servem */
+  width: var(--bar-w, calc(var(--progress) * 100%));
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--sc-sun), var(--sc-petal));
+  box-shadow: 0 0 12px rgba(245, 185, 33, .65);
+  will-change: width;
+}
+
+/* ---------- Desktop: cena continua tela cheia, texto respira ---------- */
+@media (min-width: 900px) {
+  .showcase-word { font-size: clamp(120px, 22vw, 380px); }
+  .showcase-word.back { top: 26%; }
+  .showcase-word.front { top: 62%; }
+  .showcase-acts { bottom: calc(var(--nav-h, 50px) + env(safe-area-inset-bottom) + 66px); }
+  .showcase-act h3 { max-width: 18ch; }
+  .showcase-skip { top: calc(92px + env(safe-area-inset-top)); right: 28px; }
+  .showcase-progress { left: 50%; right: auto; width: min(420px, 60vw); transform: translateX(-50%); }
+}
+
+/* Telas baixas / paisagem: flor e palavras encolhem, ato não some */
+@media (max-height: 540px) {
+  .showcase-flower { width: min(52dvh, 440px); top: 40%; }
+  .showcase-word { font-size: clamp(64px, 17vw, 200px); }
+  .showcase-word.back { top: 22%; }
+  .showcase-word.front { top: 56%; }
+  .showcase-acts { height: 34dvh; }
+  .showcase-act h3 { font-size: clamp(26px, 6vw, 40px); }
+  .showcase-act p:not(.act-kicker) { margin-top: 6px; font-size: 14.5px; }
+  .showcase-skip { top: calc(76px + env(safe-area-inset-top)); }
+}
+
+/* ---------- Modo escuro: noite mais funda, sol continua aceso ---------- */
+html[data-theme="dark"] .showcase { background: #050b1d; }
+html[data-theme="dark"] .showcase-stage {
+  background: radial-gradient(120% 90% at 50% 0%, #132a57 0%, #050b1d 62%, #020612 100%);
+}
+html[data-theme="dark"] .showcase-bg {
+  filter: saturate(1.02) contrast(1.05) brightness(.7);
+}
+html[data-theme="dark"] .showcase-shade {
+  background:
+    linear-gradient(180deg, rgba(2, 6, 18, .78) 0%, rgba(2, 6, 18, .1) 28%,
+      rgba(2, 6, 18, .08) 50%, rgba(2, 6, 18, .85) 88%, rgba(2, 6, 18, .96) 100%),
+    radial-gradient(115% 85% at 50% 42%, transparent 42%, rgba(2, 6, 18, .68) 100%);
+}
+html[data-theme="dark"] .showcase-word.back {
+  color: rgba(255, 207, 63, .08);
+  -webkit-text-stroke-color: rgba(255, 207, 63, .5);
+}
+html[data-theme="dark"] .showcase-skip {
+  background: rgba(5, 11, 29, .55);
+  border-color: rgba(255, 207, 63, .4);
+}
+html[data-theme="dark"] .showcase-skip:hover { background: rgba(19, 42, 87, .65); }
+
+/* Transparência reduzida: glass vira sólido, véu mais fechado */
+@media (prefers-reduced-transparency: reduce) {
+  .showcase-skip {
+    background: var(--sc-night);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .showcase-shade {
+    background: linear-gradient(180deg, rgba(11, 23, 48, .8), rgba(11, 23, 48, .35) 45%, rgba(8, 17, 38, .92));
+  }
+}
+
+/* ---------- Movimento reduzido: 1 tela estática, sem scroll longo ----
+   A cena vira um pôster: pintura parada, palavras centradas, flor
+   visível e imóvel (o styles.css esconde .sunfx-flower aqui; na
+   showcase ela é o produto, então volta — sem flutuar), só o ato 0. */
+@media (prefers-reduced-motion: reduce) {
+  .showcase { height: 100dvh; }
+  .showcase-stage { position: relative; height: 100%; }
+  .showcase-bg { transform: none; will-change: auto; }
+  .showcase-stage::before { animation: none; opacity: .8; }
+  .showcase-word { opacity: 1; will-change: auto; }
+  .showcase-word.back { transform: translate(-50%, -50%) scaleY(1.12); }
+  .showcase-word.front { transform: translate(-50%, -50%) scaleY(1.12); }
+  .showcase-flower {
+    transform: translate(-50%, -50%);
+    will-change: auto;
+  }
+  .showcase-flower .sunfx-flower { display: block; }
+  .showcase-flower .sunfx-in { animation: none; }
+  .showcase-act { display: none; transition: none; }
+  .showcase-act[data-act="0"] {
+    display: flex;
+    opacity: 1;
+    transform: none;
+  }
+  .showcase-act[data-act="0"] p:not(.act-kicker) { animation: none; }
+  .showcase-progress { display: none; }
+  .showcase-skip { transition: none; }
+}
+
+/* v46: girassol-produto gigante (escopo showcase) */
+/* ============================================================
+   Galeria Lenara v46 — Frente 5: girassol-produto 🌻
+   Substitui o bloco ".sunfx-*" da v45 no fim de styles.css.
+   Mesmo DOM gerado pelo app.js, sem elemento novo:
+     .showcase-flower .sunfx-flower > .sunfx-in >
+       .showcase-flower .sunfx-leaf.l + .sunfx-leaf.r
+       .showcase-flower .sunfx-petals.back  (18 × .sunfx-petal, --a = ângulo)
+       .showcase-flower .sunfx-petals.front (14 × .sunfx-petal, --a = ângulo)
+       .showcase-flower .sunfx-core
+   PRODUTO central gigante (pegada Apple Watch): a flor ocupa
+   100% do container — quem integra dimensiona o PALCO, ex.:
+     .showcase-flower .sunfx-stage{position:relative;width:min(86vw,560px);
+       aspect-ratio:1;margin-inline:auto}
+   NÃO pendurar direto em .hero-art/#authGate sem palco: em
+   100% ela cobre o hospedeiro inteiro (é o comportamento
+   pedido; o canto decorativo de 104/128px da v45 acabou).
+   Só transform/opacity nas animações (o brilho varre via
+   background-position, 1 pseudo-elemento); sem biblioteca,
+   sem imagem, sem custo. prefers-reduced-motion: flor parada
+   e visível (o JS já nem cria a flor nesse caso).
+   ============================================================ */
+
+.showcase-flower .sunfx-flower {
+  --sunfx-tip: #fff3b0;
+  --sunfx-petal-1: #ffe066;
+  --sunfx-petal-2: #ffcf3f;
+  --sunfx-petal-3: #f5a623;
+  --sunfx-petal-4: #d97b06;
+  --sunfx-back-1: #f7d154;
+  --sunfx-back-2: #eda51c;
+  --sunfx-back-3: #b85e04;
+  --sunfx-core-1: #a8742a;
+  --sunfx-core-2: #6b4514;
+  --sunfx-core-3: #3d2708;
+  --sunfx-leaf-1: #5d9136;
+  --sunfx-leaf-2: #2e5518;
+
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
+  pointer-events: none;
+  perspective: 1100px;
+  transform-style: preserve-3d;
+  /* Sem "contain: paint": ele cortaria o halo e a sombra,
+     que vazam de propósito para fora do palco. */
+}
+
+/* Sombra projetada no "chão": elipse difusa sob a flor,
+   encolhe/clareia quando ela sobe (mesmo relógio do float). */
+.showcase-flower .sunfx-flower::after {
+  content: "";
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  bottom: -4%;
+  height: 13%;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgb(20 12 0 / 52%) 0%,
+    rgb(20 12 0 / 28%) 45%,
+    transparent 72%
+  );
+  transform: translateZ(-90px);
+  animation: sunfxShadow 6.5s ease-in-out infinite alternate;
+}
+
+@keyframes sunfxShadow {
+  from {
+    opacity: 0.55;
+    transform: translateZ(-90px) scaleX(0.82);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateZ(-90px) scaleX(1.04);
+  }
+}
+
+/* Flutuação idle suave: sobe/desce, balança e vira um tico
+   em 3D, como produto flutuando em vitrine. */
+.showcase-flower .sunfx-in {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  will-change: transform;
+  animation: sunfxFloat 6.5s ease-in-out infinite alternate;
+}
+
+@keyframes sunfxFloat {
+  from {
+    transform: translateY(1.6%) rotate(-1.6deg) rotateX(3deg) rotateY(-4deg);
+  }
+
+  to {
+    transform: translateY(-1.8%) rotate(1.8deg) rotateX(-2deg) rotateY(4deg);
+  }
+}
+
+/* Halo dourado: brilho radial + raios cônicos girando bem
+   devagar atrás das pétalas (sol nascendo atrás da flor). */
+.showcase-flower .sunfx-in::before {
+  content: "";
+  position: absolute;
+  inset: -26%;
+  border-radius: 50%;
+  background:
+    radial-gradient(
+      circle,
+      rgb(255 214 90 / 55%) 0%,
+      rgb(245 185 33 / 30%) 38%,
+      rgb(245 185 33 / 10%) 58%,
+      transparent 72%
+    ),
+    repeating-conic-gradient(
+      from 0deg,
+      rgb(255 207 63 / 16%) 0deg 7deg,
+      transparent 7deg 16deg
+    );
+  -webkit-mask-image: radial-gradient(circle, #000 30%, transparent 70%);
+  mask-image: radial-gradient(circle, #000 30%, transparent 70%);
+  transform: translateZ(-70px);
+  animation: sunfxHalo 46s linear infinite;
+}
+
+@keyframes sunfxHalo {
+  0% {
+    transform: translateZ(-70px) rotate(0deg) scale(1);
+  }
+
+  50% {
+    transform: translateZ(-70px) rotate(180deg) scale(1.05);
+  }
+
+  100% {
+    transform: translateZ(-70px) rotate(360deg) scale(1);
+  }
+}
+
+/* Brilho varrendo: faixa de luz diagonal atravessando a flor
+   inteira de tempos em tempos (reflexo de vitrine). */
+.showcase-flower .sunfx-in::after {
+  content: "";
+  position: absolute;
+  inset: 4%;
+  border-radius: 50%;
+  background: linear-gradient(
+    112deg,
+    transparent 42%,
+    rgb(255 255 255 / 34%) 49%,
+    rgb(255 246 200 / 58%) 51%,
+    rgb(255 255 255 / 22%) 54%,
+    transparent 62%
+  );
+  background-size: 260% 260%;
+  background-position: 130% 130%;
+  mix-blend-mode: screen;
+  transform: translateZ(90px);
+  animation: sunfxShine 7.5s ease-in-out infinite;
+}
+
+@keyframes sunfxShine {
+  0%,
+  58% {
+    background-position: 130% 130%;
+    opacity: 0;
+  }
+
+  66% {
+    opacity: 1;
+  }
+
+  88%,
+  100% {
+    background-position: -40% -40%;
+    opacity: 0;
+  }
+}
+
+/* ---- Pétalas: duas camadas com profundidade real ----
+   Traseira: maior, mais escura e reclinada para trás
+   (rotateX positivo = ponta fugindo do espectador).
+   Dianteira: menor, clara e abraçando o miolo, pontas
+   viradas para a frente (rotateX negativo). */
+.showcase-flower .sunfx-petals {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+
+.showcase-flower .sunfx-petals.back {
+  --sunfx-cup: 26deg;
+
+  transform: translateZ(-34px) scale(1);
+}
+
+.showcase-flower .sunfx-petals.front {
+  --sunfx-cup: -13deg;
+
+  transform: translateZ(30px) scale(0.84);
+}
+
+.showcase-flower .sunfx-petal {
+  position: absolute;
+  left: 41.5%;
+  top: 1.5%;
+  width: 17%;
+  height: 48.5%;
+  transform-origin: 50% 100%;
+  transform: rotate(var(--a)) rotateX(var(--sunfx-cup, 16deg))
+    scaleY(var(--sunfx-sy, 1));
+  border-radius: 50% 50% 50% 50% / 68% 68% 32% 32%;
+  background:
+    /* luz na ponta */
+    radial-gradient(
+      ellipse 90% 42% at 50% 6%,
+      rgb(255 252 220 / 95%),
+      transparent 70%
+    ),
+    /* veio central claro, bordas em sombra (volume cilíndrico) */
+    linear-gradient(
+      90deg,
+      rgb(150 72 0 / 42%) 0%,
+      rgb(255 255 255 / 20%) 34%,
+      rgb(255 255 255 / 38%) 50%,
+      rgb(255 255 255 / 14%) 66%,
+      rgb(150 72 0 / 42%) 100%
+    ),
+    /* corpo: ponta clara → base queimada */
+    linear-gradient(
+      180deg,
+      var(--sunfx-tip) 0%,
+      var(--sunfx-petal-1) 26%,
+      var(--sunfx-petal-2) 55%,
+      var(--sunfx-petal-3) 82%,
+      var(--sunfx-petal-4) 100%
+    );
+  box-shadow:
+    inset 0 -14px 18px rgb(150 72 0 / 45%),
+    inset 3px 0 7px rgb(255 255 255 / 28%),
+    inset -3px 0 7px rgb(150 72 0 / 30%),
+    0 3px 7px rgb(90 45 0 / 30%);
+}
+
+/* Veio da pétala: risquinho central da base à ponta. */
+.showcase-flower .sunfx-petal::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 9%;
+  width: 7%;
+  height: 80%;
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    transparent,
+    rgb(190 105 0 / 34%) 35%,
+    rgb(190 105 0 / 46%) 100%
+  );
+  transform: translateX(-50%);
+}
+
+/* Variação orgânica sem JS: nem toda pétala é gêmea. */
+.showcase-flower .sunfx-petal:nth-child(2n) {
+  --sunfx-sy: 0.955;
+}
+
+.showcase-flower .sunfx-petal:nth-child(3n) {
+  --sunfx-sy: 1.03;
+}
+
+.showcase-flower .sunfx-petal:nth-child(4n) {
+  --sunfx-sy: 0.98;
+}
+
+/* Camada traseira: tom mais fundo/alaranjado, sombra maior
+   — é o contraste entre camadas que vende o 3D. */
+.showcase-flower .sunfx-petals.back .sunfx-petal {
+  background:
+    radial-gradient(
+      ellipse 90% 42% at 50% 6%,
+      rgb(255 240 190 / 80%),
+      transparent 70%
+    ),
+    linear-gradient(
+      90deg,
+      rgb(120 52 0 / 50%) 0%,
+      rgb(255 255 255 / 12%) 38%,
+      rgb(255 255 255 / 22%) 50%,
+      rgb(255 255 255 / 8%) 64%,
+      rgb(120 52 0 / 50%) 100%
+    ),
+    linear-gradient(
+      180deg,
+      var(--sunfx-back-1) 0%,
+      var(--sunfx-back-2) 52%,
+      var(--sunfx-back-3) 100%
+    );
+  box-shadow:
+    inset 0 -16px 20px rgb(110 48 0 / 55%),
+    inset 3px 0 7px rgb(255 255 255 / 16%),
+    inset -3px 0 7px rgb(110 48 0 / 38%),
+    0 5px 10px rgb(70 35 0 / 38%);
+}
+
+/* ---- Folhas: atrás de tudo, com veio e brilho ---- */
+.showcase-flower .sunfx-leaf {
+  position: absolute;
+  bottom: 2%;
+  width: 44%;
+  height: 21%;
+  border-radius: 100% 6px 100% 6px;
+  background:
+    linear-gradient(
+      115deg,
+      rgb(255 255 255 / 26%) 0%,
+      transparent 42%
+    ),
+    linear-gradient(120deg, var(--sunfx-leaf-1), var(--sunfx-leaf-2) 78%);
+  box-shadow:
+    inset 0 -10px 16px rgb(10 30 0 / 50%),
+    inset 0 5px 9px rgb(210 255 170 / 28%),
+    0 8px 16px rgb(15 35 0 / 38%);
+  transform: translateZ(-48px) rotate(-24deg) rotateX(18deg);
+}
+
+.showcase-flower .sunfx-leaf::before {
+  content: "";
+  position: absolute;
+  left: 6%;
+  top: 50%;
+  width: 88%;
+  height: 5%;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgb(220 255 185 / 55%),
+    rgb(220 255 185 / 12%)
+  );
+  transform: rotate(-4deg);
+  transform-origin: 0 50%;
+}
+
+.showcase-flower .sunfx-leaf.l {
+  left: -2%;
+}
+
+.showcase-flower .sunfx-leaf.r {
+  right: -2%;
+  transform: translateZ(-48px) rotate(24deg) rotateX(18deg) scaleX(-1);
+}
+
+/* ---- Miolo: disco texturizado de sementes, bem à frente ----
+   Três grades de pontinhos desencontradas (semente de verdade
+   não é grade perfeita) sobre base radial quente, anel de
+   luz na borda e sombra interna embaixo. */
+.showcase-flower .sunfx-core {
+  position: absolute;
+  inset: 30%;
+  border-radius: 50%;
+  transform: translateZ(58px);
+  background:
+    radial-gradient(rgb(30 18 2 / 92%) 1.6px, transparent 2.3px) 0 0 / 9px 9px,
+    radial-gradient(rgb(255 196 92 / 55%) 1.1px, transparent 1.8px) 4px 5px /
+      9px 9px,
+    radial-gradient(rgb(46 28 5 / 85%) 1.3px, transparent 2px) 2px 7px / 13px
+      13px,
+    radial-gradient(
+      circle at 38% 32%,
+      var(--sunfx-core-1) 0%,
+      var(--sunfx-core-2) 54%,
+      var(--sunfx-core-3) 100%
+    );
+  box-shadow:
+    inset 0 -16px 24px rgb(0 0 0 / 62%),
+    inset 0 10px 16px rgb(255 210 120 / 38%),
+    inset 0 0 0 3px rgb(255 190 80 / 22%),
+    0 16px 34px rgb(60 32 0 / 48%),
+    0 4px 10px rgb(60 32 0 / 40%);
+}
+
+/* Anel de florzinhas abertas na borda do miolo. */
+.showcase-flower .sunfx-core::before {
+  content: "";
+  position: absolute;
+  inset: 1.5%;
+  border-radius: 50%;
+  background: repeating-conic-gradient(
+    rgb(255 176 46 / 85%) 0deg 3deg,
+    rgb(160 92 14 / 85%) 3deg 6deg
+  );
+  -webkit-mask-image: radial-gradient(
+    circle,
+    transparent 76%,
+    #000 82%,
+    #000 94%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(
+    circle,
+    transparent 76%,
+    #000 82%,
+    #000 94%,
+    transparent 100%
+  );
+}
+
+/* Reflexo de luz no miolo (o "verniz" do produto). */
+.showcase-flower .sunfx-core::after {
+  content: "";
+  position: absolute;
+  left: 16%;
+  top: 8%;
+  width: 46%;
+  height: 30%;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgb(255 238 190 / 65%),
+    transparent 70%
+  );
+  transform: rotate(-18deg);
+}
+
+/* Palco pequeno (ex.: miniatura): alivia sombra/halo para
+   não virar borrão — a flor continua 100% do container. */
+@media (max-width: 560px) {
+  .showcase-flower .sunfx-in::before {
+    inset: -18%;
+  }
+
+  .showcase-flower .sunfx-flower::after {
+    bottom: -2%;
+    height: 10%;
+  }
+}
+
+/* Movimento reduzido: produto parado, ainda bonito. */
+@media (prefers-reduced-motion: reduce) {
+  .showcase-flower .sunfx-in,
+  .showcase-flower .sunfx-in::before,
+  .showcase-flower .sunfx-in::after,
+  .showcase-flower .sunfx-flower::after {
+    animation: none;
+  }
+
+  .showcase-flower .sunfx-in::after {
+    display: none;
+  }
+}
+
+/* v46: parallax forte feed/poesia */
+
+/* ============================================================
+   v46 · Frente 4 — Parallax forte no feed + poesia
+   COLAR NO FIM de styles.css (depois do bloco v44/v45).
+   Par do feed-fx.js (colar no fim de app.js).
+   - Tudo gated em html.fx46-on (classe posta pelo JS só se
+     NÃO houver prefers-reduced-motion): sem JS / com reduced
+     o app fica exatamente como na v45.
+   - Só transform/opacity. Nenhum listener em mídia: clique,
+     duplo toque (like-burst) e lightbox intactos.
+   - Classes reais (v45): #gallery.feed > article.post-card >
+     .post-head + (.post-media>img+.like-burst |
+     .carousel>.carousel-track>.carousel-slide>img |
+     .post-text) + .post-actions + .post-caption;
+     #poesiaCard.poesia-card.glass > .poesia-arte>img.
+     .month-title existe só no CSS (nenhum nó é criado hoje);
+     regra pronta para quando ele aparecer no #gallery.
+   ============================================================ */
+
+/* --- Neutraliza o reveal binário da v44 nos itens do scrub ---
+   .fx-reveal tem transition de transform/opacity (.65s): sem
+   isto cada frame do scrub seria suavizado/atrasado pela
+   transição e o parallax "arrastaria". Inline do JS já vence
+   opacity/transform da classe; aqui só matamos a transition.
+   Especificidade (0,3,0)/(1,1,0) > .fx-reveal/.fx-tilt. */
+html.fx46-on #gallery.feed .post-card.fx46,
+html.fx46-on #gallery .month-title.fx46,
+html.fx46-on #poesiaCard.fx46 { transition: none; }
+
+/* --- Recorte das camadas de parallax ---
+   .post-media já é overflow:hidden (regra .post-card,.post-media,
+   .feed). .carousel-slide NÃO era: sem recorte a img em scale
+   vazaria sobre o slide vizinho. O scroll-snap é do
+   .carousel-track (flex), não do slide: recortar o slide não
+   quebra o carrossel horizontal. */
+html.fx46-on #gallery.feed .carousel-slide { overflow: hidden; }
+html.fx46-on #poesiaCard .poesia-arte { overflow: hidden; } /* já era; explícito */
+
+/* --- Base das imagens: scale 1.18 (folga p/ translateY) ---
+   O JS sobrescreve inline com translate3d+scale a cada frame;
+   esta base evita "pop" de zoom no primeiro frame e cobre o
+   instante entre render e scan do MutationObserver.
+   Folga vertical = (1.18-1)/2 = 9% da altura; o JS usa no
+   máximo 7,5% — nunca aparece borda/fundo. */
+html.fx46-on #gallery.feed .post-media img,
+html.fx46-on #gallery.feed .carousel-slide img {
+  transform: scale(1.18);
+  transform-origin: 50% 50%;
+  backface-visibility: hidden;
+}
+/* Arte da poesia: zoom um pouco maior (quadro mais baixo) */
+html.fx46-on #poesiaCard .poesia-arte img {
+  transform: scale(1.22);
+  transform-origin: 50% 50%;
+  backface-visibility: hidden;
+}
+/* Post só de texto: sem scale (não cortar a caligrafia),
+   só um deslize curto contra a rolagem, via JS. */
+html.fx46-on #gallery.feed .post-text { backface-visibility: hidden; }
+
+/* will-change SÓ no que está perto da viewport (.fx46-live é
+   posto/tirado pelo IntersectionObserver do JS): dezenas de
+   cards fora da tela não viram camadas de GPU à toa. */
+html.fx46-on .fx46-live .post-media img,
+html.fx46-on .fx46-live .carousel-slide img,
+html.fx46-on .fx46-live .poesia-arte img { will-change: transform; }
+html.fx46-on #gallery .month-title.fx46-live { will-change: transform, opacity; }
+
+/* --- Poesia: fundo/glow em parallax ---
+   Camada ::before (não existia) com o brilho dourado; o JS
+   move --fx46-py conforme a posição do card na viewport.
+   Não mexemos no background do card: ele é .glass (background
+   !important) e o spotlight da v44 já perdia para ele.
+   pointer-events:none = não rouba clique do arquivo/summary. */
+html.fx46-on #poesiaCard.fx46 { position: relative; overflow: hidden; }
+html.fx46-on #poesiaCard.fx46::before {
+  content: "";
+  position: absolute;
+  inset: -18% 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(340px circle at var(--mx, 50%) var(--my, 50%),
+      rgba(255, 207, 63, .20), transparent 65%),
+    radial-gradient(520px circle at 85% 0%,
+      rgba(127, 178, 229, .16), transparent 60%);
+  transform: translate3d(0, var(--fx46-py, 0px), 0);
+  backface-visibility: hidden;
+}
+html.fx46-on #poesiaCard.fx46-live::before { will-change: transform; }
+/* conteúdo acima do glow (::before absoluto pintaria sobre o texto) */
+html.fx46-on #poesiaCard.fx46 > * { position: relative; z-index: 1; }
+
+/* Título do mês gigante deslizando na horizontal (JS):
+   sem quebra de linha nova nem scroll horizontal da página
+   (html,body já têm overflow-x:clip). */
+html.fx46-on #gallery .month-title.fx46 { backface-visibility: hidden; }
+
+/* --- Reduced motion: cinto e suspensório ---
+   O JS nem liga (não põe .fx46-on); se o usuário trocar a
+   preferência com o app aberto, o JS desmonta e isto garante
+   o estado final mesmo se sobrar classe/inline. */
+@media (prefers-reduced-motion: reduce) {
+  html.fx46-on #gallery.feed .post-media img,
+  html.fx46-on #gallery.feed .carousel-slide img,
+  html.fx46-on #poesiaCard .poesia-arte img,
+  html.fx46-on #gallery .month-title.fx46 { transform: none !important; }
+  html.fx46-on #poesiaCard.fx46::before { display: none; }
+  html.fx46-on .fx46-live .post-media img,
+  html.fx46-on .fx46-live .carousel-slide img,
+  html.fx46-on .fx46-live .poesia-arte img,
+  html.fx46-on #gallery .month-title.fx46-live { will-change: auto; }
+}
+
