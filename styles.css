@@ -482,7 +482,7 @@ main{max-width:470px;margin:0 auto;padding:0}
 .auth-card h2{font-family:'Grand Hotel',cursive;font-weight:400;font-size:38px}
 @media (prefers-reduced-transparency:reduce){.glass,.bottom-nav,.sheet,.auth-card,.post{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(20,38,76,.97)!important}}
 
-/* ---------- v26: layout responsivo + localização + Spotify ---------- */
+/* ---------- layout responsivo + localização ---------- */
 *,*::before,*::after{box-sizing:border-box}
 html,body{width:100%;max-width:100%;overflow-x:clip}
 body{min-height:100dvh}
@@ -508,42 +508,10 @@ main{width:min(470px,100%);max-width:min(470px,100%);margin-inline:auto}
 .profile-view .place-link{color:#2e5aa8}
 .location-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}
 .location-btn{color:var(--ink);background:rgba(245,185,33,.25)}
-.spotify-embed{margin:10px 12px 4px;border-radius:14px;overflow:hidden;background:#121212}
-.spotify-embed iframe{width:100%;border:0;display:block;border-radius:14px}
-.spotify-open{display:block;padding:9px 12px;color:#1ed760;font-weight:800;text-decoration:none;font-size:14px}
-.profile-spotify{margin:14px 0 2px}
-.profile-spotify .spotify-embed{margin:0}
-.spotify-edit{margin-top:12px;padding:12px;border:1.5px solid #f0dfae;border-radius:16px;background:rgba(255,248,230,.7)}
-.spotify-edit .field{margin-top:0}
-.spotify-edit .chip-btn{margin-top:10px;color:var(--ink);background:rgba(245,185,33,.3)}
 @media(max-width:560px){
   main{width:100%}
   .profile-view{margin:8px}
   .field-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 }
 
-/* v27 playlist padrão */
-.home-spotify{margin:4px 12px 14px;border-radius:16px;background:rgba(18,18,18,.55);border:1px solid rgba(30,215,96,.35);overflow:hidden}
-.home-spotify summary{cursor:pointer;padding:13px 16px;font-weight:800;color:#fff8e6;min-height:44px}
-.home-spotify .spotify-embed{margin:0 10px 10px}
-.spotify-title{margin:0 0 8px;font-weight:800;color:var(--ink)}
-
-/* v28 Spotify completo com Premium */
-.spotify-note{margin:0;padding:10px 14px;color:#e6efff;font-size:13.5px;line-height:1.45}
-.spotify-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:0 12px 12px}
-.spotify-login-btn{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:999px;background:#1ed760;color:#000;font-weight:900;text-decoration:none}
-.spotify-actions .spotify-open{padding:10px 6px}
-.home-spotify .spotify-embed iframe{height:480px}
-
-/* v29 mini-player Spotify persistente (som ambiente) */
-main{padding-bottom:calc(178px + env(safe-area-inset-bottom))}
-.home-spotify-cta{padding:14px 16px;color:#fff8e6}
-.home-spotify-cta p{margin:0 0 12px;line-height:1.45}
-.ambient-player{position:fixed;left:8px;right:8px;bottom:calc(58px + env(safe-area-inset-bottom));z-index:35;width:min(454px,calc(100vw - 16px));margin-inline:auto;border-radius:18px;overflow:hidden;background:rgba(10,16,34,.92);border:1px solid rgba(30,215,96,.45);box-shadow:0 16px 40px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.25);backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%)}
-.ambient-head{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 14px;min-height:44px}
-.ambient-title{flex:1;min-width:0;color:#fff8e6;font-weight:800;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ambient-toggle{flex:none;min-height:44px;padding:0 16px;border:0;border-radius:999px;background:#1ed760;color:#000;font-weight:900;cursor:pointer}
-.ambient-body iframe{width:100%;height:min(480px,52dvh);border:0;display:block;background:#121212;transition:height .3s ease}
-.ambient-player.minimized .ambient-body iframe{height:80px}
-.ambient-player.minimized .spotify-note,.ambient-player.minimized .spotify-actions{display:none}
-@media (prefers-reduced-motion:reduce){.ambient-body iframe{transition:none}}
+main{padding-bottom:calc(86px + env(safe-area-inset-bottom))}

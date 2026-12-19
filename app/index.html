@@ -9,7 +9,7 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.svg">
-<link rel="stylesheet" href="../styles.css?v=29">
+<link rel="stylesheet" href="../styles.css?v=30">
 </head>
 <body class="locked">
 
@@ -36,7 +36,7 @@
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v29</p></div>
+  <p class="app-version">versão v30</p></div>
 </section>
 
 <div class="sky" aria-hidden="true">
@@ -90,10 +90,6 @@
     </label>
   </div>
 
-  <div class="home-spotify home-spotify-cta">
-    <p>🎧 <strong>Nossa playlist</strong> virou som ambiente: fica no mini-player aqui embaixo, tocando o tempo todo enquanto vocês navegam.</p>
-    <button id="ambientExpandHome" class="spotify-login-btn" type="button">Abrir nossa playlist</button>
-  </div>
 
   <section id="gallery" aria-live="polite"></section>
 
@@ -115,14 +111,6 @@
       <button id="editAvatarBtn" class="chip-btn" type="button" hidden>📷 Foto de perfil</button>
       <input id="avatarInput" type="file" accept="image/*" hidden>
       <button id="profileMessageBtn" class="chip-btn" type="button" hidden>💬 Mensagem</button>
-    </div>
-    <div id="profileSpotifyBox" class="profile-spotify" hidden></div>
-    <div id="spotifyEditRow" class="spotify-edit" hidden>
-      <label class="field">🎧 Nossa música / playlist no Spotify
-        <input id="spotifyProfileInput" type="url" inputmode="url" placeholder="Cole o link do Spotify (música ou playlist)">
-      </label>
-      <button id="spotifyProfileSave" class="chip-btn" type="button">Salvar Spotify</button>
-      <p class="pane-note">Sem login nem senha: só o link público, tocando dentro do app.</p>
     </div>
     <div class="profile-switch" role="tablist" aria-label="Ver perfil">
       <button id="viewVitor" type="button">Vitor</button>
@@ -150,21 +138,6 @@
   </footer>
 </main>
 
-<aside id="ambientPlayer" class="ambient-player minimized" aria-label="Nossa playlist no Spotify — som ambiente">
-  <div class="ambient-head">
-    <span class="ambient-title">🎧 Nossa playlist · som ambiente</span>
-    <button id="ambientToggle" class="ambient-toggle" type="button" aria-expanded="false" aria-controls="ambientBody">Expandir</button>
-  </div>
-  <div id="ambientBody" class="ambient-body">
-    <iframe id="ambientFrame" src="https://open.spotify.com/embed/playlist/6IDE81OurG5dVzggM6gauu?utm_source=generator" title="Nossa playlist no Spotify — som ambiente do app" loading="eager"
-      allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>
-    <p class="spotify-note">▶️ Toque no play <strong>uma vez</strong> (o navegador não deixa tocar sozinho) e a música continua entre Início, Buscar, Perfil e Chat, sem reiniciar. Para ouvir <strong>completa</strong>, entre com <strong>Spotify Premium</strong>; sem login, o Spotify mostra só prévia de 30s. Volume: botões do aparelho ou dentro do player expandido. Desligue o 🎵 do topo para não misturar com o som ambiente gerado.</p>
-    <div class="spotify-actions">
-      <a class="spotify-login-btn" href="https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2Fplaylist%2F6IDE81OurG5dVzggM6gauu" target="_blank" rel="noopener noreferrer">Entrar no Spotify</a>
-      <a class="spotify-open" href="https://open.spotify.com/playlist/6IDE81OurG5dVzggM6gauu" target="_blank" rel="noopener noreferrer">🎧 Abrir playlist</a>
-    </div>
-  </div>
-</aside>
 
 <nav class="bottom-nav" aria-label="Navegação principal">
   <button id="tabHome" class="nav-item active" type="button"><span class="nav-icon" aria-hidden="true">🏠</span><span>Início</span></button>
@@ -242,9 +215,6 @@
       <button id="useLocationBtn" class="chip-btn location-btn" type="button">📍 Usar minha localização</button>
       <span id="locationStatus" class="pane-note">Opcional — só vocês dois veem.</span>
     </div>
-    <label class="field">🎧 Música no Spotify (opcional)
-      <input id="photoSpotifyInput" type="url" inputmode="url" placeholder="Cole o link da música/playlist do Spotify">
-    </label>
   </div>
 
   <div id="textPane" hidden>
@@ -259,9 +229,6 @@
         <input id="textDateInput" type="date">
       </label>
     </div>
-    <label class="field">🎧 Música no Spotify (opcional)
-      <input id="textSpotifyInput" type="url" inputmode="url" placeholder="Cole o link da música/playlist do Spotify">
-    </label>
   </div>
 
   <div id="storyPane" hidden>
@@ -364,8 +331,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="../firebase-config.js?v=29"></script>
-<script src="../firebase-sync.js?v=29"></script>
-<script src="../app.js?v=29"></script>
+<script src="../firebase-config.js?v=30"></script>
+<script src="../firebase-sync.js?v=30"></script>
+<script src="../app.js?v=30"></script>
 </body>
 </html>
