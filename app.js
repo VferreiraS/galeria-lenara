@@ -310,6 +310,12 @@ function poesiaDoDia() {
   const indice = Math.round((hoje - inicio) / 86400000);
   return { dados, indice, hoje: dataCuiaba() };
 }
+function artePoesia(indice) {
+  const artes = (window.POESIAS_365 && window.POESIAS_365.artes) || [];
+  if (!artes.length) return null;
+  const i = ((indice % artes.length) + artes.length) % artes.length;
+  return artes[i];
+}
 let poesiaPublicadaEm = "";
 async function publicarPoesiaDoDia() {
   const info = poesiaDoDia();
@@ -320,9 +326,10 @@ async function publicarPoesiaDoDia() {
   const id = "poesia-" + info.hoje;
   if (items.some((i) => i.id === id)) return; // já sincronizada, sem duplicar
   const p = info.dados.poesias[info.indice];
+  const arte = artePoesia(info.indice);
   const item = { ...baseItem("text"), id,
     caption: "Para Lenara 🌻",
-    text: "🌻 " + p.titulo + "\n\n" + p.texto + "\n\n— Vitor, para Lenara 💛",
+    text: "🌻 " + p.titulo + "\n\n" + p.texto + "\n\n— Vitor, para Lenara 💛" + (arte ? "\n\n🎨 " + arte.credito : ""),
     date: info.hoje, author: "Vitor",
     createdAt: Date.parse(info.hoje + "T05:00:00-04:00") || Date.now() };
   items.push(item); await idbPut(item);
@@ -342,6 +349,13 @@ function renderPoesia() {
   const meta = document.createElement("p"); meta.className = "poesia-meta";
   const texto = document.createElement("p"); texto.className = "poesia-texto";
   const assinatura = document.createElement("p"); assinatura.className = "poesia-assinatura";
+  const arteAtual = artePoesia(Math.max(0, indice));
+  if (arteAtual) {
+    const fig = document.createElement("figure"); fig.className = "poesia-arte";
+    const img = document.createElement("img"); img.src = arteAtual.url; img.alt = arteAtual.titulo + ", de Vincent van Gogh"; img.loading = "lazy";
+    const cap = document.createElement("figcaption"); cap.textContent = "🎨 " + arteAtual.credito;
+    fig.append(img, cap); card.appendChild(fig);
+  }
   if (indice < 0) {
     kicker.textContent = "🌻 Poesias para Lenara";
     titulo.textContent = "Uma poesia para você";
@@ -367,9 +381,13 @@ function renderPoesia() {
     for (let i = atual - 1; i >= 0; i--) {
       const antiga = dados.poesias[i];
       const art = document.createElement("article");
+      const arteAntiga = artePoesia(i);
+      if (arteAntiga) { const im = document.createElement("img"); im.className = "poesia-arte-mini"; im.src = arteAntiga.url; im.alt = arteAntiga.titulo + ", de Vincent van Gogh"; im.loading = "lazy"; art.appendChild(im); }
       const h = document.createElement("h3"); h.textContent = antiga.titulo;
       const t = document.createElement("p"); t.textContent = antiga.texto;
-      art.append(h, t); arquivo.appendChild(art);
+      art.append(h, t);
+      if (arteAntiga) { const c = document.createElement("p"); c.className = "poesia-credito"; c.textContent = "🎨 " + arteAntiga.credito; art.appendChild(c); }
+      arquivo.appendChild(art);
     }
     card.appendChild(arquivo);
   }
