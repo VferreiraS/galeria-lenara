@@ -960,6 +960,88 @@ function chatMessages() {
   return items.filter((i) => i.type === "chat" && !i.deleted)
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
 }
+let replyingTo = null;
+function replyAuthorLabel(a) {
+  return a === profile.role ? "Você" : (a === "Vitor" || a === "Lenara" ? a : "Mensagem");
+}
+function chatQuoteText(m) {
+  if (m.kind === "audio") return "🎤 Áudio";
+  if (m.mediaType === "image") return m.text || "📷 Foto";
+  if (m.mediaType === "file") return "📎 " + (m.fileName || "Arquivo");
+  return m.text || "Mensagem";
+}
+function startReply(m) {
+  const t = chatQuoteText(m);
+  replyingTo = { id: m.id, author: m.author, text: t.length > 280 ? t.slice(0, 280) + "…" : t };
+  renderReplyPreview(); vibrate(10);
+  $("chatInput").focus();
+}
+function cancelReply() { replyingTo = null; renderReplyPreview(); }
+function renderReplyPreview() {
+  const p = $("chatReplyPreview"); if (!p) return;
+  p.hidden = !replyingTo;
+  if (!replyingTo) return;
+  $("chatReplyAuthor").textContent = "↩ " + replyAuthorLabel(replyingTo.author);
+  $("chatReplyText").textContent = replyingTo.text || "Mensagem";
+}
+function scrollToChatMessage(id) {
+  const el = [...$("chatMessages").querySelectorAll(".chat-msg")].find((e) => e.dataset.id === id);
+  if (!el) { snackbar("Mensagem original não está mais aqui 🌻"); return; }
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.classList.add("flash");
+  setTimeout(() => el.classList.remove("flash"), 1400);
+}
+/* Player de voz único fora do DOM: renderChat reconstrói as bolhas a cada
+   sync e um <audio> dentro da bolha morreria no meio da reprodução. */
+const voice = new Audio(); voice.preload = "none";
+let voiceId = null, voiceDurMs = 0;
+function fmtClock(ms) {
+  const s = Math.max(0, Math.round((ms || 0) / 1000));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+function paintVoice() {
+  document.querySelectorAll("[data-voice-id]").forEach((row) => {
+    const on = row.dataset.voiceId === voiceId;
+    const btn = row.querySelector(".chat-voice-btn");
+    const bar = row.querySelector(".chat-voice-bar i");
+    const time = row.querySelector(".chat-voice-time");
+    const dur = Number(row.dataset.durationMs || 0);
+    if (btn) btn.textContent = on && !voice.paused ? "⏸" : "▶";
+    const cur = on ? voice.currentTime * 1000 : 0;
+    if (bar) bar.style.width = (dur ? Math.min(100, cur / dur * 100) : 0) + "%";
+    if (time) time.textContent = fmtClock(cur) + " / " + fmtClock(dur);
+  });
+}
+voice.addEventListener("timeupdate", paintVoice);
+voice.addEventListener("play", paintVoice);
+voice.addEventListener("pause", paintVoice);
+voice.addEventListener("ended", () => { voiceId = null; paintVoice(); });
+function toggleVoice(m) {
+  if (voiceId === m.id && !voice.paused) { voice.pause(); return; }
+  if (voiceId !== m.id) { voice.src = m.dataUrl || ""; voiceId = m.id; voiceDurMs = m.durationMs || 0; }
+  const amb = $("ambAudio"); if (amb && !amb.paused) amb.pause();
+  voice.play().catch(() => snackbar("Não consegui tocar este áudio neste aparelho."));
+  paintVoice();
+}
+function openChatPhoto(m) {
+  $("chatPhotoImg").src = m.dataUrl || m.thumb || "";
+  $("chatPhotoCaption").textContent = m.text || "";
+  $("chatPhotoViewer").hidden = false;
+}
+async function downloadChatFile(m) {
+  const name = String(m.fileName || "arquivo").replace(/[\\/?%*:|"<>]/g, "_").slice(0, 120) || "arquivo";
+  try {
+    const blob = await (await fetch(m.dataUrl)).blob();
+    const file = new File([blob], name, { type: "application/octet-stream" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ title: name, files: [file] }); return;
+    }
+    const url = URL.createObjectURL(new Blob([blob], { type: "application/octet-stream" }));
+    const a = document.createElement("a"); a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  } catch (e) { if (!e || e.name !== "AbortError") snackbar("Não consegui baixar o arquivo."); }
+}
 function renderChat() {
   if (!authorized) return;
   const other = profile.role === "Lenara" ? "Vitor" : "Lenara";
@@ -970,7 +1052,9 @@ function renderChat() {
   $("chatName").classList.add("clickable-name");
   $("chatName").onclick = () => openProfileOf(other);
   const box = $("chatMessages"); if (!box) return;
+  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 160;
   const list = chatMessages();
+  const ids = new Set(list.map((x) => x.id));
   box.innerHTML = "";
   if (!list.length) {
     const empty = document.createElement("p");
@@ -990,15 +1074,89 @@ function renderChat() {
     const mine = m.author === profile.role;
     const el = document.createElement("div");
     el.className = "chat-msg" + (mine ? " mine" : "");
-    el.appendChild(document.createTextNode(m.text || ""));
+    el.dataset.id = m.id;
+    if (m.replyTo || m.replyText) {
+      const q = document.createElement("button");
+      q.type = "button"; q.className = "chat-quote";
+      const qa = document.createElement("strong"); qa.textContent = replyAuthorLabel(m.replyAuthor);
+      const qt = document.createElement("span"); qt.textContent = m.replyText || "Mensagem";
+      q.append(qa, qt);
+      if (ids.has(m.replyTo)) q.onclick = () => scrollToChatMessage(m.replyTo);
+      else q.classList.add("gone");
+      el.appendChild(q);
+    }
+    if (m.kind === "audio" && m.dataUrl) {
+      const row = document.createElement("div");
+      row.className = "chat-voice"; row.dataset.voiceId = m.id;
+      row.dataset.durationMs = m.durationMs || 0;
+      const canPlay = document.createElement("audio").canPlayType((m.mime || "").split(";")[0]) !== "";
+      if (canPlay) {
+        const btn = document.createElement("button");
+        btn.type = "button"; btn.className = "chat-voice-btn"; btn.textContent = "▶";
+        btn.setAttribute("aria-label", "Ouvir áudio");
+        btn.onclick = () => toggleVoice(m);
+        const bar = document.createElement("button");
+        bar.type = "button"; bar.className = "chat-voice-bar";
+        bar.setAttribute("aria-label", "Progresso do áudio");
+        bar.innerHTML = "<i></i>";
+        bar.onclick = (e) => {
+          if (voiceId !== m.id) { toggleVoice(m); return; }
+          const r = bar.getBoundingClientRect();
+          const ratio = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+          try { voice.currentTime = ratio * (m.durationMs || 0) / 1000; } catch (err) {}
+        };
+        const time = document.createElement("span"); time.className = "chat-voice-time";
+        time.textContent = "0:00 / " + fmtClock(m.durationMs);
+        row.append(btn, bar, time);
+      } else {
+        const warn = document.createElement("span");
+        warn.textContent = "⚠️ Este aparelho não toca este formato de áudio.";
+        const dl = document.createElement("a");
+        dl.href = m.dataUrl; dl.download = "audio-" + m.id + ".webm"; dl.textContent = " Baixar";
+        row.append(warn, dl);
+      }
+      el.appendChild(row);
+    } else if (m.mediaType === "image" && (m.dataUrl || m.thumb)) {
+      el.classList.add("has-photo");
+      const pb = document.createElement("button");
+      pb.type = "button"; pb.className = "chat-photo-btn";
+      pb.setAttribute("aria-label", "Ampliar foto");
+      const img = document.createElement("img");
+      img.src = m.thumb || m.dataUrl; img.alt = m.text || "Foto enviada no chat"; img.loading = "lazy";
+      pb.appendChild(img); pb.onclick = () => openChatPhoto(m);
+      el.appendChild(pb);
+      if (m.text) el.appendChild(document.createTextNode(m.text));
+    } else if (m.mediaType === "file" && m.dataUrl) {
+      const card = document.createElement("button");
+      card.type = "button"; card.className = "chat-file";
+      const ext = (String(m.fileName || "").split(".").pop() || "arq").slice(0, 5).toUpperCase();
+      const badge = document.createElement("span"); badge.className = "chat-file-ext"; badge.textContent = ext;
+      const info = document.createElement("span"); info.className = "chat-file-info";
+      const nm = document.createElement("strong"); nm.textContent = m.fileName || "Arquivo"; nm.title = nm.textContent;
+      const sz = document.createElement("small"); sz.textContent = fmtSize(m.fileSize || 0) + " · toque para baixar ⬇";
+      info.append(nm, sz); card.append(badge, info);
+      card.onclick = () => downloadChatFile(m);
+      el.appendChild(card);
+      if (m.text) el.appendChild(document.createTextNode(m.text));
+    } else {
+      el.appendChild(document.createTextNode(m.text || ""));
+    }
     const meta = document.createElement("small");
     const seen = (m.readBy || []).some((r) => r !== profile.role);
     meta.textContent = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") +
       (mine ? (m.pendingSync ? " ◷" : seen ? " ✓✓" : " ✓") : "");
     if (mine && seen) meta.className = "seen";
-    el.appendChild(meta); box.appendChild(el);
+    el.appendChild(meta);
+    const rb = document.createElement("button");
+    rb.type = "button"; rb.className = "chat-reply-btn"; rb.textContent = "↩";
+    rb.setAttribute("aria-label", "Responder a " + replyAuthorLabel(m.author));
+    rb.onclick = () => startReply(m);
+    el.appendChild(rb);
+    box.appendChild(el);
   }
-  box.scrollTop = box.scrollHeight;
+  paintVoice();
+  if (nearBottom || (list.length && list[list.length - 1].author === profile.role))
+    box.scrollTop = box.scrollHeight;
 }
 async function markChatSeen() {
   let changed = false;
@@ -1012,13 +1170,164 @@ async function markChatSeen() {
   if (changed && window.GaleriaSync) GaleriaSync.flush();
   updateChatBadge();
 }
-async function sendChat(text) {
-  if (!profile.role) { openProfile(true); return; }
-  const item = { ...baseItem("chat"), text, author: profile.role };
+function replyFields() {
+  const reply = replyingTo ? { replyTo: replyingTo.id, replyText: replyingTo.text, replyAuthor: replyingTo.author } : {};
+  cancelReply();
+  return reply;
+}
+async function pushChatItem(item) {
   items.push(item); await idbPut(item);
   renderChat(); vibrate(10);
   if (window.GaleriaSync) GaleriaSync.flush();
   notifyPartnerEmail("chat");
+}
+async function sendChat(text) {
+  if (!profile.role) { openProfile(true); return; }
+  const item = { ...baseItem("chat"), text, author: profile.role, ...replyFields() };
+  await pushChatItem(item);
+}
+/* ---- Anexos do chat: foto (galeria/câmera) e arquivo, limites do Firestore ---- */
+const MAX_CHAT_FILE = 650 * 1024;
+const CHAT_FILE_EXTS = ["pdf","txt","md","csv","doc","docx","xls","xlsx","ppt","pptx","zip","mp3","m4a","ogg"];
+async function sendChatPhotos(files) {
+  if (!profile.role) { openProfile(true); return; }
+  const list = [...files].slice(0, 10);
+  if (files.length > 10) snackbar("Enviei as 10 primeiras fotos 🌻");
+  let legenda = $("chatInput").value.trim(); $("chatInput").value = "";
+  const reply = replyFields();
+  for (const f of list) {
+    if (f.size > 25 * 1024 * 1024) { snackbar("Foto muito grande (máx. 25 MB). Tente outra 🌻"); continue; }
+    try {
+      const dataUrl = await fileToDataUrl(f, 1280);
+      const thumb = await fileToDataUrl(f, 360);
+      const item = { ...baseItem("chat"), text: legenda, author: profile.role,
+        mediaType: "image", mime: "image/jpeg", dataUrl, thumb, ...reply };
+      legenda = "";
+      await pushChatItem(item);
+    } catch (e) { snackbar("Não consegui ler essa foto neste aparelho. Tente tirar pela câmera ou escolha outra."); }
+  }
+}
+async function sendChatFile(f) {
+  if (!profile.role) { openProfile(true); return; }
+  if (!f || !f.size) { snackbar("Esse arquivo está vazio."); return; }
+  if ((f.type || "").startsWith("image/")) { await sendChatPhotos([f]); return; }
+  if ((f.type || "").startsWith("video/")) { snackbar("Vídeo ainda não sincroniza no chat. Envie uma foto ou um arquivo de até 650 KB."); return; }
+  const ext = String(f.name || "").split(".").pop().toLowerCase();
+  if (!CHAT_FILE_EXTS.includes(ext)) {
+    snackbar("Esse tipo de arquivo não vai pelo chat. Aceito PDF, Word, Excel, PowerPoint, TXT, CSV, ZIP e áudio (MP3/M4A).");
+    return;
+  }
+  if (f.size > MAX_CHAT_FILE) {
+    snackbar("Arquivo muito grande para o chat (máx. 650 KB, limite da sincronização). Comprima ou envie uma foto 🌻");
+    return;
+  }
+  const dataUrl = await new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result); r.onerror = reject;
+    r.readAsDataURL(f);
+  }).catch(() => "");
+  if (!dataUrl) { snackbar("Não consegui ler esse arquivo."); return; }
+  const legenda = $("chatInput").value.trim(); $("chatInput").value = "";
+  const item = { ...baseItem("chat"), text: legenda, author: profile.role,
+    mediaType: "file", mime: f.type || "application/octet-stream",
+    fileName: String(f.name || "arquivo").slice(0, 120), fileSize: f.size,
+    dataUrl, thumb: "", ...replyFields() };
+  await pushChatItem(item);
+}
+/* ---- Áudio do chat: gravar (máx. 60s), prévia, enviar, ouvir ---- */
+let rec = null, recStream = null, recChunks = [], recBytes = 0, recStart = 0, recTimer = null, recPreview = null;
+const MAX_AUDIO_MS = 60000, MAX_AUDIO_BYTES = 480 * 1024;
+function recBar(show) {
+  $("chatRecordBar").hidden = !show;
+  $("chatForm").hidden = !!show;
+  if (show) $("chatAttachMenu").hidden = true;
+}
+function recCleanup() {
+  clearInterval(recTimer); recTimer = null;
+  if (recStream) recStream.getTracks().forEach((t) => t.stop());
+  recStream = null; rec = null;
+}
+function recCancel() {
+  if (rec && rec.state !== "inactive") { rec.onstop = null; try { rec.stop(); } catch (e) {} }
+  recCleanup(); recPreview = null; recBar(false);
+}
+async function startRecording() {
+  if (!profile.role) { openProfile(true); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+    snackbar("Este navegador não libera o microfone aqui. Abra no Chrome/Safari."); return;
+  }
+  if (isInAppBrowser()) { snackbar("Abra esta página no Chrome/Safari para gravar áudio."); return; }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) {
+    const map = {
+      NotAllowedError: "Microfone bloqueado. Libere nas configurações do navegador para este site e toque de novo.",
+      NotFoundError: "Nenhum microfone encontrado neste aparelho.",
+      OverconstrainedError: "Nenhum microfone encontrado neste aparelho.",
+      NotReadableError: "O microfone está em uso por outro app. Feche e tente de novo.",
+      AbortError: "O microfone está em uso por outro app. Feche e tente de novo.",
+      SecurityError: "Este navegador não libera o microfone aqui. Abra no Chrome/Safari.",
+    };
+    snackbar(map[e && e.name] || "Não consegui acessar o microfone.");
+    return;
+  }
+  const amb = $("ambAudio"); if (amb && !amb.paused) amb.pause();
+  if (!voice.paused) voice.pause();
+  const mimes = ["audio/mp4;codecs=mp4a.40.2","audio/mp4","audio/aac","audio/webm;codecs=opus","audio/webm","audio/ogg;codecs=opus",""];
+  const mime = mimes.find((m) => !m || (window.MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m))) || "";
+  try { rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 }); }
+  catch (e) { try { rec = new MediaRecorder(stream); } catch (e2) { stream.getTracks().forEach((t) => t.stop()); snackbar("Gravação não suportada neste aparelho."); return; } }
+  recStream = stream; recChunks = []; recBytes = 0; recPreview = null;
+  rec.ondataavailable = (e) => {
+    if (!e.data || !e.data.size) return;
+    recChunks.push(e.data); recBytes += e.data.size;
+    if (recBytes >= MAX_AUDIO_BYTES && rec.state === "recording") stopRecording();
+  };
+  rec.onerror = () => { if (Date.now() - recStart >= 800) stopRecording(); else { recCancel(); snackbar("A gravação foi interrompida."); } };
+  rec.onstop = finishRecording;
+  recStart = Date.now();
+  rec.start(250);
+  $("chatRecPlay").hidden = true; $("chatRecSend").hidden = true; $("chatRecStop").hidden = false;
+  $("chatRecDot").hidden = false;
+  recBar(true); vibrate(15);
+  const tick = () => {
+    const ms = Date.now() - recStart;
+    $("chatRecTime").textContent = fmtClock(ms) + " / 1:00";
+    if (ms >= MAX_AUDIO_MS && rec && rec.state === "recording") stopRecording();
+  };
+  tick(); recTimer = setInterval(tick, 200);
+}
+function stopRecording() {
+  if (rec && rec.state === "recording") { try { rec.stop(); } catch (e) { finishRecording(); } }
+}
+async function finishRecording() {
+  const durationMs = Date.now() - recStart;
+  const mime = (rec && rec.mimeType) || (recChunks[0] && recChunks[0].type) || "audio/mp4";
+  const blob = new Blob(recChunks, { type: mime });
+  recCleanup();
+  if (durationMs < 800 || !blob.size) { recPreview = null; recBar(false); snackbar("Áudio muito curto, descartado."); return; }
+  if (blob.size > 512 * 1024) { recPreview = null; recBar(false); snackbar("Áudio muito grande para sincronizar. Grave mais curto 🌻"); return; }
+  const raw = await new Promise((resolve) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result || "")); r.onerror = () => resolve("");
+    r.readAsDataURL(blob);
+  });
+  const payload = raw.split(",")[1] || "";
+  if (!payload) { recBar(false); snackbar("Não consegui preparar o áudio."); return; }
+  recPreview = { dataUrl: "data:" + mime.split(";")[0] + ";base64," + payload, mime, durationMs };
+  $("chatRecDot").hidden = true; $("chatRecStop").hidden = true;
+  $("chatRecPlay").hidden = false; $("chatRecSend").hidden = false;
+  $("chatRecTime").textContent = "Prévia · " + fmtClock(durationMs);
+}
+async function sendChatAudio() {
+  if (!recPreview) return;
+  const p = recPreview; recPreview = null; recBar(false);
+  const item = { ...baseItem("chat"), kind: "audio", mediaType: "audio", text: "",
+    author: profile.role, dataUrl: p.dataUrl, mime: p.mime, durationMs: p.durationMs,
+    ...replyFields() };
+  await pushChatItem(item);
 }
 function openChat() {
   $("chatPanel").hidden = false; renderChat(); markChatSeen();
@@ -1026,6 +1335,9 @@ function openChat() {
   setTimeout(() => $("chatInput").focus(), 60);
 }
 function closeChat(fromPop) {
+  cancelReply(); recCancel();
+  if (!voice.paused) voice.pause();
+  $("chatAttachMenu").hidden = true;
   $("chatPanel").hidden = true;
   if (!fromPop && history.state && history.state.chat) history.back();
 }
@@ -1077,6 +1389,7 @@ async function applyRemote(remote) {
   const merged = { ...(local || {}), ...remote, pendingSync: false };
   if (local && local.dataUrl && !merged.dataUrl) merged.dataUrl = local.dataUrl;
   if (local && local.blob && !merged.blob) merged.blob = local.blob;
+  if (merged.type === "chat" && merged.dataUrl) merged.mediaSynced = true;
   if (local) Object.assign(local, merged); else items.push(merged);
   await idbPut(merged);
   render(); renderChat();
@@ -1130,7 +1443,10 @@ function renderNotif() {
     e.textContent = "Nenhuma notificação ainda 🌻"; box.appendChild(e); return;
   }
   for (const n of list) {
-    const [icon, label] = NOTIF_TYPES[n.type];
+    let [icon, label] = NOTIF_TYPES[n.type];
+    if (n.type === "chat" && n.kind === "audio") { icon = "🎤"; label = "mandou um áudio no chat"; }
+    else if (n.type === "chat" && n.mediaType === "image") { icon = "📷"; label = "mandou uma foto no chat"; }
+    else if (n.type === "chat" && n.mediaType === "file") { icon = "📎"; label = "mandou um arquivo no chat"; }
     const row = document.createElement("button"); row.type = "button";
     row.className = "notif-row" + ((n.createdAt || 0) > seen ? " unread" : "");
     row.appendChild(avatarEl(n.author));
@@ -1329,6 +1645,41 @@ function bind() {
   $("profileBtn").addEventListener("click", () => { profileWho = profile.role; setView("profile"); });
   $("tabChat").addEventListener("click", () => { vibrate(); openChat(); });
   $("chatClose").addEventListener("click", () => closeChat());
+  $("chatReplyCancel").addEventListener("click", () => { cancelReply(); $("chatInput").focus(); });
+  $("chatAttachBtn").addEventListener("click", () => {
+    const menu = $("chatAttachMenu");
+    menu.hidden = !menu.hidden;
+    $("chatAttachBtn").setAttribute("aria-expanded", String(!menu.hidden));
+  });
+  const onChatPhotos = (input) => {
+    const files = [...(input.files || [])]; input.value = "";
+    $("chatAttachMenu").hidden = true;
+    if (files.length) sendChatPhotos(files);
+  };
+  $("chatCameraInput").addEventListener("change", (e) => onChatPhotos(e.target));
+  $("chatGalleryInput").addEventListener("change", (e) => onChatPhotos(e.target));
+  $("chatFileInput").addEventListener("change", (e) => {
+    const f = (e.target.files || [])[0]; e.target.value = "";
+    $("chatAttachMenu").hidden = true;
+    if (f) sendChatFile(f);
+  });
+  $("chatMicBtn").addEventListener("click", startRecording);
+  $("chatRecStop").addEventListener("click", stopRecording);
+  $("chatRecCancel").addEventListener("click", recCancel);
+  $("chatRecSend").addEventListener("click", sendChatAudio);
+  $("chatRecPlay").addEventListener("click", () => {
+    if (!recPreview) return;
+    if (voiceId === "preview" && !voice.paused) { voice.pause(); return; }
+    voice.src = recPreview.dataUrl; voiceId = "preview";
+    voice.play().catch(() => snackbar("Não consegui tocar a prévia."));
+  });
+  $("chatPhotoClose").addEventListener("click", () => { $("chatPhotoViewer").hidden = true; });
+  $("chatPhotoViewer").addEventListener("click", (e) => {
+    if (e.target.id === "chatPhotoViewer") $("chatPhotoViewer").hidden = true;
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && rec && rec.state === "recording") stopRecording();
+  });
   $("chatForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const text = $("chatInput").value.trim();
@@ -1711,10 +2062,9 @@ function ambLoad(i,autoplay){
   if(autoplay) au.play().catch(()=>island("🎵","Toque ▶ para ouvir"));
 }
 function ambToggle(){
-  const box=ambEl("ambientPlayer"),au=ambEl("ambAudio"); if(!box||!au) return;
-  if(box.hidden){ box.hidden=false; document.body.classList.add("amb-open");
-    if(!ambStarted){ ambStarted=true; ambLoad(ambIdx,true); island("🎵","Som ambiente ligado"); } }
-  else if(au.paused){ au.play().catch(()=>{}); island("🎵","Som ambiente ligado"); }
+  const au=ambEl("ambAudio"); if(!au) return;
+  /* Sem barra na tela: só o botão 🎵 toca/pausa. */
+  if(au.paused){ ambStarted=true; ambLoad(ambIdx,true); island("🎵","Som ambiente ligado"); }
   else { au.pause(); island("🔇","Som ambiente pausado"); }
 }
 document.addEventListener("DOMContentLoaded",()=>{
@@ -1976,7 +2326,7 @@ function cfgAction(action) {
   else if (action === "archived") { closeCfg(); profileWho = profile.role; profileTab = "archived"; setView("profile"); }
   else if (action === "activity") { const el = expand("cfgActivity"); if (!el.hidden) renderActivity(); }
   else if (action === "notif") expand("cfgNotif");
-  else if (action === "sound") { closeCfg(); if (typeof ambToggle === "function") ambToggle(); }
+  else if (action === "sound") { const el = $("cfgSound"); if (el) el.hidden = !el.hidden; }
   else if (action === "appearance") expand("cfgAppearance");
   else if (action === "poesia") { closeCfg(); setView("home"); window.scrollTo({ top: 0, behavior: "smooth" }); }
   else if (action === "privacy") expand("cfgPrivacy");
