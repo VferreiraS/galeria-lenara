@@ -43,7 +43,7 @@
     </div>
   </div>
   <div class="top-actions">
-    <span class="local-seal" id="syncSeal" title="Estado da sincronização">⏳ Sincronização aguarda configuração</span>
+    <span class="local-seal" id="syncSeal" title="Estado da sincronização">🔐 Entrar para sincronizar</span>
     <button id="profileBtn" class="chip-btn" type="button">Quem sou eu</button>
   </div>
 </header>
@@ -79,7 +79,7 @@
     <img class="foot-art" data-art="rodape" alt="Detalhe de Girassóis, de Vincent van Gogh" loading="lazy" decoding="async">
     <p>Feito para <strong>LENARA</strong> 🌻 · Vitor &amp; Lenara</p>
     <p class="art-credit">Girassóis e A Noite Estrelada, Vincent van Gogh (domínio público, via Wikimedia Commons)</p>
-    <p class="local-note" id="syncNote">⏳ A sincronização entre os aparelhos já está preparada no código e aguarda a configuração do Firebase. Até lá, tudo fica neste aparelho — ou troque por <strong>Exportar cópia / Importar cópia</strong>.</p>
+    <p class="local-note" id="syncNote">☁️ Firebase ligado: entre com Google para ver as publicações um do outro. Falta só publicar as regras com os e-mails do casal. Sem internet, fica guardado neste aparelho e envia ao voltar.</p>
   </footer>
 </main>
 
@@ -163,17 +163,17 @@
   </div>
 
   <div id="storyPane" hidden>
-    <p class="pane-note">Story dura <strong>24 horas</strong> e some sozinho. Foto ou vídeo curto.</p>
+    <p class="pane-note">Story dura <strong>24 horas</strong> e some sozinho. Foto (sincroniza entre vocês).</p>
     <div class="sheet-choices">
       <label class="choice-card">
         <span class="choice-icon" aria-hidden="true">🎥</span>
         <span>Câmera</span>
-        <input id="storyCameraInput" type="file" accept="image/*,video/*" capture="environment" hidden>
+        <input id="storyCameraInput" type="file" accept="image/*" capture="environment" hidden>
       </label>
       <label class="choice-card">
         <span class="choice-icon" aria-hidden="true">🖼️</span>
         <span>Da galeria</span>
-        <input id="storyGalleryInput" type="file" accept="image/*,video/*" hidden>
+        <input id="storyGalleryInput" type="file" accept="image/*" hidden>
       </label>
     </div>
     <div id="storyPreview" class="story-preview" hidden></div>
@@ -205,7 +205,7 @@
   <p id="profileCurrent" class="pane-note"></p>
   <hr class="sheet-sep">
   <h2>Sincronização entre aparelhos</h2>
-  <p class="pane-note" id="syncInfo">⏳ Aguardando configuração do Firebase. O código já está pronto; falta colar a configuração e ligar no console.</p>
+  <p class="pane-note" id="syncInfo">☁️ Entre com Google para sincronizar. Para liberar de vez, as regras do Firestore precisam ser publicadas no console com os e-mails reais do casal.</p>
   <button id="googleLoginBtn" class="google-btn" type="button">Entrar com Google para sincronizar</button>
   <hr class="sheet-sep">
   <h2>Trocar com o outro aparelho</h2>
