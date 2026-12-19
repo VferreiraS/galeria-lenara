@@ -75,7 +75,8 @@ async function metaPut(key, value) {
 /* ---------------- Estado / perfil local ---------------- */
 const $ = (id) => document.getElementById(id);
 let items = [];
-let view = "gallery";
+let view = "home";
+let profileWho = null, profileTab = "grid";
 let search = "";
 let publishType = "photo";
 let lightboxList = [], lightboxIndex = 0;
@@ -136,8 +137,7 @@ const isStory = (i) => i.type === "story";
 const storyAlive = (i) => isStory(i) && !i.deleted && (i.expiresAt || 0) > Date.now();
 function timelineItems() {
   return items
-    .filter((i) => !i.deleted && !isStory(i) && i.type !== "chat")
-    .filter((i) => view === "gallery" || i.favorite)
+    .filter((i) => !i.deleted && !isStory(i) && !["chat","like","comment"].includes(i.type))
     .filter((i) => {
       if (!search) return true;
       return ((i.caption || "") + " " + (i.text || "") + " " + (i.place || "") + " " + (i.author || ""))
@@ -150,104 +150,222 @@ function activeStories() {
 }
 
 /* ---------------- Renderização ---------------- */
+function timeAgo(ts, date) {
+  const t = ts || (parseDate(date) ? parseDate(date).getTime() : Date.now());
+  const mins = Math.max(0, Math.round((Date.now() - t) / 60000));
+  if (mins < 1) return "agora";
+  if (mins < 60) return "há " + mins + " min";
+  if (mins < 1440) return "há " + Math.round(mins / 60) + "h";
+  return fmtDate(date) || ("há " + Math.round(mins / 1440) + "d");
+}
+const likesFor = (id) => items.filter((i) => i.type === "like" && i.targetId === id && !i.deleted);
+const commentsFor = (id) => items.filter((i) => i.type === "comment" && i.targetId === id && !i.deleted)
+  .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+const myLike = (id) => likesFor(id).find((i) => i.author === profile.role);
+async function toggleLike(post, onlyAdd) {
+  if (!profile.role) return;
+  const existing = myLike(post.id);
+  if (existing && !onlyAdd) { existing.deleted = true; await touchItem(existing); return; }
+  if (existing) return;
+  const item = { ...baseItem("like"), targetId: post.id, author: profile.role };
+  items.push(item); await idbPut(item); render();
+  if (window.GaleriaSync) GaleriaSync.flush();
+}
+async function addComment(post, text) {
+  const item = { ...baseItem("comment"), targetId: post.id, text, author: profile.role };
+  items.push(item); await idbPut(item); render();
+  if (window.GaleriaSync) GaleriaSync.flush();
+}
+function avatarEl(author, big) {
+  const a = document.createElement("span");
+  a.className = "avatar" + (big ? " big" : "") + (author === "Lenara" ? " lenara" : "");
+  a.textContent = author === "Lenara" ? "L" : author === "Vitor" ? "V" : "🌻";
+  return a;
+}
+function postHead(p) {
+  const head = document.createElement("div"); head.className = "post-head";
+  head.appendChild(avatarEl(p.author));
+  const who = document.createElement("div"); who.className = "post-who";
+  const name = document.createElement("strong"); name.textContent = p.author || "Vitor & Lenara";
+  const sub = document.createElement("small");
+  sub.textContent = [p.place, timeAgo(p.createdAt, p.date)].filter(Boolean).join(" · ");
+  who.append(name, sub); head.appendChild(who);
+  if (p.author === profile.role) {
+    const del = document.createElement("button"); del.type = "button"; del.className = "post-menu";
+    del.textContent = "•••"; del.setAttribute("aria-label", "Apagar publicação");
+    del.addEventListener("click", () => deleteItem(p, "Apagar esta publicação?"));
+    head.appendChild(del);
+  }
+  return head;
+}
+function postActions(p) {
+  const wrap = document.createElement("div");
+  const bar = document.createElement("div"); bar.className = "post-actions";
+  const liked = !!myLike(p.id), likes = likesFor(p.id).length, comments = commentsFor(p.id);
+  const likeBtn = document.createElement("button"); likeBtn.type = "button";
+  likeBtn.className = "action-btn" + (liked ? " liked" : "");
+  likeBtn.textContent = (liked ? "🌻" : "🤍") + (likes ? " " + likes : "");
+  likeBtn.setAttribute("aria-label", "Curtir");
+  likeBtn.addEventListener("click", () => { vibrate(10); toggleLike(p); });
+  const comBtn = document.createElement("button"); comBtn.type = "button"; comBtn.className = "action-btn";
+  comBtn.textContent = "💬" + (comments.length ? " " + comments.length : "");
+  comBtn.setAttribute("aria-label", "Comentar");
+  const favBtn = document.createElement("button"); favBtn.type = "button";
+  favBtn.className = "action-btn fav" + (p.favorite ? " liked" : "");
+  favBtn.textContent = p.favorite ? "⭐" : "☆"; favBtn.setAttribute("aria-label", "Favoritar");
+  favBtn.addEventListener("click", async () => { p.favorite = !p.favorite; await touchItem(p); });
+  bar.append(likeBtn, comBtn, favBtn); wrap.appendChild(bar);
+  if (likes) {
+    const l = document.createElement("p"); l.className = "post-likes";
+    l.textContent = "🌻 " + likesFor(p.id).map((i) => i.author).join(" e ") + (likes === 1 ? " curtiu" : " curtiram");
+    wrap.appendChild(l);
+  }
+  const list = document.createElement("div"); list.className = "comment-list";
+  comments.forEach((c) => {
+    const row = document.createElement("p"); row.className = "comment";
+    const b = document.createElement("strong"); b.textContent = (c.author || "") + " ";
+    row.append(b, document.createTextNode(c.text || ""));
+    const t = document.createElement("small"); t.textContent = " · " + timeAgo(c.createdAt, c.date);
+    row.appendChild(t); list.appendChild(row);
+  });
+  wrap.appendChild(list);
+  const form = document.createElement("form"); form.className = "comment-form";
+  const input = document.createElement("input");
+  input.placeholder = "Comentar como " + (profile.role || "") + "…"; input.maxLength = 300;
+  const send = document.createElement("button"); send.type = "submit"; send.textContent = "Enviar";
+  form.append(input, send);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault(); const text = input.value.trim(); if (!text) return;
+    input.value = ""; await addComment(p, text);
+  });
+  comBtn.addEventListener("click", () => input.focus());
+  wrap.appendChild(form);
+  return wrap;
+}
 function render() {
   if (!authorized) return;
-  renderStories();
+  renderStories(); renderProfile(); updateChatBadge();
+  const isProfile = view === "profile";
+  $("profileView").hidden = !isProfile;
+  $("gallery").hidden = isProfile;
+  document.querySelector(".stories-wrap").hidden = view !== "home";
+  document.querySelector(".hero-art").hidden = view !== "home";
+  document.querySelector(".search-row").hidden = view !== "search";
   const list = timelineItems();
   const gallery = $("gallery");
   gallery.innerHTML = "";
-  $("emptyState").hidden = list.length > 0;
-  if (list.length === 0) {
-    $("emptyState").querySelector("h2").textContent =
-      view === "favs" ? "Nenhuma favorita ainda" : "Nada por aqui ainda";
-  }
-  let currentMonth = null, grid = null;
-  for (const p of list) {
-    const label = monthLabel(p.date);
-    if (label !== currentMonth) {
-      currentMonth = label;
-      const h = document.createElement("h2");
-      h.className = "month-title"; h.textContent = label;
-      gallery.appendChild(h);
-      grid = document.createElement("div");
-      grid.className = "grid";
-      gallery.appendChild(grid);
-    }
-    grid.appendChild(p.type === "text" ? textCard(p) : photoCard(p));
-  }
-  const favTotal = items.filter((i) => !i.deleted && !isStory(i) && i.favorite).length;
-  $("favCount").hidden = favTotal === 0;
-  $("favCount").textContent = String(favTotal);
+  gallery.className = view === "search" ? "search-grid" : "feed";
+  $("emptyState").hidden = isProfile || list.length > 0;
+  if (!list.length) $("emptyState").querySelector("h2").textContent =
+    view === "search" ? "Nada encontrado" : "Nada por aqui ainda";
+  for (const p of list) gallery.appendChild(view === "search" && p.type !== "text" ? searchThumb(p) : postCard(p));
   updateProfileBtn();
 }
-function subLine(p) {
-  const sub = document.createElement("div");
-  sub.className = "photo-sub";
-  const left = document.createElement("span");
-  left.textContent = [p.place, fmtDate(p.date), p.author ? "por " + p.author : ""].filter(Boolean).join(" · ");
-  const right = document.createElement("span");
-  right.innerHTML = p.favorite ? '<span class="fav-star">⭐</span>' : "";
-  sub.append(left, right);
-  return sub;
+function searchThumb(p) {
+  const b = document.createElement("button"); b.type = "button"; b.className = "search-thumb";
+  const img = document.createElement("img"); img.loading = "lazy"; img.src = p.thumb || mediaSrc(p); img.alt = p.caption || "";
+  b.appendChild(img); b.addEventListener("click", () => openLightbox(p.id));
+  return b;
 }
-function photoCard(p) {
-  const card = document.createElement("button");
-  card.type = "button"; card.className = "photo-card";
-  const img = document.createElement("img");
-  img.loading = "lazy";
-  img.src = p.thumb || mediaSrc(p);
-  img.alt = p.caption || "Foto de Vitor e Lenara";
-  const meta = document.createElement("div"); meta.className = "photo-meta";
-  const cap = document.createElement("div"); cap.className = "photo-caption";
-  cap.textContent = p.caption || "🌻";
-  meta.append(cap, subLine(p));
-  card.append(img, meta);
-  card.addEventListener("click", () => openLightbox(p.id));
-  return card;
-}
-function textCard(p) {
-  const card = document.createElement("article");
-  card.className = "text-card";
-  const body = document.createElement("div"); body.className = "text-body";
-  body.textContent = p.text || "";
-  const actions = document.createElement("div"); actions.className = "text-actions";
-  const fav = document.createElement("button"); fav.type = "button";
-  fav.textContent = p.favorite ? "⭐ Favoritado" : "⭐ Favoritar";
-  fav.addEventListener("click", async () => { p.favorite = !p.favorite; await touchItem(p); });
-  const del = document.createElement("button"); del.type = "button"; del.textContent = "🗑️ Apagar";
-  del.addEventListener("click", () => deleteItem(p, "Apagar este texto?"));
-  actions.append(fav, del);
-  card.append(body, subLine(p), actions);
+function postCard(p) {
+  const card = document.createElement("article"); card.className = "post-card";
+  card.appendChild(postHead(p));
+  if (p.type === "text") {
+    const body = document.createElement("div"); body.className = "post-text"; body.textContent = p.text || "";
+    card.appendChild(body);
+  } else {
+    const media = document.createElement("div"); media.className = "post-media";
+    const img = document.createElement("img"); img.loading = "lazy";
+    img.src = mediaSrc(p); img.alt = p.caption || "Foto de Vitor e Lenara";
+    const burst = document.createElement("span"); burst.className = "like-burst"; burst.textContent = "🌻";
+    media.append(img, burst);
+    let lastTap = 0, tapTimer = null;
+    media.addEventListener("click", () => {
+      const now = Date.now();
+      if (now - lastTap < 320) {
+        clearTimeout(tapTimer); lastTap = 0;
+        burst.classList.remove("show"); void burst.offsetWidth; burst.classList.add("show");
+        vibrate(18); toggleLike(p, true);
+      } else {
+        lastTap = now;
+        tapTimer = setTimeout(() => openLightbox(p.id), 330);
+      }
+    });
+    card.appendChild(media);
+    if (p.caption) {
+      const cap = document.createElement("p"); cap.className = "post-caption";
+      const b = document.createElement("strong"); b.textContent = (p.author || "") + " ";
+      cap.append(b, document.createTextNode(p.caption)); card.appendChild(cap);
+    }
+  }
+  card.appendChild(postActions(p));
   return card;
 }
 function renderStories() {
-  const bar = $("storyBar");
-  bar.innerHTML = "";
-  const add = document.createElement("button");
-  add.type = "button"; add.className = "story-bubble";
-  add.innerHTML = '<span class="story-ring"><span class="story-plus">+</span></span><span class="story-name">Seu story</span>';
-  add.addEventListener("click", () => openSheet("story"));
-  bar.appendChild(add);
+  const bar = $("storyBar"); bar.innerHTML = "";
   const seen = JSON.parse(localStorage.getItem("galeria-stories-vistos") || "[]");
-  activeStories().forEach((s, idx) => {
-    const b = document.createElement("button");
-    b.type = "button"; b.className = "story-bubble";
+  ["Vitor", "Lenara"].forEach((author) => {
+    const mine = author === profile.role;
+    const theirs = activeStories().filter((s) => s.author === author);
+    const latest = theirs[theirs.length - 1];
+    const b = document.createElement("button"); b.type = "button"; b.className = "story-bubble";
     const ring = document.createElement("span");
-    ring.className = "story-ring" + (seen.includes(s.id) ? " seen" : "");
-    const media = s.mediaType === "video"
-      ? document.createElement("video") : document.createElement("img");
-    media.src = s.thumb || mediaSrc(s);
-    if (media.tagName === "VIDEO") { media.muted = true; media.playsInline = true; }
-    ring.appendChild(media);
-    const name = document.createElement("span");
-    name.className = "story-name"; name.textContent = s.author || "🌻";
+    ring.className = "story-ring" + (!latest || theirs.every((s) => seen.includes(s.id)) ? " seen" : "");
+    if (latest) {
+      const img = document.createElement("img"); img.src = latest.thumb || mediaSrc(latest); img.alt = "";
+      ring.appendChild(img);
+    } else {
+      const inner = document.createElement("span"); inner.className = "story-plus";
+      inner.textContent = mine ? "+" : (author === "Lenara" ? "L" : "V");
+      ring.appendChild(inner);
+    }
+    const name = document.createElement("span"); name.className = "story-name";
+    name.textContent = mine ? "Seu story" : author;
     b.append(ring, name);
-    b.addEventListener("click", () => openStory(idx));
+    b.addEventListener("click", () => {
+      if (theirs.length) openStory(0, theirs);
+      else if (mine) openSheet("story");
+      else snackbar(author + " ainda não postou story hoje 🌻");
+    });
     bar.appendChild(b);
   });
 }
+function renderProfile() {
+  const who = profileWho || profile.role || "Vitor";
+  $("profileName").textContent = who;
+  const av = $("profileAvatar");
+  av.textContent = who === "Lenara" ? "L" : "V";
+  av.className = "avatar big" + (who === "Lenara" ? " lenara" : "");
+  $("viewVitor").classList.toggle("active", who === "Vitor");
+  $("viewLenara").classList.toggle("active", who === "Lenara");
+  const mine = items.filter((i) => !i.deleted && i.author === who && !["chat","like","comment","story"].includes(i.type));
+  $("countPosts").textContent = mine.length;
+  $("countTexts").textContent = mine.filter((i) => i.type === "text").length;
+  $("countFavs").textContent = mine.filter((i) => i.favorite).length;
+  $("countLikes").textContent = items.filter((i) => i.type === "like" && !i.deleted &&
+    mine.some((p) => p.id === i.targetId)).length;
+  document.querySelectorAll("[data-ptab]").forEach((b) => b.classList.toggle("active", b.dataset.ptab === profileTab));
+  const box = $("profileContent"); box.innerHTML = "";
+  let list = mine.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  if (profileTab === "texts") list = list.filter((i) => i.type === "text");
+  if (profileTab === "favs") list = list.filter((i) => i.favorite);
+  if (!list.length) {
+    const e = document.createElement("p"); e.className = "profile-empty";
+    e.textContent = "Nada aqui ainda 🌻"; box.appendChild(e); return;
+  }
+  if (profileTab === "texts") { list.forEach((p) => box.appendChild(postCard(p))); return; }
+  const grid = document.createElement("div"); grid.className = "search-grid";
+  list.forEach((p) => grid.appendChild(p.type === "text" ? postCard(p) : searchThumb(p)));
+  box.appendChild(grid);
+}
 function updateProfileBtn() {
   $("profileBtn").textContent = profile.role ? "👤 " + profile.role : "Quem sou eu";
+}
+function updateChatBadge() {
+  const unread = chatMessages().filter((m) => m.author !== profile.role &&
+    !(m.readBy || []).includes(profile.role)).length;
+  const badge = $("chatBadge");
+  if (badge) { badge.hidden = !unread; badge.textContent = unread; }
 }
 
 /* ---------------- Publicar (foto / texto / story) ---------------- */
@@ -431,8 +549,8 @@ function currentPhoto() { return lightboxList[lightboxIndex]; }
 
 /* ---------------- Story tela cheia ---------------- */
 let storyList = [], storyIndex = 0, storyTimer = null, storyRaf = null;
-function openStory(idx) {
-  storyList = activeStories();
+function openStory(idx, list) {
+  storyList = list && list.length ? list : activeStories();
   if (!storyList.length) return;
   storyIndex = Math.min(idx, storyList.length - 1);
   $("storyViewer").hidden = false;
@@ -541,7 +659,7 @@ async function chooseProfile(role) {
 
 /* ---------------- Exportar / importar cópia ---------------- */
 function exportableItems() {
-  return items.filter((i) => !i.deleted && !isStory(i) && i.type !== "chat");
+  return items.filter((i) => !i.deleted && !isStory(i) && !["chat","like","comment"].includes(i.type));
 }
 function copySummary() {
   const list = exportableItems();
@@ -646,29 +764,52 @@ function chatMessages() {
 }
 function renderChat() {
   if (!authorized) return;
+  const other = profile.role === "Lenara" ? "Vitor" : "Lenara";
+  $("chatName").textContent = other;
+  const av = $("chatAvatar"); av.textContent = other === "Lenara" ? "L" : "V";
+  av.className = "avatar" + (other === "Lenara" ? " lenara" : "");
   const box = $("chatMessages"); if (!box) return;
   const list = chatMessages();
   box.innerHTML = "";
   if (!list.length) {
     const empty = document.createElement("p");
     empty.className = "chat-empty";
-    empty.textContent = window.GaleriaSync && GaleriaSync.configured
-      ? "Nenhuma mensagem ainda. Manda a primeira 🌻"
-      : "Chat só de vocês dois 💬 As mensagens ficam neste aparelho até a sincronização ser configurada; depois, aparecem nos dois celulares.";
+    empty.textContent = "Nenhuma mensagem ainda. Manda a primeira 🌻";
     box.appendChild(empty); return;
   }
+  let lastDay = "";
   for (const m of list) {
-    const el = document.createElement("div");
-    el.className = "chat-msg" + (m.author === profile.role ? " mine" : "");
-    el.textContent = m.text || "";
-    const meta = document.createElement("small");
     const d = new Date(m.createdAt || Date.now());
-    meta.textContent = (m.author || "") + " · " +
-      String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") +
-      (m.pendingSync && window.GaleriaSync && GaleriaSync.configured ? " · enviando…" : "");
+    const day = d.toLocaleDateString("pt-BR", { day: "2-digit", month: "long" });
+    if (day !== lastDay) {
+      lastDay = day;
+      const sep = document.createElement("div"); sep.className = "chat-day"; sep.textContent = day;
+      box.appendChild(sep);
+    }
+    const mine = m.author === profile.role;
+    const el = document.createElement("div");
+    el.className = "chat-msg" + (mine ? " mine" : "");
+    el.appendChild(document.createTextNode(m.text || ""));
+    const meta = document.createElement("small");
+    const seen = (m.readBy || []).some((r) => r !== profile.role);
+    meta.textContent = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") +
+      (mine ? (m.pendingSync ? " ◷" : seen ? " ✓✓" : " ✓") : "");
+    if (mine && seen) meta.className = "seen";
     el.appendChild(meta); box.appendChild(el);
   }
   box.scrollTop = box.scrollHeight;
+}
+async function markChatSeen() {
+  let changed = false;
+  for (const m of chatMessages()) {
+    if (m.author !== profile.role && !(m.readBy || []).includes(profile.role)) {
+      m.readBy = [...(m.readBy || []), profile.role];
+      m.seenAt = Date.now(); m.updatedAt = Date.now(); m.pendingSync = true;
+      await idbPut(m); changed = true;
+    }
+  }
+  if (changed && window.GaleriaSync) GaleriaSync.flush();
+  updateChatBadge();
 }
 async function sendChat(text) {
   if (!profile.role) { openProfile(true); return; }
@@ -678,7 +819,7 @@ async function sendChat(text) {
   if (window.GaleriaSync) GaleriaSync.flush();
 }
 function openChat() {
-  $("chatPanel").hidden = false; renderChat();
+  $("chatPanel").hidden = false; renderChat(); markChatSeen();
   history.pushState({ chat: true }, "");
   setTimeout(() => $("chatInput").focus(), 60);
 }
@@ -755,7 +896,7 @@ function bind() {
   $("textInput").addEventListener("input", refreshPublishBtn);
   $("publishBtn").addEventListener("click", publish);
 
-  $("profileBtn").addEventListener("click", () => openProfile(false));
+  $("profileBtn").addEventListener("click", () => { profileWho = profile.role; setView("profile"); });
   $("tabChat").addEventListener("click", () => { vibrate(); openChat(); });
   $("chatClose").addEventListener("click", () => closeChat());
   $("chatForm").addEventListener("submit", (e) => {
@@ -818,8 +959,14 @@ function bind() {
   $("exportBtn").addEventListener("click", exportCopy);
   $("importInput").addEventListener("change", (e) => importCopy(e.target));
 
-  $("tabGallery").addEventListener("click", () => setView("gallery"));
-  $("tabFavs").addEventListener("click", () => setView("favs"));
+  $("tabHome").addEventListener("click", () => setView("home"));
+  $("tabSearch").addEventListener("click", () => { setView("search"); setTimeout(() => $("searchInput").focus(), 60); });
+  $("tabProfile").addEventListener("click", () => { profileWho = profile.role; setView("profile"); });
+  $("settingsBtn").addEventListener("click", () => openProfile(false));
+  $("viewVitor").addEventListener("click", () => { profileWho = "Vitor"; render(); });
+  $("viewLenara").addEventListener("click", () => { profileWho = "Lenara"; render(); });
+  document.querySelectorAll("[data-ptab]").forEach((b) =>
+    b.addEventListener("click", () => { profileTab = b.dataset.ptab; render(); }));
   $("searchInput").addEventListener("input", (e) => {
     search = e.target.value.trim().toLowerCase(); render();
   });
@@ -927,8 +1074,9 @@ function bind() {
 }
 function setView(v) {
   view = v; vibrate(8);
-  $("tabGallery").classList.toggle("active", v === "gallery");
-  $("tabFavs").classList.toggle("active", v === "favs");
+  $("tabHome").classList.toggle("active", v === "home");
+  $("tabSearch").classList.toggle("active", v === "search");
+  $("tabProfile").classList.toggle("active", v === "profile");
   render();
 }
 

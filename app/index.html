@@ -9,7 +9,7 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.svg">
-<link rel="stylesheet" href="../styles.css?v=19">
+<link rel="stylesheet" href="../styles.css?v=20">
 </head>
 <body class="locked">
 
@@ -36,7 +36,7 @@
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v19</p>
+  <p class="app-version">versão v20</p>
 </section>
 
 <div class="sky" aria-hidden="true">
@@ -101,6 +101,30 @@
     <p class="empty-note">Sem internet? Pode publicar do mesmo jeito — fica guardado neste aparelho.</p>
   </section>
 
+  <section id="profileView" class="profile-view" hidden aria-label="Perfil">
+    <div class="profile-head">
+      <span id="profileAvatar" class="avatar big">🌻</span>
+      <div class="profile-id"><h2 id="profileName">Vitor &amp; Lenara</h2><p>nossa rede só de vocês dois 🌻</p></div>
+      <button id="settingsBtn" class="chip-btn" type="button" aria-label="Configurações">⚙️</button>
+    </div>
+    <div class="profile-switch" role="tablist" aria-label="Ver perfil">
+      <button id="viewVitor" type="button">Vitor</button>
+      <button id="viewLenara" type="button">Lenara</button>
+    </div>
+    <div class="profile-counters">
+      <div><strong id="countPosts">0</strong><span>publicações</span></div>
+      <div><strong id="countTexts">0</strong><span>textos</span></div>
+      <div><strong id="countFavs">0</strong><span>favoritas</span></div>
+      <div><strong id="countLikes">0</strong><span>curtidas</span></div>
+    </div>
+    <div class="profile-tabs" role="tablist" aria-label="Conteúdo do perfil">
+      <button type="button" data-ptab="grid" class="active">▦ Grade</button>
+      <button type="button" data-ptab="texts">✍️ Textos</button>
+      <button type="button" data-ptab="favs">⭐ Favoritas</button>
+    </div>
+    <div id="profileContent"></div>
+  </section>
+
   <footer class="foot">
     <img class="foot-art" data-art="rodape" alt="Detalhe de Girassóis, de Vincent van Gogh" loading="lazy" decoding="async">
     <p>Feito para <strong>LENARA</strong> 🌻 · Vitor &amp; Lenara</p>
@@ -110,22 +134,15 @@
 </main>
 
 <nav class="bottom-nav" aria-label="Navegação principal">
-  <button id="tabGallery" class="nav-item active" type="button">
-    <span class="nav-icon" aria-hidden="true">🖼️</span><span>Galeria</span>
-  </button>
+  <button id="tabHome" class="nav-item active" type="button"><span class="nav-icon" aria-hidden="true">🏠</span><span>Início</span></button>
+  <button id="tabSearch" class="nav-item" type="button"><span class="nav-icon" aria-hidden="true">🔍</span><span>Buscar</span></button>
   <button id="publishFab" class="fab" type="button" aria-label="Publicar">+</button>
-  <button id="tabChat" class="nav-item" type="button">
-    <span class="nav-icon" aria-hidden="true">💬</span><span>Chat</span>
-  </button>
-  <button id="tabFavs" class="nav-item" type="button">
-    <span class="nav-icon" aria-hidden="true">⭐</span><span>Favoritas</span>
-    <span id="favCount" class="fav-count" hidden>0</span>
-  </button>
+  <button id="tabChat" class="nav-item" type="button"><span class="nav-icon" aria-hidden="true">💬</span><span>Chat</span><span id="chatBadge" class="fav-count" hidden>0</span></button>
+  <button id="tabProfile" class="nav-item" type="button"><span class="nav-icon" aria-hidden="true">👤</span><span>Perfil</span></button>
 </nav>
 
 <section id="chatPanel" class="chat-panel" hidden aria-label="Chat do casal">
-  <header class="chat-head"><strong>💬 Vitor &amp; Lenara</strong>
-    <span id="chatStatus">aguardando configuração</span>
+  <header class="chat-head"><span id="chatAvatar" class="avatar">🌻</span><div class="chat-title"><strong id="chatName">Lenara</strong><span id="chatStatus">sincronizado entre vocês</span></div>
     <button id="chatClose" type="button" aria-label="Fechar chat">✕</button></header>
   <div id="chatMessages" class="chat-messages" aria-live="polite"></div>
   <form id="chatForm" class="chat-form">
@@ -288,8 +305,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="../firebase-config.js?v=19"></script>
-<script src="../firebase-sync.js?v=19"></script>
-<script src="../app.js?v=19"></script>
+<script src="../firebase-config.js?v=20"></script>
+<script src="../firebase-sync.js?v=20"></script>
+<script src="../app.js?v=20"></script>
 </body>
 </html>

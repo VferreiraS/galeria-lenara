@@ -98,7 +98,7 @@
   function cleanForRemote(item) {
     var out = {};
     ["id","type","caption","text","place","date","author","favorite",
-     "deleted","mediaType","expiresAt","createdAt","updatedAt","thumb",
+     "deleted","mediaType","expiresAt","createdAt","updatedAt","thumb","targetId","readBy","seenAt",
      "dataUrl","mime"].forEach(function (k) {
        if (item[k] !== undefined) out[k] = item[k];
      });
