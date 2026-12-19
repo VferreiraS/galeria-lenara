@@ -1,11 +1,12 @@
 /* Service worker v2 — offline tipo StoK.
    Suba a versão do CACHE a cada publicação para o aparelho atualizar. */
-const CACHE = "galeria-lenara-v2";
-const MEDIA_CACHE = "galeria-lenara-media-v2";
+const CACHE = "galeria-lenara-v3";
+const MEDIA_CACHE = "galeria-lenara-media-v3";
 const ASSETS = [
   "./", "./index.html", "./styles.css", "./app.js",
   "./firebase-config.js", "./manifest.webmanifest",
   "./icons/icon.svg",
+"./art.js",
 ];
 self.addEventListener("install", (event) => {
   event.waitUntil(
