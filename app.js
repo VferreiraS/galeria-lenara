@@ -1342,8 +1342,6 @@ function bind() {
     if (window.GaleriaSync) GaleriaSync.logout();
   };
   $("googleLogoutBtn").addEventListener("click", logoutAccount);
-  const profileLogoutBtn = $("profileLogoutBtn");
-  if (profileLogoutBtn) profileLogoutBtn.addEventListener("click", logoutAccount);
   const switchAccount = () => {
     closeProfile();
     const gateMsg = $("gateMsg");
@@ -1825,7 +1823,6 @@ function renderIgProfile(who, mine) {
   if (link) { link.textContent = "com " + partner; link.onclick = () => openProfileOf(partner); }
   const edit = $("igEditBtn"); if (edit) edit.hidden = !own;
   const avatarBtn = $("editAvatarBtn"); if (avatarBtn) avatarBtn.hidden = !own;
-  const logout = $("profileLogoutBtn"); if (logout) logout.hidden = !own;
   const archTab = $("ptabArchived"); if (archTab) archTab.hidden = !own;
   const musicName = $("igMusicName");
   if (musicName) {
