@@ -132,3 +132,5 @@ python3 -m http.server 8000
 - Spotify: cole link de música/playlist no publicar (foto/texto) ou no seu perfil (**🎧 Nossa música**). Toca dentro do app pelo player oficial do Spotify, sem login/senha no app; botão **Abrir no Spotify** como alternativa. Só links `open.spotify.com` são aceitos.
 
 - Playlist padrão do casal vinculada no app (Início e perfil): https://open.spotify.com/playlist/6IDE81OurG5dVzggM6gauu
+
+- Músicas completas: entrar com Spotify Premium; sem login o embed oficial mostra prévia de 30s (limitação do Spotify, sem contorno).

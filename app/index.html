@@ -9,7 +9,7 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.svg">
-<link rel="stylesheet" href="../styles.css?v=27">
+<link rel="stylesheet" href="../styles.css?v=28">
 </head>
 <body class="locked">
 
@@ -36,7 +36,7 @@
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v27</p></div>
+  <p class="app-version">versão v28</p></div>
 </section>
 
 <div class="sky" aria-hidden="true">
@@ -90,12 +90,16 @@
     </label>
   </div>
 
-  <details class="home-spotify" id="homeSpotifyBox">
+  <details class="home-spotify" id="homeSpotifyBox" open>
     <summary>🎧 Nossa playlist no Spotify</summary>
     <div class="spotify-embed">
-      <iframe src="https://open.spotify.com/embed/playlist/6IDE81OurG5dVzggM6gauu?utm_source=generator" title="Nossa playlist no Spotify — ouvir dentro do app" loading="lazy" height="352"
+      <iframe src="https://open.spotify.com/embed/playlist/6IDE81OurG5dVzggM6gauu?utm_source=generator" title="Nossa playlist no Spotify — ouvir dentro do app" loading="lazy" height="480"
         allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>
-      <a class="spotify-open" href="https://open.spotify.com/playlist/6IDE81OurG5dVzggM6gauu" target="_blank" rel="noopener noreferrer">🎧 Abrir no Spotify</a>
+      <p class="spotify-note">🎵 Para ouvir as músicas <strong>completas</strong>, entre com sua conta <strong>Spotify Premium</strong>. Sem login, o Spotify mostra só a prévia de 30 segundos — é limitação do Spotify.</p>
+      <div class="spotify-actions">
+        <a class="spotify-login-btn" href="https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2Fplaylist%2F6IDE81OurG5dVzggM6gauu" target="_blank" rel="noopener noreferrer">Entrar no Spotify</a>
+        <a class="spotify-open" href="https://open.spotify.com/playlist/6IDE81OurG5dVzggM6gauu" target="_blank" rel="noopener noreferrer">🎧 Abrir playlist</a>
+      </div>
     </div>
   </details>
 
@@ -352,8 +356,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="../firebase-config.js?v=27"></script>
-<script src="../firebase-sync.js?v=27"></script>
-<script src="../app.js?v=27"></script>
+<script src="../firebase-config.js?v=28"></script>
+<script src="../firebase-sync.js?v=28"></script>
+<script src="../app.js?v=28"></script>
 </body>
 </html>

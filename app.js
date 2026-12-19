@@ -1181,11 +1181,19 @@ function spotifyEl(raw) {
   f.src = sp.embed; f.title = "Spotify — ouvir dentro do app";
   f.loading = "lazy"; f.allowFullscreen = true;
   f.setAttribute("allow", "autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture");
-  f.height = (sp.type === "track" || sp.type === "episode") ? 152 : 352;
+  f.height = (sp.type === "track" || sp.type === "episode") ? 152 : 480;
   const a = document.createElement("a");
   a.href = sp.url; a.target = "_blank"; a.rel = "noopener noreferrer";
   a.className = "spotify-open"; a.textContent = "🎧 Abrir no Spotify";
-  box.append(f, a);
+  const note = document.createElement("p"); note.className = "spotify-note";
+  note.textContent = "🎵 Música completa: entre com Spotify Premium. Sem login, o Spotify mostra só prévia de 30s.";
+  const login = document.createElement("a");
+  login.className = "spotify-login-btn"; login.target = "_blank"; login.rel = "noopener noreferrer";
+  login.href = "https://accounts.spotify.com/login?continue=" + encodeURIComponent(sp.url);
+  login.textContent = "Entrar no Spotify";
+  const actions = document.createElement("div"); actions.className = "spotify-actions";
+  actions.append(login, a);
+  box.append(f, note, actions);
   return box;
 }
 const DEFAULT_SPOTIFY = "https://open.spotify.com/playlist/6IDE81OurG5dVzggM6gauu"; // playlist padrão do casal
