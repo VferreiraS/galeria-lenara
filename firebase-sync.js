@@ -108,7 +108,7 @@
      dataUrl final com no máximo ~900 KB, reduzindo lado/qualidade. */
   var MAX_DOC_IMAGE = 900 * 1024;
   function compressDataUrl(dataUrl) {
-    return new Promise(function (resolve) {
+    return new Promise(function (resolve, reject) {
       if (!dataUrl || dataUrl.length <= MAX_DOC_IMAGE) return resolve(dataUrl || "");
       var img = new Image();
       img.onload = function () {
@@ -128,9 +128,15 @@
             if (out.length <= MAX_DOC_IMAGE) return resolve(out);
           }
         }
-        resolve(canvas.toDataURL("image/jpeg", 0.35));
+        var last = canvas.toDataURL("image/jpeg", 0.35);
+        if (last.length <= MAX_DOC_IMAGE) return resolve(last);
+        var err = new Error("foto grande demais para sincronizar");
+        err.code = "local/too-large"; reject(err);
       };
-      img.onerror = function () { resolve(""); };
+      img.onerror = function () {
+        var err = new Error("não consegui ler a foto guardada");
+        err.code = "local/decode"; reject(err);
+      };
       img.src = dataUrl;
     });
   }
@@ -148,19 +154,58 @@
     /* thumb pequena já cabe; se estourar junto, a foto principal basta */
     if (data.thumb && data.dataUrl &&
         data.thumb.length + data.dataUrl.length > MAX_DOC_IMAGE) data.thumb = "";
+    var total = (data.dataUrl || "").length + (data.thumb || "").length;
+    if (total > 950 * 1024) {
+      var err = new Error("item grande demais para sincronizar (" + Math.round(total / 1024) + " KB)");
+      err.code = "local/too-large"; throw err;
+    }
     return data;
   }
+  var retryTimer = null, filaPausada = false;
+  function ehTemporario(code) {
+    return ["unavailable","deadline-exceeded","aborted","internal","resource-exhausted","cancelled"].indexOf(code) !== -1;
+  }
+  function agendarRetry(ms) {
+    if (retryTimer) return;
+    retryTimer = setTimeout(function () { retryTimer = null; flush(); }, ms);
+  }
+  function mensagemSync(code, fila) {
+    var map = {
+      "permission-denied": "Guardado neste aparelho, mas a nuvem recusou por permissão. Confira se entrou com a conta autorizada do casal.",
+      "unauthenticated": "Sua sessão expirou. Entre de novo para enviar o que está guardado neste aparelho.",
+      "unavailable": "Sem conexão com a nuvem agora — envia sozinho ao reconectar.",
+      "deadline-exceeded": "A conexão demorou demais — tento de novo sozinho.",
+      "resource-exhausted": "A nuvem pediu uma pausa (limite temporário) — tento de novo em alguns minutos.",
+      "invalid-argument": "Um item ficou grande demais para sincronizar e está guardado neste aparelho.",
+      "local/too-large": "Um item ficou grande demais para sincronizar (limite de ~1 MB) e está guardado neste aparelho.",
+      "local/decode": "Não consegui ler uma foto guardada neste aparelho para sincronizar."
+    };
+    return "⚠️ " + (map[code] || "Não consegui sincronizar agora; fica guardado neste aparelho.") +
+      " " + fila + " item(ns) na fila. (código: " + code + ")";
+  }
   async function flush() {
-    if (!configured || !user || !coupleOk(user.email) || !db || flushing || !hooks) return;
+    if (!configured || !hooks || flushing) return;
+    var fila = hooks.getItems().filter(function (i) { return i.pendingSync; });
+    if (!fila.length) return;
+    if (!user || !coupleOk(user.email) || !db) {
+      status("⏳ " + fila.length + " item(ns) guardado(s) neste aparelho — entram na nuvem ao entrar com a conta autorizada.", "⏳ " + fila.length + " na fila");
+      return;
+    }
+    if (navigator.onLine === false) {
+      status("⏳ Sem internet: " + fila.length + " item(ns) guardado(s) neste aparelho, enviam ao reconectar.", "⏳ " + fila.length + " na fila");
+      return;
+    }
     flushing = true;
+    var primeiroErro = null;
     try {
-      var pending = hooks.getItems().filter(function (i) { return i.pendingSync; });
-      for (var n = 0; n < pending.length; n++) {
-        var item = pending[n];
+      var agora = Date.now();
+      var devidos = fila.filter(function (i) {
+        return i.syncState !== "blocked" && (i.syncNextRetryAt || 0) <= agora;
+      });
+      for (var n = 0; n < devidos.length; n++) {
+        var item = devidos[n];
         try {
           if (item.mediaType === "video") {
-            /* Sem Storage, story de vídeo não sincroniza: fica local,
-               fora da fila para não travar o resto. */
             item.pendingSync = false; item.localOnly = true;
             await hooks.saveItem(item); continue;
           }
@@ -169,26 +214,49 @@
           if (item.type === "chat") data.authorEmail = user.email;
           await db.collection(col).doc(item.id).set(data, { merge: true });
           item.pendingSync = false;
+          item.syncAttempts = 0; item.syncLastErrorCode = ""; item.syncNextRetryAt = 0; item.syncState = "";
           if (item.type === "chat" && item.dataUrl) item.mediaSynced = true;
           await hooks.saveItem(item);
         } catch (e) {
-          /* fica na fila; diagnóstico com código e coleção na tela */
-          status("⚠️ Não consegui enviar para a sincronização (" + col + ", código: " + ((e && e.code) || "desconhecido") + "; " + diag() + "). Fica guardado neste aparelho e tenta de novo ao reconectar.", "⚠️ Sync: " + ((e && e.code) || "erro"));
+          var code = String((e && (e.code || e.name)) || "desconhecido");
+          primeiroErro = primeiroErro || code;
+          item.syncAttempts = (item.syncAttempts || 0) + 1;
+          item.syncLastErrorCode = code;
+          if (code === "permission-denied" || code === "unauthenticated") {
+            filaPausada = true;
+            await hooks.saveItem(item);
+            break;
+          }
+          if (!ehTemporario(code)) item.syncState = "blocked";
+          else item.syncNextRetryAt = Date.now() +
+            Math.min(300000, 2000 * Math.pow(2, item.syncAttempts - 1)) + Math.random() * 1000;
+          await hooks.saveItem(item);
         }
       }
-      if (pending.length) status("☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado");
-    } finally {
-      flushing = false;
-      /* Item criado durante o flush não fica parado até o próximo gatilho. */
-      if (hooks && hooks.getItems().some(function (i) { return i.pendingSync; }) && navigator.onLine !== false)
-        setTimeout(function () { flush(); }, 400);
+    } finally { flushing = false; }
+    var restantes = hooks.getItems().filter(function (i) { return i.pendingSync; });
+    if (!restantes.length) {
+      filaPausada = false;
+      status("☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado");
+      return;
+    }
+    var codeFinal = primeiroErro ||
+      (restantes[0] && restantes[0].syncLastErrorCode) || "aguardando";
+    status(mensagemSync(codeFinal, restantes.length), "⚠️ " + restantes.length + " na fila");
+    if (!filaPausada) {
+      var esperas = restantes
+        .filter(function (i) { return i.syncState !== "blocked"; })
+        .map(function (i) { return Math.max(1000, (i.syncNextRetryAt || 0) - Date.now()); });
+      if (esperas.length) agendarRetry(Math.min.apply(null, esperas));
     }
   }
   function listen() {
     unsub.forEach(function (u) { u(); }); unsub = [];
     ["photos", "chat"].forEach(function (col) {
       unsub.push(db.collection(col).onSnapshot(function (snap) {
-        status("☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado");
+        syncRetried = false;
+        if (!hooks.getItems().some(function (i) { return i.pendingSync; }))
+          status("☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado");
         snap.docChanges().forEach(function (ch) {
           if (ch.type === "removed") return; // exclusão vai como deleted:true
           hooks.applyRemote(ch.doc.data());
@@ -248,7 +316,10 @@
            email_verified/provedor atualizados para as regras. */
         u.getIdToken(true).then(function () { listen(); flush(); }, function () { listen(); flush(); });
       });
-      window.addEventListener("online", flush);
+      window.addEventListener("online", function () { filaPausada = false; flush(); });
+      document.addEventListener("visibilitychange", function () {
+        if (!document.hidden) flush();
+      });
     } catch (e) {
       status("⚠️ Não consegui carregar o Firebase. Confira a internet e recarregue a página.", "⚠️ Sync indisponível");
     }

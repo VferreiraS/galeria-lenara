@@ -22,7 +22,8 @@ function openDB() {
           req.result.createObjectStore(META, { keyPath: "key" });
       };
       req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      req.onerror = () => { dbPromise = null; reject(req.error); };
+      req.onblocked = () => { dbPromise = null; reject(new Error("banco local bloqueado")); };
     });
   }
   return dbPromise;
@@ -42,6 +43,7 @@ async function idbPut(item) {
     tx.objectStore(STORE).put(item);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error("gravação local abortada"));
   });
 }
 async function idbDelete(id) {
@@ -80,7 +82,7 @@ let profileWho = null, profileTab = "grid";
 let search = "";
 let publishType = "photo";
 let lightboxList = [], lightboxIndex = 0;
-let pendingFiles = [], storyFile = null;
+let pendingFiles = [], storyFile = null, pendingCarouselId = "";
 let pendingLocation = null; // {lat,lng} opcional, só com permissão
 let profile = { role: null }; // "Vitor" | "Lenara" (vem do e-mail do login)
 let authorized = false; // só abre com login Google de e-mail autorizado
@@ -94,34 +96,102 @@ function todayLocal() { // data local, não UTC (correção Claude)
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 }
 let snackTimer = null;
-function snackbar(msg) {
+function snackbar(msg, ms) {
   const el = $("snackbar");
   el.textContent = msg; el.hidden = false;
   clearTimeout(snackTimer);
-  snackTimer = setTimeout(() => { el.hidden = true; }, 4200);
+  snackTimer = setTimeout(() => { el.hidden = true; }, ms || 4200);
 }
 function esc(s) { const d = document.createElement("div"); d.textContent = s || ""; return d.innerHTML; }
 
-/* ---------------- Imagem (fundo creme p/ PNG transparente) ---------------- */
-function fileToDataUrl(file, maxSide) {
+/* ---------------- Imagem (fundo creme p/ PNG transparente) ----------------
+   v42: uma decodificação só por foto (createImageBitmap com orientação,
+   reserva <img>), escada de tamanho/qualidade até caber no documento do
+   Firestore, erro com código — foto HEIC/grande do iPhone não derruba
+   o carrossel inteiro nem some sem explicação. */
+function erroLocal(code, msg) { const e = new Error(msg); e.code = code; return e; }
+async function decodeImage(file) {
+  if (window.createImageBitmap) {
+    try { return await createImageBitmap(file, { imageOrientation: "from-image" }); }
+    catch (e) { /* tenta pelo <img> abaixo */ }
+  }
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      const scale = Math.min(1, (maxSide || 1600) / Math.max(img.width, img.height));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(img.width * scale));
-      canvas.height = Math.max(1, Math.round(img.height * scale));
-      const ctx = canvas.getContext("2d");
-      ctx.fillStyle = "#fff8e6"; // PNG transparente não vira fundo preto
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL("image/jpeg", 0.85));
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("imagem inválida")); };
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(erroLocal("local/decode", "imagem inválida")); };
     img.src = url;
   });
+}
+function drawToDataUrl(source, maxSide, quality) {
+  const w = source.width || source.naturalWidth, h = source.height || source.naturalHeight;
+  if (!w || !h) throw erroLocal("local/decode", "imagem sem tamanho");
+  const scale = Math.min(1, maxSide / Math.max(w, h));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(w * scale));
+  canvas.height = Math.max(1, Math.round(h * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw erroLocal("local/canvas", "canvas indisponível");
+  ctx.fillStyle = "#fff8e6"; // PNG transparente não vira fundo preto
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  const out = canvas.toDataURL("image/jpeg", quality);
+  if (!out || out.length < 1000 || out.indexOf("data:image/jpeg") !== 0)
+    throw erroLocal("local/canvas", "não consegui gerar a foto reduzida");
+  return out;
+}
+async function fileToDataUrl(file, maxSide) {
+  let source = null;
+  try {
+    source = await decodeImage(file);
+    return drawToDataUrl(source, maxSide || 1400, 0.85);
+  } catch (e) {
+    if (e && e.code) throw e;
+    throw erroLocal("local/decode", "imagem inválida");
+  } finally { if (source && source.close) source.close(); }
+}
+/* Foto principal + miniatura da MESMA decodificação, já no tamanho que
+   sincroniza: principal até ~700 KB de texto, miniatura até ~80 KB. */
+async function photoToDataUrls(file) {
+  let source = null;
+  try {
+    source = await decodeImage(file);
+    let dataUrl = "";
+    const sides = [1400, 1200, 1000, 800, 640];
+    const qualities = [0.82, 0.72, 0.62, 0.5];
+    outer: for (const side of sides) {
+      for (const q of qualities) {
+        dataUrl = drawToDataUrl(source, side, q);
+        if (dataUrl.length <= 700 * 1024) break outer;
+      }
+    }
+    if (dataUrl.length > 850 * 1024)
+      throw erroLocal("local/too-large", "foto grande demais mesmo reduzida");
+    let thumb = drawToDataUrl(source, 360, 0.72);
+    if (thumb.length > 90 * 1024) thumb = drawToDataUrl(source, 240, 0.6);
+    return { dataUrl, thumb };
+  } catch (e) {
+    if (e && e.code) throw e;
+    throw erroLocal("local/decode", "imagem inválida");
+  } finally { if (source && source.close) source.close(); }
+}
+function mensagemErroPublicar(e, idx, total, file) {
+  const code = String((e && (e.code || e.name)) || "desconhecido");
+  const foto = total > 1 ? " a foto " + (idx + 1) + " de " + total : " a foto";
+  const heic = file && /heic|heif/i.test((file.type || "") + " " + (file.name || ""));
+  let msg;
+  if (code === "local/decode")
+    msg = "Não consegui ler" + foto + " neste aparelho" +
+      (heic ? " (HEIC: Ajustes → Câmera → Formatos → Mais Compatível, ou escolha uma cópia em JPEG)" :
+        " (formato não suportado aqui ou foto ainda no iCloud — abra a foto no app Fotos e tente de novo)") + ".";
+  else if (code === "QuotaExceededError")
+    msg = "O armazenamento deste aparelho está cheio, então não guardei" + foto + ". Apague algo ou exporte uma cópia e tente de novo.";
+  else if (code === "local/too-large")
+    msg = "A foto ficou grande demais para sincronizar mesmo reduzida. Tente uma foto menor.";
+  else if (code === "local/canvas")
+    msg = "O aparelho não conseguiu reduzir" + foto + " (memória). Feche outros apps e tente de novo.";
+  else msg = "Algo falhou ao guardar" + foto + " neste aparelho. Toque em Publicar para tentar de novo.";
+  return msg + " (código: " + code + ")";
 }
 function mediaSrc(item) {
   if (item.dataUrl) return item.dataUrl;
@@ -220,15 +290,13 @@ function postHead(p) {
     name.addEventListener("click", () => openProfileOf(p.author));
   }
   const sub = document.createElement("small");
-  const hasGeo = typeof p.lat === "number" && typeof p.lng === "number";
-  if (hasGeo || p.place) {
-    if (hasGeo) {
-      const a = document.createElement("a");
-      a.className = "place-link"; a.target = "_blank"; a.rel = "noopener noreferrer";
-      a.href = "https://www.google.com/maps/search/?api=1&query=" + p.lat + "," + p.lng;
-      a.textContent = "📍 " + (p.place || "Ver no mapa");
-      sub.appendChild(a);
-    } else sub.appendChild(document.createTextNode(p.place));
+  if (hasGeo(p) || p.place) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "place-link";
+    b.textContent = "📍 " + (p.place || "Ver no mapa");
+    b.setAttribute("aria-label", "Ver mapa de " + (p.place || "este lugar"));
+    b.addEventListener("click", () => openMapView(p));
+    sub.appendChild(b);
     const t = timeAgo(p.createdAt, p.date);
     if (t) sub.appendChild(document.createTextNode(" · " + t));
   } else sub.textContent = timeAgo(p.createdAt, p.date);
@@ -565,7 +633,7 @@ function openSheet(type) {
 function closeSheet(fromPop) {
   $("sheetBackdrop").hidden = true;
   $("publishSheet").hidden = true;
-  pendingFiles = []; storyFile = null; pendingLocation = null;
+  pendingFiles = []; storyFile = null; pendingLocation = null; pendingCarouselId = "";
   const _ls = $("locationStatus"); if (_ls) _ls.textContent = "Opcional — só vocês dois veem.";
   $("previewRow").hidden = true; $("previewRow").innerHTML = "";
   $("storyPreview").hidden = true; $("storyPreview").innerHTML = "";
@@ -595,17 +663,24 @@ async function onFilesChosen(input) {
   const files = Array.from(input.files || []).filter((f) => f.type.startsWith("image/"));
   input.value = ""; // permite escolher a mesma foto de novo
   if (!files.length) return;
-  pendingFiles = pendingFiles.concat(files);
+  const room = Math.max(0, 10 - pendingFiles.length);
+  const chosen = files.slice(0, room);
+  if (files.length > chosen.length)
+    snackbar("Carrossel vai até 10 fotos — " + (files.length - chosen.length) + " ficaram de fora.", 6000);
+  pendingFiles = pendingFiles.concat(chosen);
   const row = $("previewRow");
   row.hidden = false;
-  for (const f of files) {
+  let ilegivel = 0;
+  for (const f of chosen) {
     const img = document.createElement("img");
     img.alt = "Prévia";
     img.src = await fileToDataUrl(f, 240).catch(() => "");
+    if (!img.src) { ilegivel++; img.alt = "Foto ilegível neste aparelho"; img.className = "preview-broken"; }
     row.appendChild(img);
   }
   refreshPublishBtn(); vibrate();
-  if (pendingFiles.length > 1) snackbar("▦ Carrossel com " + Math.min(pendingFiles.length, 10) + " fotos — deslize para ver 🌻");
+  if (ilegivel) snackbar("⚠️ " + ilegivel + " foto(s) não abriram neste aparelho (prévia em branco) — podem falhar ao publicar. HEIC/iCloud costuma ser o motivo.", 8000);
+  else if (pendingFiles.length > 1) snackbar("▦ Carrossel com " + pendingFiles.length + " fotos — deslize para ver 🌻");
 }
 async function onStoryChosen(input) {
   const f = (input.files || [])[0];
@@ -638,11 +713,17 @@ function baseItem(type) {
     createdAt: Date.now(),
   };
 }
+let publishing = false;
 async function publish() {
   const type = publishType;
+  if (publishing) return;
   if (!profile.role) { openProfile(true); return; }
   const author = profile.role;
   let saved = 0;
+  const falhas = [];
+  publishing = true;
+  $("publishBtn").disabled = true;
+  $("publishBtn").textContent = "Publicando…";
   try {
     if (type === "photo") {
       const caption = $("captionInput").value.trim();
@@ -650,45 +731,82 @@ async function publish() {
       const geo = pendingLocation;
       const date = $("dateInput").value || todayLocal();
       const files = pendingFiles.slice().slice(0, 10);
-      closeSheet();
-      const carouselId = files.length > 1 ? uid() : "";
+      if (!files.length) return;
+      /* Mesmo carrossel no retry: as que faltaram entram no grupo certo. */
+      if (files.length > 1 && !pendingCarouselId) pendingCarouselId = uid();
+      const carouselId = files.length > 1 || pendingCarouselId ? pendingCarouselId : "";
+      const startIndex = items.filter((i) => carouselId && i.carouselId === carouselId).length;
       for (let idx = 0; idx < files.length; idx++) {
         const f = files[idx];
-        const dataUrl = await fileToDataUrl(f, 1600);
-        const thumb = await fileToDataUrl(f, 360);
-        const item = { ...baseItem("photo"), dataUrl, thumb, caption, place, date, author, mediaType: "image",
-          carouselId, carouselIndex: idx,
-          lat: geo ? geo.lat : null, lng: geo ? geo.lng : null };
-        items.push(item); await idbPut(item); saved++;
+        try {
+          const { dataUrl, thumb } = await photoToDataUrls(f);
+          const item = { ...baseItem("photo"), dataUrl, thumb, caption, place, date, author, mediaType: "image",
+            carouselId, carouselIndex: startIndex + idx,
+            lat: geo ? geo.lat : null, lng: geo ? geo.lng : null };
+          await idbPut(item); items.push(item); saved++;
+        } catch (e) {
+          console.error("publicar foto", idx + 1, e);
+          falhas.push({ file: f, idx, e });
+        }
+      }
+      if (falhas.length) {
+        /* Folha continua aberta só com as que falharam: legenda, lugar
+           e arquivos preservados para tocar em Publicar de novo. */
+        pendingFiles = falhas.map((x) => x.file);
+        const row = $("previewRow");
+        row.innerHTML = ""; row.hidden = false;
+        for (const f of pendingFiles) {
+          const img = document.createElement("img");
+          img.alt = "Foto que faltou";
+          img.src = await fileToDataUrl(f, 240).catch(() => "");
+          if (!img.src) img.className = "preview-broken";
+          row.appendChild(img);
+        }
       }
     } else if (type === "text") {
       const text = $("textInput").value.trim();
       if (!text) return;
+      const geo = pendingLocation;
       const item = { ...baseItem("text"), text,
         place: $("textPlaceInput").value.trim(),
+        lat: geo ? geo.lat : null, lng: geo ? geo.lng : null,
         date: $("textDateInput").value || todayLocal(), author };
-      closeSheet();
-      items.push(item); await idbPut(item); saved++;
+      try { await idbPut(item); items.push(item); saved++; }
+      catch (e) { falhas.push({ idx: 0, e }); }
     } else {
       const f = storyFile;
       if (!f) return;
       const caption = $("storyCaptionInput").value.trim();
       const item = { ...baseItem("story"), caption, author,
         expiresAt: Date.now() + 24 * 60 * 60 * 1000 };
-      if (f.type.startsWith("video/")) {
-        item.mediaType = "video"; item.blob = f; item.mime = f.type;
-      } else {
-        item.mediaType = "image";
-        item.dataUrl = await fileToDataUrl(f, 1200);
-        item.thumb = await fileToDataUrl(f, 360);
-      }
-      closeSheet();
-      items.push(item); await idbPut(item); saved++;
+      try {
+        if (f.type.startsWith("video/")) {
+          item.mediaType = "video"; item.blob = f; item.mime = f.type;
+        } else {
+          item.mediaType = "image";
+          const urls = await photoToDataUrls(f);
+          item.dataUrl = urls.dataUrl; item.thumb = urls.thumb;
+        }
+        await idbPut(item); items.push(item); saved++;
+      } catch (e) { falhas.push({ file: f, idx: 0, e }); }
     }
-  } catch (e) { snackbar("Não consegui publicar. Tente de novo."); }
+  } finally {
+    publishing = false;
+    refreshPublishBtn();
+  }
   render(); vibrate(25);
-  if (saved) snackbar(window.GaleriaSync && GaleriaSync.configured ? "Publicado 🌻 sincronizando…" : "Guardado neste aparelho 🌻");
+  if (saved && !falhas.length) closeSheet();
   if (window.GaleriaSync) GaleriaSync.flush();
+  if (falhas.length) {
+    const total = saved + falhas.length;
+    snackbar((saved ? "Guardei " + saved + " de " + total + " 🌻 " : "") +
+      mensagemErroPublicar(falhas[0].e, falhas[0].idx, total, falhas[0].file) +
+      (type === "photo" ? " As que faltaram ficaram aqui — toque em Publicar para tentar de novo." : ""), 10000);
+  } else if (saved) {
+    snackbar(navigator.onLine === false
+      ? "Guardado neste aparelho 🌻 Sem internet agora — envia sozinho ao reconectar."
+      : (window.GaleriaSync && GaleriaSync.configured ? "Publicado 🌻 sincronizando…" : "Guardado neste aparelho 🌻"));
+  }
   if (saved) notifyPartnerEmail(type);
 }
 async function touchItem(item) {
@@ -732,7 +850,17 @@ function showLightbox() {
   const cap = $("lbCaption");
   cap.textContent = p.caption || "🌻";
   const small = document.createElement("small");
-  small.textContent = [p.place ? "📍 " + p.place : "", fmtDate(p.date), p.author ? "por " + p.author : ""].filter(Boolean).join(" · ");
+  if (hasGeo(p) || p.place) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "place-link";
+    b.textContent = "📍 " + (p.place || "Ver no mapa");
+    b.setAttribute("aria-label", "Ver mapa de " + (p.place || "este lugar"));
+    b.addEventListener("click", () => openMapView(p));
+    small.appendChild(b);
+    small.appendChild(document.createTextNode(" · "));
+  }
+  small.appendChild(document.createTextNode(
+    [fmtDate(p.date), p.author ? "por " + p.author : ""].filter(Boolean).join(" · ")));
   cap.appendChild(small);
   $("lbFav").textContent = p.favorite ? "⭐ Favoritada" : "⭐ Favoritar";
   $("lbPrev").style.visibility = lightboxIndex > 0 ? "visible" : "hidden";
@@ -1603,21 +1731,251 @@ function setupCrop() {
 }
 
 
-/* ---------- Localização ---------- */
-function useMyLocation() {
+/* ---------- Localização + mapa real (OpenStreetMap, v42) ----------
+   Leaflet vendorizado em ../vendor/leaflet (carrega só ao abrir o mapa),
+   tiles do OpenStreetMap com atribuição visível, busca Nominatim só por
+   botão/Enter (política do serviço: sem autocomplete, máx. 1 req/s). */
+const hasGeo = (p) => Number.isFinite(p.lat) && Number.isFinite(p.lng) &&
+  Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180;
+let mapState = null; // {map, marker, lat, lng, mode:"pick"|"view"}
+let leafletPromise = null;
+let nominatimLast = 0;
+const nominatimCache = new Map();
+
+function setPendingLocation(lat, lng, name) {
+  pendingLocation = { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 };
+  const input = $(publishType === "text" ? "textPlaceInput" : "placeInput");
+  if (name) input.value = name.slice(0, 80);
+  else if (!input.value.trim()) input.value = "Nosso lugar 📍";
+  const label = "📍 " + (input.value.trim() || "Nosso lugar") + " — só vocês dois veem.";
+  $("locationStatus").textContent = label;
+  const ts = $("textLocationStatus"); if (ts) ts.textContent = label;
+  $("clearLocationBtn").hidden = false;
+}
+function clearPendingLocation() {
+  pendingLocation = null;
+  $("locationStatus").textContent = "Localização removida. Opcional — só vocês dois veem.";
+  const ts = $("textLocationStatus"); if (ts) ts.textContent = "Opcional — só vocês dois veem.";
+  $("clearLocationBtn").hidden = true;
+}
+function useMyLocation(onDone) {
   const st = $("locationStatus");
-  if (!navigator.geolocation) { st.textContent = "Este aparelho não tem GPS aqui. Escreva o lugar acima 📍"; return; }
+  if (!navigator.geolocation) { st.textContent = "Este aparelho não tem GPS aqui. Escolha no mapa 🗺️"; return; }
   st.textContent = "Pedindo permissão de localização…";
   navigator.geolocation.getCurrentPosition((pos) => {
-    pendingLocation = { lat: Math.round(pos.coords.latitude * 1e6) / 1e6,
-                        lng: Math.round(pos.coords.longitude * 1e6) / 1e6 };
-    st.textContent = "📍 Localização pronta — só vocês dois veem. Toque de novo para remover.";
-    if (!$("placeInput").value.trim()) $("placeInput").value = "Nosso lugar 📍";
+    setPendingLocation(pos.coords.latitude, pos.coords.longitude, "");
+    if (onDone) onDone(pendingLocation.lat, pendingLocation.lng);
     vibrate(15);
   }, () => {
-    pendingLocation = null;
-    st.textContent = "Sem permissão de localização. Sem problema: escreva o lugar acima 📍";
+    st.textContent = "Sem permissão de localização. Sem problema: escolha no mapa 🗺️";
+    const ms = $("mapStatus"); if (ms && !$("mapSheet").hidden)
+      ms.textContent = "Sem permissão de GPS. Toque no mapa para colocar o pin 📍";
   }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+}
+function loadLeaflet() {
+  if (window.L) return Promise.resolve();
+  if (!leafletPromise) leafletPromise = new Promise((resolve, reject) => {
+    const css = document.createElement("link");
+    css.rel = "stylesheet"; css.href = "../vendor/leaflet/leaflet.css";
+    document.head.appendChild(css);
+    const js = document.createElement("script");
+    js.src = "../vendor/leaflet/leaflet.js";
+    js.onload = resolve;
+    js.onerror = () => { leafletPromise = null; reject(new Error("leaflet")); };
+    document.head.appendChild(js);
+  });
+  return leafletPromise;
+}
+function initMap() {
+  const map = window.L.map("mapCanvas", { zoomControl: true, attributionControl: true });
+  window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
+  }).addTo(map);
+  const marker = window.L.marker([0, 0], {
+    draggable: true,
+    icon: window.L.divIcon({ className: "map-pin", html: "📍", iconSize: [36, 36], iconAnchor: [18, 34] }),
+  }).addTo(map);
+  map.on("click", (e) => { if (mapState.mode === "pick") setMapPin(e.latlng.lat, e.latlng.lng, false); });
+  marker.on("dragend", () => {
+    if (mapState.mode !== "pick") return;
+    const p = marker.getLatLng(); setMapPin(p.lat, p.lng, false);
+  });
+  mapState = { map, marker, lat: null, lng: null, mode: "pick" };
+}
+function setMapPin(lat, lng, pan) {
+  mapState.lat = Math.max(-90, Math.min(90, Math.round(lat * 1e6) / 1e6));
+  mapState.lng = Math.max(-180, Math.min(180, Math.round(lng * 1e6) / 1e6));
+  mapState.marker.setLatLng([mapState.lat, mapState.lng]);
+  if (pan) mapState.map.panTo([mapState.lat, mapState.lng]);
+  $("mapConfirmBtn").disabled = false;
+}
+async function nominatim(path) {
+  const wait = Math.max(0, nominatimLast + 1100 - Date.now());
+  if (wait) await new Promise((r) => setTimeout(r, wait));
+  nominatimLast = Date.now();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const res = await fetch("https://nominatim.openstreetmap.org/" + path, { signal: ctrl.signal });
+    if (!res.ok) throw new Error("nominatim " + res.status);
+    return await res.json();
+  } finally { clearTimeout(timer); }
+}
+function shortPlaceName(r) {
+  const a = r.address || {};
+  const main = r.name || a.amenity || a.leisure || a.tourism || a.road || a.suburb || a.neighbourhood || "";
+  const city = a.city || a.town || a.village || a.municipality || "";
+  const name = [main, city].filter(Boolean).join(", ") ||
+    String(r.display_name || "").split(",").slice(0, 2).join(",").trim();
+  return name.slice(0, 80);
+}
+async function searchMapPlace() {
+  const q = $("mapSearchInput").value.trim();
+  const box = $("mapResults"), st = $("mapStatus");
+  box.innerHTML = "";
+  if (q.length < 3) { st.textContent = "Digite pelo menos 3 letras para buscar 🔎"; return; }
+  const key = "s:" + q.toLowerCase();
+  $("mapSearchBtn").disabled = true;
+  st.textContent = "Buscando no OpenStreetMap…";
+  try {
+    let results = nominatimCache.get(key);
+    if (!results) {
+      results = await nominatim("search?format=jsonv2&limit=5&addressdetails=1&accept-language=pt-BR&q=" + encodeURIComponent(q));
+      nominatimCache.set(key, results);
+    }
+    if (!results.length) { st.textContent = "Não achei esse lugar. Tente outro nome ou toque no mapa 📍"; return; }
+    st.textContent = "Toque num resultado para colocar o pin:";
+    for (const r of results) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "map-result"; b.setAttribute("role", "option");
+      b.textContent = "📍 " + r.display_name;
+      b.addEventListener("click", () => {
+        const lat = parseFloat(r.lat), lng = parseFloat(r.lon);
+        setMapPin(lat, lng, true);
+        mapState.map.setZoom(Math.max(mapState.map.getZoom(), 15));
+        $("mapNameInput").value = shortPlaceName(r);
+        st.textContent = "Pin em " + shortPlaceName(r) + " — ajuste tocando no mapa e confirme 🌻";
+      });
+      box.appendChild(b);
+    }
+  } catch (e) {
+    st.textContent = "Sem conexão para buscar agora. Toque no mapa para colocar o pin 📍";
+  } finally { $("mapSearchBtn").disabled = false; }
+}
+async function reverseMapName() {
+  if (!mapState || mapState.lat === null) return;
+  const st = $("mapStatus");
+  const key = "r:" + mapState.lat.toFixed(4) + "," + mapState.lng.toFixed(4);
+  $("mapReverseBtn").disabled = true;
+  st.textContent = "Descobrindo o nome deste ponto…";
+  try {
+    let r = nominatimCache.get(key);
+    if (!r) {
+      r = await nominatim("reverse?format=jsonv2&zoom=16&addressdetails=1&accept-language=pt-BR&lat=" +
+        mapState.lat + "&lon=" + mapState.lng);
+      nominatimCache.set(key, r);
+    }
+    const name = r && r.display_name ? shortPlaceName(r) : "";
+    if (name) { $("mapNameInput").value = name; st.textContent = "📍 " + name; }
+    else st.textContent = "Não achei nome para este ponto — escreva o nome do lugar 🌻";
+  } catch (e) {
+    st.textContent = "Sem conexão para descobrir o nome. Escreva o nome do lugar 🌻";
+  } finally { $("mapReverseBtn").disabled = false; }
+}
+async function showMapSheet() {
+  $("mapBackdrop").hidden = false;
+  $("mapSheet").hidden = false;
+  history.pushState({ map: true }, "");
+  try {
+    await loadLeaflet();
+    if (!mapState) initMap();
+    requestAnimationFrame(() => mapState.map.invalidateSize());
+    return true;
+  } catch (e) {
+    $("mapStatus").textContent = "Não consegui carregar o mapa agora. Confira a internet e tente de novo.";
+    return false;
+  }
+}
+async function openMapPicker() {
+  $("mapTitle").textContent = "🗺️ Escolher no mapa";
+  $("mapSub").textContent = "Busque o lugar ou toque no mapa para colocar o pin 📍";
+  $("mapSearchRow").hidden = false;
+  $("mapNameField").hidden = false;
+  $("mapConfirmBtn").hidden = false;
+  $("mapGpsBtn").hidden = false;
+  $("mapReverseBtn").hidden = false;
+  $("mapGoogle").hidden = true; $("mapApple").hidden = true;
+  $("mapClose").textContent = "Cancelar";
+  $("mapResults").innerHTML = "";
+  $("mapStatus").textContent = "";
+  const input = $(publishType === "text" ? "textPlaceInput" : "placeInput");
+  $("mapNameInput").value = input.value.trim();
+  if (!(await showMapSheet())) return;
+  mapState.mode = "pick";
+  mapState.marker.dragging.enable();
+  const start = pendingLocation || { lat: -15.6014, lng: -56.0979 }; // Cuiabá aprox.
+  mapState.map.setView([start.lat, start.lng], pendingLocation ? 16 : 12);
+  setMapPin(start.lat, start.lng, false);
+}
+async function openMapView(p) {
+  const place = (p.place || "").trim();
+  $("mapTitle").textContent = "📍 " + (place || "Nosso lugar");
+  $("mapSub").textContent = [fmtDate(p.date), p.author ? "por " + p.author : ""].filter(Boolean).join(" · ");
+  $("mapSearchRow").hidden = true;
+  $("mapNameField").hidden = true;
+  $("mapConfirmBtn").hidden = true;
+  $("mapGpsBtn").hidden = true;
+  $("mapReverseBtn").hidden = true;
+  $("mapClose").textContent = "Fechar";
+  $("mapResults").innerHTML = "";
+  $("mapStatus").textContent = "";
+  let lat = hasGeo(p) ? p.lat : null, lng = hasGeo(p) ? p.lng : null, approx = false;
+  const generic = ["nosso lugar", "casa", "aqui", "parque", "rua", "cidade"]
+    .includes(place.replace(/[^\p{L}\s]/gu, "").trim().toLowerCase());
+  if (lat === null && place && !generic) {
+    $("mapStatus").textContent = "Procurando o lugar pelo nome…";
+    try {
+      const key = "s:" + place.toLowerCase();
+      let results = nominatimCache.get(key);
+      if (!results) {
+        results = await nominatim("search?format=jsonv2&limit=1&accept-language=pt-BR&q=" + encodeURIComponent(place));
+        nominatimCache.set(key, results);
+      }
+      if (results[0]) { lat = parseFloat(results[0].lat); lng = parseFloat(results[0].lon); approx = true; }
+    } catch (e) { /* fallback por nome abaixo */ }
+  }
+  const q = lat !== null ? lat + "," + lng : encodeURIComponent(place);
+  $("mapGoogle").href = "https://www.google.com/maps/search/?api=1&query=" + q;
+  $("mapApple").href = lat !== null
+    ? "https://maps.apple.com/?ll=" + lat + "," + lng + "&q=" + encodeURIComponent(place || "Nosso lugar")
+    : "https://maps.apple.com/?q=" + encodeURIComponent(place);
+  $("mapGoogle").hidden = false; $("mapApple").hidden = false;
+  if (!(await showMapSheet())) return;
+  mapState.mode = "view";
+  mapState.marker.dragging.disable();
+  if (lat !== null) {
+    mapState.map.setView([lat, lng], 16);
+    setMapPin(lat, lng, false);
+    $("mapStatus").textContent = approx
+      ? "Local aproximado pelo nome — confira o pin 📍"
+      : "📍 " + (place || "Nosso lugar") + " — só vocês dois veem.";
+  } else {
+    mapState.map.setView([-15.6014, -56.0979], 12);
+    $("mapStatus").textContent = "Este post não tem coordenadas salvas — abra a busca pelo nome nos botões abaixo.";
+  }
+}
+function closeMapSheet(fromPop) {
+  $("mapSheet").hidden = true;
+  $("mapBackdrop").hidden = true;
+  if (!fromPop && history.state && history.state.map) history.back();
+}
+function confirmMapPlace() {
+  if (!mapState || mapState.lat === null) return;
+  setPendingLocation(mapState.lat, mapState.lng, $("mapNameInput").value.trim());
+  closeMapSheet();
+  snackbar("📍 Lugar salvo no post — só vocês dois veem 🌻");
+  vibrate(15);
 }
 
 /* ---------------- Eventos ---------------- */
@@ -1636,11 +1994,22 @@ function bind() {
   $("storyGalleryInput").addEventListener("change", (e) => onStoryChosen(e.target));
   $("textInput").addEventListener("input", refreshPublishBtn);
   $("publishBtn").addEventListener("click", publish);
-  $("useLocationBtn").addEventListener("click", () => {
-    if (pendingLocation) { pendingLocation = null;
-      $("locationStatus").textContent = "Localização removida. Opcional — só vocês dois veem.";
-    } else useMyLocation();
+  $("useLocationBtn").addEventListener("click", () => useMyLocation());
+  $("clearLocationBtn").addEventListener("click", clearPendingLocation);
+  $("openMapBtn").addEventListener("click", openMapPicker);
+  $("openMapTextBtn").addEventListener("click", openMapPicker);
+  $("mapClose").addEventListener("click", () => closeMapSheet());
+  $("mapBackdrop").addEventListener("click", () => closeMapSheet());
+  $("mapConfirmBtn").addEventListener("click", confirmMapPlace);
+  $("mapSearchBtn").addEventListener("click", searchMapPlace);
+  $("mapSearchInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); searchMapPlace(); }
   });
+  $("mapReverseBtn").addEventListener("click", reverseMapName);
+  $("mapGpsBtn").addEventListener("click", () => useMyLocation((lat, lng) => {
+    if (mapState) { mapState.map.setView([lat, lng], 16); setMapPin(lat, lng, false); }
+    $("mapStatus").textContent = "📍 Você está aqui — ajuste o pin se quiser e confirme 🌻";
+  }));
 
   $("profileBtn").addEventListener("click", () => { profileWho = profile.role; setView("profile"); });
   $("tabChat").addEventListener("click", () => { vibrate(); openChat(); });
@@ -1847,7 +2216,8 @@ function bind() {
   });
 
   window.addEventListener("popstate", () => {
-    if (!$("postMenuSheet").hidden) closePostMenu(true);
+    if (!$("mapSheet").hidden) closeMapSheet(true);
+    else if (!$("postMenuSheet").hidden) closePostMenu(true);
     else if (!$("cfgPanel").hidden) closeCfg(true);
     else if (!$("notifPanel").hidden) closeNotif(true);
     else if (!$("cropSheet").hidden) closeCrop(true);
