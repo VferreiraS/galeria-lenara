@@ -232,3 +232,9 @@ body.paused .sky-glow,body.paused .spiral,body.paused .marquee-track{animation-p
  .spiral{stroke-dashoffset:0}
  .js .reveal{opacity:1;transform:none;transition:none}
 }
+
+/* Movimento reduzido (pedido do usuário) */
+@media (prefers-reduced-motion: reduce){
+  *{animation:none!important;transition:none!important}
+  .reveal{opacity:1!important;transform:none!important}
+}
