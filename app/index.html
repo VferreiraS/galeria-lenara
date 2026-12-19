@@ -10,7 +10,7 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.svg">
-<link rel="stylesheet" href="../styles.css?v=45">
+<link rel="stylesheet" href="../styles.css?v=46">
 </head>
 <body class="locked">
 
@@ -37,7 +37,7 @@
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v45</p></div>
+  <p class="app-version">versão v46</p></div>
 </section>
 
 <div class="sky" aria-hidden="true">
@@ -75,10 +75,40 @@
 
 <div id="pullRefresh" class="pull-refresh" aria-hidden="true"><span id="pullFlower">🌻</span><span id="pullText">Puxe para atualizar</span></div>
 <main id="main">
-  <figure class="hero-art">
-    <img data-art="capa" alt="Girassóis, pintura de Vincent van Gogh" loading="eager" decoding="async">
-    <figcaption>Girassóis · Vincent van Gogh 🌻 para LENARA</figcaption>
-  </figure>
+<section class="showcase" id="showcase" aria-label="Apresentação da galeria de Vitor e Lenara">
+  <div class="showcase-stage">
+    <img class="showcase-bg" data-art="capa" alt="Girassóis, pintura de Vincent van Gogh" loading="eager" decoding="async">
+    <div class="showcase-shade" aria-hidden="true"></div>
+    <h2 class="showcase-word back" aria-hidden="true">LENARA</h2>
+    <div id="showcaseFlower" class="showcase-flower" aria-hidden="true"></div>
+    <h2 class="showcase-word front" aria-hidden="true">VITOR &amp;</h2>
+    <div class="showcase-acts">
+      <div class="showcase-act" data-act="0">
+        <p class="act-kicker">Bem-vinda ao nosso jardim</p>
+        <h3>Você chegou. Tudo floresce.</h3>
+        <p>Role devagar — cada tela guarda um pedaço de nós.</p>
+      </div>
+      <div class="showcase-act" data-act="1">
+        <p class="act-kicker">Fotos &amp; momentos</p>
+        <h3>Momentos que não passam.</h3>
+        <p>Fotos e stories guardados do jeitinho que aconteceram.</p>
+      </div>
+      <div class="showcase-act" data-act="2">
+        <p class="act-kicker">Poesia diária</p>
+        <h3>Uma poesia. Todo dia.</h3>
+        <p>Palavras novas para a Lenara, esperando logo abaixo.</p>
+      </div>
+      <div class="showcase-act" data-act="3">
+        <p class="act-kicker">Só vocês dois</p>
+        <h3>O resto é conversa.</h3>
+        <p>Chat e memórias num lugar fechado, feito só para Vitor e Lenara.</p>
+      </div>
+    </div>
+    <button id="showcaseSkip" class="showcase-skip" type="button" aria-label="Pular apresentação e ir para a galeria">Pular</button>
+    <div class="showcase-progress" aria-hidden="true"><span id="showcaseBar"></span></div>
+    <p class="showcase-credit">Girassóis · Vincent van Gogh 🌻 para LENARA</p>
+  </div>
+</section>
   <!-- Stories -->
   <section class="stories-wrap" aria-label="Stories">
     <div id="storyBar" class="story-bar"></div>
@@ -244,7 +274,7 @@
     <button class="cfg-row" type="button" data-cfg="switch" data-search="trocar conta outro email"><span class="cfg-ico">⇄</span><span class="cfg-label">Trocar de conta</span><span class="cfg-chev">›</span></button>
     <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev">›</span></button>
-    <p class="cfg-version">V&amp;L · versão v45 🌻</p>
+    <p class="cfg-version">V&amp;L · versão v46 🌻</p>
   </div>
 </section>
 
@@ -460,9 +490,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="../firebase-config.js?v=45"></script>
-<script src="../firebase-sync.js?v=45"></script>
-<script src="../poesias.js?v=45"></script>
-<script src="../app.js?v=45"></script>
+<script src="../firebase-config.js?v=46"></script>
+<script src="../firebase-sync.js?v=46"></script>
+<script src="../poesias.js?v=46"></script>
+<script src="../app.js?v=46"></script>
 </body>
 </html>

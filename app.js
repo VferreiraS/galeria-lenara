@@ -486,7 +486,7 @@ function render() {
   $("profileView").hidden = !isProfile;
   $("gallery").hidden = isProfile;
   document.querySelector(".stories-wrap").hidden = view !== "home";
-  document.querySelector(".hero-art").hidden = view !== "home";
+  const showcaseEl = document.querySelector(".showcase"); if (showcaseEl) showcaseEl.hidden = view !== "home";
   document.querySelector(".search-row").hidden = view !== "search";
   const list = timelineItems();
   const gallery = $("gallery");
@@ -2760,7 +2760,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   /* Parallax: capa e ceu deslizam mais devagar que a rolagem */
   const layers = [
-    { el: document.querySelector(".hero-art img"), k: 0.06, max: 26, s: 1.14 },
     { el: document.querySelector(".sky-art"), k: 0.03, max: 18, s: 1.08 },
     { el: document.querySelector(".auth-gate-art"), k: 0.04, max: 20, s: 1.1 }
   ].filter(function (l) { return l.el; });
@@ -2782,7 +2781,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (!fine) return; /* tilt e glow: so desktop com mouse */
 
   /* Tilt 3D + spotlight */
-  document.querySelectorAll(".poesia-card,.hero-art,.auth-card").forEach(function (card) {
+  document.querySelectorAll(".poesia-card,.auth-card").forEach(function (card) {
     card.addEventListener("pointermove", function (e) {
       const r = card.getBoundingClientRect();
       const px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
@@ -2844,7 +2843,7 @@ document.addEventListener("DOMContentLoaded", () => {
       core.className = "sunfx-core"; inn.appendChild(core);
       f.appendChild(inn); return f;
     };
-    [".hero-art", "#authGate"].forEach(function (sel) {
+    ["#authGate"].forEach(function (sel) {
       const host = document.querySelector(sel);
       if (host && !host.querySelector(".sunfx-flower")) host.appendChild(flower());
     });
@@ -2868,3 +2867,632 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   } catch (e) { /* decorativo: nunca quebra o app */ }
 })();
+
+
+/* ===== v46: motor showcase (scrub GSAP-like, sem custo) ===== */
+/* ---- v46: showcase scrub (storytelling tela cheia, estilo Apple/TikTok) ----
+   Colar no FIM do app.js. Sem dependencias. Isolado em IIFE + try/catch:
+   nao toca login, sync, chat nem feed; se algo faltar, o app segue igual.
+   Contrato de DOM (HTML/CSS das outras frentes):
+     section#showcase (340vh) > .showcase-stage (sticky, 100dvh)
+       .showcase-bg | .showcase-word.back | #showcaseFlower
+       .showcase-word.front | .showcase-act[data-act="0..3"]
+       #showcaseSkip | #showcaseBar
+   Contrato de CSS vars (setadas no .showcase-stage a cada frame):
+     --fx/--fy  translate da flor (vw/vh)    --fs  scale da flor
+     --fr       rotate da flor (deg)          --fry rotateY da flor (deg)
+     --back-x   translateX da palavra de tras (vw)
+     --front-x  translateX da palavra da frente (vw)
+     --word-o   opacity das duas palavras     --bg-s scale do fundo
+   Atos e barra recebem style direto (opacity/transform). So transform e
+   opacity sao animados. Sem JS ou prefers-reduced-motion: cena estatica. */
+(function () {
+  "use strict";
+  try {
+    var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    var clamp = function (v, a, b) { return v < a ? a : v > b ? b : v; };
+    /* Suaviza as pontas de cada trecho (sensacao GSAP, sem lib) */
+    var smooth = function (t) { return t * t * (3 - 2 * t); };
+
+    /* Interpola por trechos: stops = [[progresso, valor], ...] ordenado */
+    var track = function (stops, p) {
+      if (p <= stops[0][0]) return stops[0][1];
+      for (var i = 1; i < stops.length; i++) {
+        if (p <= stops[i][0]) {
+          var p0 = stops[i - 1][0], p1 = stops[i][0];
+          var t = p1 === p0 ? 1 : smooth((p - p0) / (p1 - p0));
+          return stops[i - 1][1] + (stops[i][1] - stops[i - 1][1]) * t;
+        }
+      }
+      return stops[stops.length - 1][1];
+    };
+
+    /* Girassol procedural: mesmo padrao .sunfx-* da v45 (reaproveitado) */
+    var makeFlower = function () {
+      var f = document.createElement("div");
+      f.className = "sunfx-flower"; f.setAttribute("aria-hidden", "true");
+      var inn = document.createElement("div"); inn.className = "sunfx-in";
+      ["l", "r"].forEach(function (s) {
+        var leaf = document.createElement("span");
+        leaf.className = "sunfx-leaf " + s; inn.appendChild(leaf);
+      });
+      [["back", 18, 0], ["front", 14, 12]].forEach(function (cfg) {
+        var layer = document.createElement("div");
+        layer.className = "sunfx-petals " + cfg[0];
+        for (var i = 0; i < cfg[1]; i++) {
+          var petal = document.createElement("span");
+          petal.className = "sunfx-petal";
+          petal.style.setProperty("--a", (cfg[2] + (i * 360) / cfg[1]) + "deg");
+          layer.appendChild(petal);
+        }
+        inn.appendChild(layer);
+      });
+      var core = document.createElement("span");
+      core.className = "sunfx-core"; inn.appendChild(core);
+      f.appendChild(inn); return f;
+    };
+
+    /* Keyframes da flor: centro -> esquerda -> direita -> zoom final */
+    var FX  = [[0, 0], [0.33, -26], [0.66, 26], [1, 0]];        /* vw  */
+    var FY  = [[0, 0], [0.33, -2], [0.66, 2], [1, -4]];         /* vh  */
+    var FS  = [[0, 1], [0.33, 0.78], [0.66, 0.78], [1, 1.25]];  /* zoom final */
+    var FR  = [[0, -8], [0.33, 24], [0.66, -24], [1, 0]];       /* deg */
+    var FRY = [[0, 0], [0.33, -14], [0.66, 14], [1, 0]];        /* deg, sutil */
+    /* Palavras gigantes deslizam em direcoes opostas e somem no ato final */
+    var BACK_X  = [[0, 5], [0.78, -11], [1, -11]];              /* vw */
+    var FRONT_X = [[0, -5], [0.78, 11], [1, 11]];               /* vw */
+    var WORD_O  = [[0, 1], [0.74, 1], [0.86, 0], [1, 0]];
+    /* Fundo com parallax: aproxima no meio, abre de novo no zoom final */
+    var BG_S = [[0, 1.25], [0.5, 1.05], [1, 1.3]];
+    /* Janelas dos atos [entra, sai]; fade de 0.05 nas bordas internas */
+    var ACTS = [[0, 0.18], [0.22, 0.45], [0.5, 0.72], [0.78, 1]];
+    var FADE = 0.05;
+
+    var init = function () {
+      var section = document.getElementById("showcase");
+      if (!section) return;
+      var stage = section.querySelector(".showcase-stage");
+      var flowerHost = document.getElementById("showcaseFlower");
+      var bar = document.getElementById("showcaseBar");
+      var skip = document.getElementById("showcaseSkip");
+      if (!stage) return;
+
+      /* Se o HTML nao trouxe a flor, gera igual a v45 */
+      if (flowerHost && !flowerHost.querySelector(".sunfx-flower")) {
+        flowerHost.appendChild(makeFlower());
+      }
+
+      var acts = [];
+      section.querySelectorAll(".showcase-act").forEach(function (el) {
+        var i = parseInt(el.getAttribute("data-act"), 10);
+        if (i >= 0 && i < ACTS.length) acts[i] = el;
+      });
+
+      /* Botao pular: vai direto para o conteudo (stories) */
+      if (skip) {
+        skip.addEventListener("click", function () {
+          var target = document.querySelector(".stories-wrap");
+          if (target) {
+            target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+          } else {
+            window.scrollTo({ top: section.offsetTop + section.offsetHeight,
+              behavior: reduced ? "auto" : "smooth" });
+          }
+        });
+      }
+
+      var render = function (p) {
+        var s = stage.style;
+        s.setProperty("--fx", track(FX, p).toFixed(3) + "vw");
+        s.setProperty("--fy", track(FY, p).toFixed(3) + "vh");
+        s.setProperty("--fs", track(FS, p).toFixed(4));
+        s.setProperty("--fr", track(FR, p).toFixed(3) + "deg");
+        s.setProperty("--fry", track(FRY, p).toFixed(3) + "deg");
+        s.setProperty("--back-x", track(BACK_X, p).toFixed(3) + "vw");
+        s.setProperty("--front-x", track(FRONT_X, p).toFixed(3) + "vw");
+        s.setProperty("--word-o", track(WORD_O, p).toFixed(4));
+        s.setProperty("--bg-s", track(BG_S, p).toFixed(4));
+        if (bar) bar.style.transform = "scaleX(" + p.toFixed(4) + ")";
+
+        for (var i = 0; i < ACTS.length; i++) {
+          var el = acts[i]; if (!el) continue;
+          var a = ACTS[i][0], b = ACTS[i][1];
+          /* Ato 0 ja nasce visivel; ato final nao sai. Bordas internas
+             fazem fade + sobe/desce 28px conforme entra e sai. */
+          var oIn = a === 0 ? 1 : clamp((p - a) / FADE, 0, 1);
+          var oOut = b === 1 ? 1 : clamp((b - p) / FADE, 0, 1);
+          var o = smooth(Math.min(oIn, oOut));
+          var y = (1 - smooth(oIn)) * 28 - (1 - smooth(oOut)) * 28;
+          el.style.opacity = o.toFixed(4);
+          el.style.transform = "translate3d(0," + y.toFixed(2) + "px,0)";
+          el.style.visibility = o <= 0.001 ? "hidden" : "visible";
+          el.style.pointerEvents = o > 0.5 ? "auto" : "none";
+        }
+      };
+
+      /* Reduced-motion: cena estatica no primeiro ato, sem rAF */
+      if (reduced) { render(0); return; }
+
+      var target = 0, current = 0, raf = 0, near = false;
+
+      var measure = function () {
+        var rect = section.getBoundingClientRect();
+        var span = rect.height - window.innerHeight;
+        target = span > 0 ? clamp(-rect.top / span, 0, 1) : 0;
+      };
+
+      var frame = function () {
+        raf = 0;
+        if (!near || document.hidden) return;
+        measure();
+        /* Lerp: o scrub persegue o scroll, nunca trava nele */
+        current += (target - current) * 0.085;
+        if (Math.abs(target - current) < 0.0001) current = target;
+        render(current);
+        raf = requestAnimationFrame(frame);
+      };
+      var start = function () { if (!raf && near && !document.hidden) raf = requestAnimationFrame(frame); };
+      var stop = function () { if (raf) cancelAnimationFrame(raf); raf = 0; };
+
+      /* rAF continuo SO com a cena perto da viewport */
+      if ("IntersectionObserver" in window) {
+        new IntersectionObserver(function (entries) {
+          near = entries[0].isIntersecting;
+          if (near) { measure(); current = target; render(current); start(); }
+          else stop();
+        }, { rootMargin: "30% 0px 30% 0px" }).observe(section);
+      } else {
+        near = true; measure(); current = target; render(current); start();
+      }
+
+      document.addEventListener("visibilitychange", function () {
+        if (document.hidden) stop(); else start();
+      });
+
+      /* Resize/orientacao: recalcula e encaixa sem deslizar de longe */
+      var resizeTick = false;
+      window.addEventListener("resize", function () {
+        if (resizeTick) return; resizeTick = true;
+        requestAnimationFrame(function () {
+          resizeTick = false;
+          measure(); current = target; render(current); start();
+        });
+      }, { passive: true });
+
+      /* Estado inicial correto mesmo antes do primeiro frame */
+      measure(); current = target; render(current);
+    };
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", init, { once: true });
+    } else init();
+  } catch (e) { /* decorativo: nunca quebra o app */ }
+})();
+
+
+/* ===== v46: parallax forte feed/poesia ===== */
+
+/* ============================================================
+   v46 · Frente 4 — Parallax forte no feed + poesia
+   COLAR NO FIM de app.js (depois das IIFEs v44/v45).
+   Par do feed-fx.css (colar no fim de styles.css).
+
+   O que faz (só transform/opacity, nenhum listener em mídia —
+   clique p/ lightbox, duplo toque p/ like e o scroll-snap
+   horizontal do .carousel-track ficam intactos):
+   1. Parallax interno forte, tipo Apple: .post-media img e
+      .carousel-slide img em scale(1.18) deslizando em Y
+      conforme o centro da mídia atravessa a viewport
+      (máx. 7,5% da altura; a folga do scale é 9%, nunca
+      aparece borda). Post de texto: deslize curto sem scale.
+   2. Entrada em scrub (não reveal binário): card vai de
+      scale(.94)+translateY(40px)+opacity(0) a 1/0/1 conforme
+      sobe pela viewport, com suavização (lerp) no rAF.
+   3. .month-title gigante deslizando na horizontal (±26px)
+      enquanto atravessa a tela. (Hoje nenhum nó .month-title
+      é criado pelo app — só existe no CSS; pronto p/ quando
+      ele entrar no #gallery.)
+   4. Poesia: .poesia-arte img em scale(1.22) com parallax +
+      glow de fundo (::before no CSS) via --fx46-py, e a mesma
+      entrada em scrub do card (ao assentar, o inline é limpo
+      e o tilt 3D da v44 volta a valer no desktop).
+
+   Re-render (like/sync fazem gallery.innerHTML="" e recriam
+   os cards; renderPoesia recria os filhos do #poesiaCard):
+   card já visto NÃO pisca nem reanima — identidade por
+   fingerprint (src da 1ª img + autor + legenda; o post-card
+   não tem data-id) guardada num Set + dataset.fx46Seen no nó,
+   e qualquer card que (re)aparece já dentro da viewport entra
+   assentado. Só a primeiríssima leva anima por tempo
+   (stagger de 80ms), como abertura do feed.
+
+   Performance: 1 rAF compartilhado, que só roda enquanto há
+   item perto da viewport (IntersectionObserver, rootMargin
+   30%) E algo ainda se movendo; posições vêm de cache de
+   layout (offsetTop/offsetHeight, sem getBoundingClientRect
+   no frame — e sem o feedback do próprio transform).
+   prefers-reduced-motion: nem liga; se mudar com o app
+   aberto, desmonta e limpa tudo.
+   ============================================================ */
+(function () {
+  "use strict";
+  try {
+    var mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    var gallery = document.getElementById("gallery");
+    var poesiaEl = document.getElementById("poesiaCard");
+    if (!gallery && !poesiaEl) return;
+
+    var entries = new Map(); /* el -> entry */
+    var active = new Set();  /* entries perto da viewport */
+    var seenKeys = new Set();
+    var io = null, moGallery = null, moPoesia = null;
+    var rafId = 0, lastT = 0, scanQueued = false;
+    var bootDone = false, enabled = false;
+
+    var clamp = function (v, a, b) { return v < a ? a : v > b ? b : v; };
+    var easeOut = function (p) { return 1 - Math.pow(1 - p, 3); };
+
+    /* Posição de layout (sem transform) no documento */
+    function docTop(el) {
+      var y = 0, n = el;
+      while (n) { y += n.offsetTop || 0; n = n.offsetParent; }
+      return y;
+    }
+    function refresh(e) {
+      e.top = docTop(e.el);
+      e.h = e.el.offsetHeight || 0;
+      if (e.host) { e.hostTop = docTop(e.host); e.hostH = e.host.offsetHeight || 0; }
+    }
+
+    /* Identidade estável entre re-renders (post-card não tem data-id).
+       src pode ser dataUrl/blob:/URL: comprimento + cabeça + cauda
+       distingue sem hashear a foto inteira. */
+    function fp(s) {
+      s = s || "";
+      return s.length + ":" + s.slice(0, 48) + ":" + s.slice(-48);
+    }
+    function keyOf(el, kind) {
+      if (kind === "month") return "m:" + el.textContent.trim();
+      if (kind === "poesia") {
+        var h = el.querySelector("h2"), t = el.querySelector(".poesia-texto");
+        return "p:" + (h ? h.textContent : "") + "|" +
+          (t ? t.textContent.slice(0, 60) : "");
+      }
+      var img = el.querySelector(".post-media img, .carousel-slide img");
+      var who = el.querySelector(".post-who strong");
+      var cap = el.querySelector(".post-caption");
+      var txt = el.querySelector(".post-text");
+      return "f:" + (img ? fp(img.getAttribute("src")) : "txt:" + fp(txt ? txt.textContent : "")) +
+        "|" + (who ? who.textContent : "") + "|" + (cap ? cap.textContent.slice(0, 60) : "");
+    }
+
+    function layersOf(el, kind) {
+      var host = null, layers = [];
+      if (kind === "post") {
+        host = el.querySelector(".post-media, .carousel");
+        if (host) {
+          host.querySelectorAll(".post-media img, .carousel-slide img")
+            .forEach(function (im) {
+              layers.push({ el: im, scale: 1.18, k: 0.075, cap: 64, curY: null });
+            });
+          /* .post-media img já está dentro de host; o seletor acima
+             cobre os dois casos sem duplicar (carousel não tem
+             .post-media e vice-versa). */
+        } else {
+          var txt = el.querySelector(".post-text");
+          if (txt) {
+            host = txt;
+            layers.push({ el: txt, scale: 1, k: 0.02, cap: 10, curY: null });
+          }
+        }
+      } else if (kind === "poesia") {
+        host = el.querySelector(".poesia-arte");
+        var arte = host && host.querySelector("img");
+        if (arte) layers.push({ el: arte, scale: 1.22, k: 0.085, cap: 40, curY: null });
+        if (!host) host = el; /* sem arte: glow usa o próprio card */
+      }
+      return { host: host, layers: layers };
+    }
+
+    function markSeen(e) {
+      e.seen = true;
+      e.bootAt = 0;
+      if (e.key) {
+        seenKeys.add(e.key);
+        if (seenKeys.size > 500) seenKeys.delete(seenKeys.values().next().value);
+      }
+      e.el.dataset.fx46Seen = "1";
+      e.el.classList.add("fx-in"); /* aposenta o reveal binário da v44 */
+    }
+
+    function apply(e) {
+      var p = easeOut(clamp(e.curP, 0, 1));
+      if (e.kind === "month") {
+        e.el.style.transform = "translate3d(" + e.curX.toFixed(1) + "px," +
+          ((1 - p) * 40).toFixed(1) + "px,0) scale(" + (0.94 + 0.06 * p).toFixed(4) + ")";
+        e.el.style.opacity = e.seen && e.curP >= 1 ? "" : Math.min(1, e.curP * 1.6).toFixed(3);
+      } else if (!(e.seen && e.curP >= 1)) {
+        e.el.style.transform = "translate3d(0," + ((1 - p) * 40).toFixed(1) +
+          "px,0) scale(" + (0.94 + 0.06 * p).toFixed(4) + ")";
+        e.el.style.opacity = Math.min(1, e.curP * 1.6).toFixed(3);
+      } else if (e.el.style.transform || e.el.style.opacity) {
+        /* Assentado: limpa o inline (devolve o card ao CSS —
+           inclusive o tilt .fx-tilt da v44 na poesia). */
+        e.el.style.transform = "";
+        e.el.style.opacity = "";
+      }
+      e.layers.forEach(function (l) {
+        if (l.curY === null) return;
+        l.el.style.transform = "translate3d(0," + l.curY.toFixed(1) +
+          "px,0) scale(" + l.scale + ")";
+      });
+      if (e.kind === "poesia" && e.curGlow !== null) {
+        e.el.style.setProperty("--fx46-py", e.curGlow.toFixed(1) + "px");
+      }
+    }
+
+    /* Alvos a partir do scroll atual; devolve true se algo ainda
+       está se movendo (loop continua), false se assentou. */
+    function step(e, now, lerpK) {
+      var vh = window.innerHeight || 1;
+      var sy = window.scrollY || 0;
+      var moving = false;
+
+      /* --- entrada (scrub ou boot) --- */
+      var targetP;
+      if (e.seen) targetP = 1;
+      else if (e.bootAt) {
+        targetP = clamp((now - e.bootAt) / 780, 0, 1);
+        if (targetP >= 1) markSeen(e);
+        else moving = true;
+      } else {
+        /* topo do card de vh (entrando) até 0.55vh (assentado) */
+        targetP = clamp((vh - (e.top - sy)) / (vh * 0.45), 0, 1);
+        if (targetP >= 1) markSeen(e);
+      }
+      if (Math.abs(targetP - e.curP) > 0.001) {
+        e.curP += (targetP - e.curP) * lerpK;
+        if (Math.abs(targetP - e.curP) <= 0.001) e.curP = targetP;
+        else moving = true;
+      } else e.curP = targetP;
+
+      /* --- parallax das camadas internas --- */
+      if (e.host && e.hostH > 0) {
+        var center = e.hostTop - sy + e.hostH / 2;
+        var t = clamp((center - vh / 2) / ((vh + e.hostH) / 2), -1, 1);
+        e.layers.forEach(function (l) {
+          var ty = t * Math.min(l.k * e.hostH, l.cap);
+          if (l.curY === null) l.curY = ty;
+          else if (Math.abs(ty - l.curY) > 0.1) {
+            l.curY += (ty - l.curY) * lerpK;
+            if (Math.abs(ty - l.curY) <= 0.1) l.curY = ty;
+            else moving = true;
+          } else l.curY = ty;
+        });
+        if (e.kind === "poesia") {
+          var tg = t * 34;
+          if (e.curGlow === null) e.curGlow = tg;
+          else if (Math.abs(tg - e.curGlow) > 0.1) {
+            e.curGlow += (tg - e.curGlow) * lerpK;
+            if (Math.abs(tg - e.curGlow) <= 0.1) e.curGlow = tg;
+            else moving = true;
+          } else e.curGlow = tg;
+        }
+      }
+
+      /* --- month-title: deslize horizontal contínuo --- */
+      if (e.kind === "month" && e.h > 0) {
+        var mc = e.top - sy + e.h / 2;
+        var mt = clamp((mc - vh / 2) / ((vh + e.h) / 2), -1, 1);
+        var tx = -mt * 26;
+        if (Math.abs(tx - e.curX) > 0.1) {
+          e.curX += (tx - e.curX) * lerpK;
+          if (Math.abs(tx - e.curX) <= 0.1) e.curX = tx;
+          else moving = true;
+        } else e.curX = tx;
+      }
+
+      apply(e);
+      return moving;
+    }
+
+    function frame(now) {
+      rafId = 0;
+      if (!enabled) return;
+      var dt = lastT ? Math.min(64, now - lastT) : 16;
+      lastT = now;
+      var lerpK = 1 - Math.exp(-dt / 90); /* ~90ms: suave sem arrastar */
+      var moving = false;
+      active.forEach(function (e) {
+        if (step(e, now, lerpK)) moving = true;
+      });
+      if (moving && active.size) rafId = requestAnimationFrame(frame);
+      else lastT = 0;
+    }
+    function wake() {
+      if (enabled && !rafId && active.size) rafId = requestAnimationFrame(frame);
+    }
+
+    function register(el, kind, bootIndex) {
+      var e = entries.get(el);
+      var isNew = !e;
+      if (isNew) {
+        e = {
+          el: el, kind: kind, key: "", seen: false, bootAt: 0,
+          curP: 1, curX: 0, curGlow: null,
+          top: 0, h: 0, host: null, hostTop: 0, hostH: 0, layers: []
+        };
+        entries.set(el, e);
+        el.classList.add("fx46");
+        if (kind === "poesia") el.classList.add("fx46-poesia");
+        if (kind === "month") el.classList.add("fx46-month");
+      }
+      /* Poesia é o mesmo nó com filhos recriados: recarrega
+         camadas/chave a cada scan. Post/month são nós novos. */
+      var key = keyOf(el, kind);
+      var found = layersOf(el, kind);
+      var layersChanged = found.layers.length !== e.layers.length ||
+        found.layers.some(function (l, i) { return !e.layers[i] || e.layers[i].el !== l.el; });
+      if (layersChanged) {
+        /* preserva o Y atual p/ a arte nova não saltar */
+        var prevY = e.layers.length ? e.layers[0].curY : null;
+        e.layers = found.layers;
+        if (prevY !== null && e.layers.length) e.layers[0].curY = prevY;
+      }
+      e.host = found.host;
+      refresh(e);
+
+      if (isNew || key !== e.key) {
+        e.key = key;
+        var vh = window.innerHeight || 1;
+        var inView = e.top - (window.scrollY || 0) < vh * 0.92 && e.h > 0;
+        if (seenKeys.has(key) || (inView && bootDone)) {
+          /* Já visto ou (re)apareceu na tela (like/sync): assentado,
+             sem piscar. Parallax interno continua normal. */
+          e.curP = 1;
+          markSeen(e);
+        } else if (inView && !bootDone) {
+          e.seen = false;
+          e.curP = 0;
+          e.bootAt = performance.now() + bootIndex * 80;
+        } else {
+          e.seen = false;
+          e.bootAt = 0;
+          /* nasce já no ponto do scrub (abaixo da dobra: sem flash) */
+          e.curP = clamp((vh - (e.top - (window.scrollY || 0))) / (vh * 0.45), 0, 1);
+          if (e.curP >= 1) markSeen(e);
+        }
+        /* camadas nascem no alvo (sem deslize a partir do zero):
+           step com lerp=1 assenta curP/curY/curGlow de uma vez */
+        e.layers.forEach(function (l) { if (l.curY === null) l.curY = 0; });
+        step(e, performance.now(), 1);
+      } else if (layersChanged) {
+        apply(e); /* arte recriada já entra com o transform atual */
+      }
+      if (io) io.observe(el);
+      else { active.add(e); el.classList.add("fx46-live"); }
+      return e;
+    }
+
+    function scan() {
+      scanQueued = false;
+      if (!enabled) return;
+      /* poda nós removidos pelo re-render */
+      entries.forEach(function (e, el) {
+        if (!el.isConnected) {
+          if (io) io.unobserve(el);
+          active.delete(e);
+          entries.delete(el);
+        }
+      });
+      var bootIndex = 0, foundAny = false;
+      if (poesiaEl && !poesiaEl.hidden && poesiaEl.children.length) {
+        register(poesiaEl, "poesia", bootIndex++);
+        foundAny = true;
+      }
+      if (gallery) {
+        gallery.querySelectorAll(".month-title").forEach(function (el) {
+          if (!el.closest(".post-card")) { register(el, "month", bootIndex++); foundAny = true; }
+        });
+        /* só o feed: busca/perfil usam .search-grid e ficam fora */
+        if (gallery.classList.contains("feed")) {
+          gallery.querySelectorAll(":scope > .post-card").forEach(function (el) {
+            register(el, "post", bootIndex++);
+            foundAny = true;
+          });
+        }
+      }
+      if (foundAny) bootDone = true;
+      /* layout pode ter mudado (posts novos acima, arquivo aberto…) */
+      entries.forEach(refresh);
+      wake();
+    }
+    function queueScan() {
+      if (scanQueued || !enabled) return;
+      scanQueued = true;
+      requestAnimationFrame(scan);
+    }
+
+    function onScroll() { wake(); }
+    function onResize() { entries.forEach(refresh); wake(); }
+    function onToggle() { queueScan(); } /* <details> da poesia abriu/fechou */
+    function onLoadCapture(ev) {
+      /* arte da poesia não tem aspect-ratio: altura muda ao carregar */
+      if (ev.target && ev.target.tagName === "IMG" &&
+          poesiaEl && poesiaEl.contains(ev.target)) queueScan();
+    }
+
+    function init() {
+      if (enabled || mq.matches) return;
+      enabled = true;
+      document.documentElement.classList.add("fx46-on");
+      if ("IntersectionObserver" in window) {
+        io = new IntersectionObserver(function (list) {
+          list.forEach(function (it) {
+            var e = entries.get(it.target);
+            if (!e) return;
+            if (it.isIntersecting) {
+              refresh(e);
+              active.add(e);
+              it.target.classList.add("fx46-live");
+            } else {
+              active.delete(e);
+              it.target.classList.remove("fx46-live");
+            }
+          });
+          wake();
+        }, { rootMargin: "30% 0px 30% 0px", threshold: 0 });
+      }
+      if ("MutationObserver" in window) {
+        if (gallery) {
+          /* childList direto: render() troca os filhos do #gallery;
+             mudanças internas (dots, contagem de like) não disparam */
+          moGallery = new MutationObserver(queueScan);
+          moGallery.observe(gallery, { childList: true, attributes: true, attributeFilter: ["class"] });
+        }
+        if (poesiaEl) {
+          moPoesia = new MutationObserver(queueScan);
+          moPoesia.observe(poesiaEl, { childList: true, attributes: true, attributeFilter: ["hidden"] });
+        }
+      }
+      window.addEventListener("scroll", onScroll, { passive: true });
+      window.addEventListener("resize", onResize);
+      document.addEventListener("toggle", onToggle, true);
+      document.addEventListener("load", onLoadCapture, true);
+      scan();
+    }
+
+    function teardown() {
+      if (!enabled) return;
+      enabled = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = 0; lastT = 0;
+      if (io) io.disconnect();
+      if (moGallery) moGallery.disconnect();
+      if (moPoesia) moPoesia.disconnect();
+      io = moGallery = moPoesia = null;
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onResize);
+      document.removeEventListener("toggle", onToggle, true);
+      document.removeEventListener("load", onLoadCapture, true);
+      entries.forEach(function (e) {
+        e.el.style.transform = "";
+        e.el.style.opacity = "";
+        e.el.style.removeProperty("--fx46-py");
+        e.el.classList.remove("fx46-live");
+        e.layers.forEach(function (l) { l.el.style.transform = ""; });
+      });
+      active.clear();
+      document.documentElement.classList.remove("fx46-on");
+    }
+
+    if (mq.addEventListener) {
+      mq.addEventListener("change", function () {
+        if (mq.matches) teardown(); else init();
+      });
+    }
+    init();
+  } catch (err) { /* decorativo: nunca quebra o app */ }
+})();
+
