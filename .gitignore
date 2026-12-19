@@ -1,0 +1,6 @@
+
+# kit de qualidade
+node_modules/
+test-results/
+.lighthouseci/
+playwright-report/
