@@ -123,7 +123,7 @@ function json_(obj) {
 }
 
 /* ---------------- Poesias 365 dias para Lenara ----------------
- * Todo dia de manhã (05:00, America/Cuiaba) uma poesia diferente,
+ * Todo dia de manhã (06:20, America/Cuiaba) uma poesia diferente,
  * de 19/12/2026 a 18/12/2027, dedicada pelo Vitor, URGENTE/alta
  * prioridade, para santoslenara71@gmail.com (endereço fixo).
  * Fonte única das 365 poesias: poesias.json no repositório público
@@ -145,12 +145,12 @@ function instalarAgendamentoPoesias() {
   removerAgendamentoPoesias_();
   ScriptApp.newTrigger('poesiaDiaria')
     .timeBased()
-    .atHour(5)
-    .nearMinute(0)
+    .atHour(6)
+    .nearMinute(20)
     .everyDays(1)
     .inTimezone('America/Cuiaba')
     .create();
-  return 'Agendamento criado: poesiaDiaria todo dia 05:00 America/Cuiaba.';
+  return 'Agendamento criado: poesiaDiaria todo dia 06:20 America/Cuiaba.';
 }
 
 function removerAgendamentoPoesias_() {

@@ -331,7 +331,7 @@ async function publicarPoesiaDoDia() {
     caption: "Para Lenara 🌻",
     text: "🌻 " + p.titulo + "\n\n" + p.texto + "\n\n— Vitor, para Lenara 💛" + (arte ? "\n\n🎨 " + arte.credito : ""),
     date: info.hoje, author: "Vitor",
-    createdAt: Date.parse(info.hoje + "T05:00:00-04:00") || Date.now() };
+    createdAt: Date.parse(info.hoje + "T06:20:00-04:00") || Date.now() };
   items.push(item); await idbPut(item);
   if (window.GaleriaSync) GaleriaSync.flush();
   render();

@@ -149,7 +149,7 @@ baixadas nem embutidas; a seleção é acústica/lo-fi calma no mesmo clima. Str
 
 ## v32 — Poesias 365 dias para Lenara 🌻💌
 
-De **19/12/2026 a 18/12/2027**, todo dia **05:00 (America/Cuiaba)** uma poesia
+De **19/12/2026 a 18/12/2027**, todo dia **06:20 (America/Cuiaba)** uma poesia
 original diferente (365 no total, sem repetir), dedicada pelo Vitor:
 
 - **No site:** cartão "Poesia do dia para Lenara" no Início, com progresso
@@ -177,7 +177,7 @@ originais do Vitor, trechos curtos de poetas conhecidos com crédito
 Álvares de Azevedo, Castro Alves, Olavo Bilac, Gonçalves Dias e
 outros) e versículos da Bíblia com referência. O e-mail é HTML
 bonito (fundo azul-noite Van Gogh, Girassóis no topo, cartão creme,
-fontes Georgia/cursiva), urgente, todo dia 05:00 America/Cuiaba.
+fontes Georgia/cursiva), urgente, todo dia 06:20 America/Cuiaba.
 Modelo: `email-poesia.html` ({{TITULO}}/{{TEXTO}}).
 
 ## v34 — Artes de Van Gogh alternando todo dia 🎨
