@@ -321,8 +321,8 @@ async function publicarPoesiaDoDia() {
   if (items.some((i) => i.id === id)) return; // já sincronizada, sem duplicar
   const p = info.dados.poesias[info.indice];
   const item = { ...baseItem("text"), id,
-    caption: "Poesia do dia " + p.dia + " de 365 para Lenara 🌻",
-    text: "🌻 Poesia do dia " + p.dia + " de 365 — " + p.titulo + "\n\n" + p.texto + "\n\n— Vitor, para Lenara 💛",
+    caption: "Para Lenara 🌻",
+    text: "🌻 " + p.titulo + "\n\n" + p.texto + "\n\n— Vitor, para Lenara 💛",
     date: info.hoje, author: "Vitor",
     createdAt: Date.parse(info.hoje + "T05:00:00-04:00") || Date.now() };
   items.push(item); await idbPut(item);
@@ -344,8 +344,8 @@ function renderPoesia() {
   const assinatura = document.createElement("p"); assinatura.className = "poesia-assinatura";
   if (indice < 0) {
     kicker.textContent = "🌻 Poesias para Lenara";
-    titulo.textContent = "365 dias de poesia vêm aí";
-    meta.textContent = "Começa em " + fmtDate(dados.inicio) + ", uma poesia nova toda manhã, dedicada pelo Vitor.";
+    titulo.textContent = "Uma poesia para você";
+    meta.textContent = "Uma poesia nova toda manhã, dedicada pelo Vitor.";
     texto.textContent = "Prepare o coração, Lenara: todo dia uma poesia diferente, aqui na galeria e no seu e-mail. 💛";
     assinatura.textContent = "— Vitor";
     card.append(kicker, titulo, meta, texto, assinatura);
@@ -353,24 +353,21 @@ function renderPoesia() {
   }
   const atual = Math.min(indice, dados.total - 1);
   const p = dados.poesias[atual];
-  kicker.textContent = indice >= dados.total ? "🌻 Poesias para Lenara · concluído" : "🌻 Poesia do dia para Lenara";
+  kicker.textContent = "🌻 Para Lenara";
   titulo.textContent = p.titulo;
-  meta.textContent = "Dia " + p.dia + " de " + dados.total + " · " + fmtDate(info.hoje);
+  meta.textContent = fmtDate(info.hoje);
   texto.textContent = p.texto;
   assinatura.textContent = "— Vitor, para Lenara 💛";
-  const barra = document.createElement("div"); barra.className = "poesia-progress";
-  const fill = document.createElement("i"); fill.style.width = Math.round((p.dia / dados.total) * 100) + "%";
-  barra.appendChild(fill);
-  card.append(kicker, titulo, meta, texto, assinatura, barra);
+  card.append(kicker, titulo, meta, texto, assinatura);
   if (atual > 0) {
     const arquivo = document.createElement("details"); arquivo.className = "poesia-arquivo";
     const resumo = document.createElement("summary");
-    resumo.textContent = "💌 Poesias anteriores (" + atual + ")";
+    resumo.textContent = "💌 Poesias anteriores";
     arquivo.appendChild(resumo);
     for (let i = atual - 1; i >= 0; i--) {
       const antiga = dados.poesias[i];
       const art = document.createElement("article");
-      const h = document.createElement("h3"); h.textContent = "Dia " + antiga.dia + " · " + antiga.titulo;
+      const h = document.createElement("h3"); h.textContent = antiga.titulo;
       const t = document.createElement("p"); t.textContent = antiga.texto;
       art.append(h, t); arquivo.appendChild(art);
     }

@@ -167,3 +167,15 @@ original diferente (365 no total, sem repetir), dedicada pelo Vitor:
 Lenara", implantar nova versão do Web App e rodar
 `instalarAgendamentoPoesias` uma vez (autorizar). Teste opcional:
 `enviarPoesiaTesteParaVitor`.
+
+## v33 — Poesias sem contagem, com poetas e versículos 🌻
+
+Para a Lenara vai **só a poesia**: sem número, sem progresso, sem
+"dia X" no assunto, no corpo ou no site. A mistura é de poesias
+originais do Vitor, trechos curtos de poetas conhecidos com crédito
+(Camões, Fernando Pessoa, Florbela Espanca, Casimiro de Abreu,
+Álvares de Azevedo, Castro Alves, Olavo Bilac, Gonçalves Dias e
+outros) e versículos da Bíblia com referência. O e-mail é HTML
+bonito (fundo azul-noite Van Gogh, Girassóis no topo, cartão creme,
+fontes Georgia/cursiva), urgente, todo dia 05:00 America/Cuiaba.
+Modelo: `email-poesia.html` ({{TITULO}}/{{TEXTO}}).

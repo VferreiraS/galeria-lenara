@@ -177,17 +177,60 @@ function buscarPoesias_() {
   return dados;
 }
 
+function escaparHtml_(t) {
+  return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+function htmlPoesia_(poesia) {
+  var tpl = "<!doctype html>
+<html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">
+<title>{{TITULO}}</title></head>
+<body style=\"margin:0;padding:0;background:#14264c;\">
+<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#14264c;background-image:linear-gradient(180deg,#14264c 0%,#2e5aa8 55%,#14264c 100%);\">
+<tr><td align=\"center\" style=\"padding:28px 14px 36px;\">
+<table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" style=\"width:100%;max-width:600px;border-radius:28px;overflow:hidden;background:#fff8e6;box-shadow:0 18px 50px rgba(0,0,0,.45);border:3px solid #f5b921;\">
+<tr><td style=\"padding:0;\"><img src=\"https://raw.githubusercontent.com/VferreiraS/galeria-lenara/main/art/capa-girassois.jpg\" alt=\"Girassóis, de Vincent van Gogh\" width=\"600\" style=\"display:block;width:100%;height:auto;\"></td></tr>
+<tr><td align=\"center\" style=\"padding:26px 30px 6px;background:#fff8e6;\">
+<div style=\"font-family:'Segoe Script','Brush Script MT',cursive;font-size:34px;color:#2e5aa8;\">V &amp; L</div>
+<div style=\"font-family:Georgia,'Times New Roman',serif;font-size:15px;letter-spacing:3px;text-transform:uppercase;color:#b07d10;margin-top:6px;\">🌻 Para Lenara 🌻</div>
+<h1 style=\"font-family:Georgia,'Times New Roman',serif;font-size:30px;line-height:1.25;color:#14264c;margin:14px 0 4px;\">{{TITULO}}</h1>
+<div style=\"font-size:20px;color:#f5b921;letter-spacing:8px;\">✦ ✦ ✦</div>
+</td></tr>
+<tr><td style=\"padding:14px 38px 8px;background:#fff8e6;\">
+<p style=\"font-family:Georgia,'Times New Roman',serif;font-size:19px;color:#3d2c00;margin:0 0 16px;\">Bom dia, Lenara! 🌻</p>
+<p style=\"font-family:Georgia,'Times New Roman',serif;font-size:21px;line-height:1.75;color:#26355c;margin:0;white-space:pre-wrap;\">{{TEXTO}}</p>
+<p style=\"font-family:'Segoe Script','Brush Script MT',cursive;font-size:26px;color:#b07d10;margin:26px 0 4px;\">— Vitor, para Lenara 💛</p>
+</td></tr>
+<tr><td align=\"center\" style=\"padding:18px 30px 30px;background:#fff8e6;\">
+<a href=\"https://vferreiras.github.io/galeria-lenara/app/\" style=\"display:inline-block;background:#f5b921;color:#14264c;font-family:Georgia,serif;font-weight:bold;font-size:17px;text-decoration:none;padding:14px 28px;border-radius:999px;border:2px solid #14264c;\">🌻 Abrir nossa galeria</a>
+<p style=\"font-family:Georgia,serif;font-size:12px;color:#7a6a45;margin:18px 0 0;\">Girassóis, Vincent van Gogh (domínio público, via Wikimedia Commons)</p>
+</td></tr>
+</table>
+<p style=\"font-family:Georgia,serif;font-size:13px;color:#ffe9a8;margin:18px 0 0;\">Feito com carinho por Vitor e Lenara · Inspirado em Van Gogh 🌻</p>
+</td></tr></table>
+</body></html>
+";
+  return tpl.split('{{TITULO}}').join(escaparHtml_(poesia.titulo))
+            .split('{{TEXTO}}').join(escaparHtml_(poesia.texto));
+}
 function enviarPoesia_(poesia, para) {
   MailApp.sendEmail({
     to: para,
-    subject: '🚨🌻 Poesia do dia ' + poesia.dia + ' de 365 para Lenara — ' + poesia.titulo,
+    subject: '🌻 Para Lenara — ' + poesia.titulo,
     body:
-      'Bom dia, Lenara! 🌻\n\n' +
-      'Poesia do dia ' + poesia.dia + ' de 365 — ' + poesia.titulo + '\n\n' +
-      poesia.texto + '\n\n' +
-      '— Vitor, para Lenara 💛\n\n' +
-      'Ela também está na nossa galeria: ' + APP_URL + '\n' +
-      '(Uma poesia nova toda manhã, durante 365 dias.)',
+      'Bom dia, Lenara! 🌻
+
+' +
+      poesia.titulo + '
+
+' +
+      poesia.texto + '
+
+' +
+      '— Vitor, para Lenara 💛
+
+' +
+      'Ela também está na nossa galeria: ' + APP_URL,
+    htmlBody: htmlPoesia_(poesia),
     headers: {
       'X-Priority': '1',
       'Importance': 'high',
