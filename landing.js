@@ -49,7 +49,18 @@ document.documentElement.classList.add("js");
   document.body.classList.toggle("paused",document.hidden);});
 })();
 
-/* Offline também na landing */
+/* Offline também na landing; versão nova recarrega UMA vez (v17) */
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("sw.js").catch(function () {});
+  var hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", function () {
+    if (!hadController) return;
+    try {
+      if (sessionStorage.getItem("galeria-sw-reloaded") === "1") return;
+      sessionStorage.setItem("galeria-sw-reloaded", "1");
+    } catch (e) {}
+    location.reload();
+  });
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
+    .then(function (reg) { if (reg.update) reg.update().catch(function () {}); })
+    .catch(function () {});
 }

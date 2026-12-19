@@ -804,6 +804,17 @@ function bind() {
   $("gateLogoutBtn").addEventListener("click", () => {
     if (window.GaleriaSync) GaleriaSync.logout();
   });
+  const emailLinkBtn = $("gateEmailLinkBtn");
+  if (emailLinkBtn) emailLinkBtn.addEventListener("click", () => {
+    const input = $("gateEmailInput");
+    if (window.GaleriaSync) GaleriaSync.emailLink(input ? input.value : "");
+  });
+  const emailInput = $("gateEmailInput");
+  if (emailInput) emailInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); emailLinkBtn && emailLinkBtn.click(); }
+  });
+  const updateBtn = $("gateUpdateBtn");
+  if (updateBtn) updateBtn.addEventListener("click", updateApp);
   $("cancelProfileBtn").addEventListener("click", () => closeProfile());
   $("profileVitor").addEventListener("click", () => chooseProfile("Vitor"));
   $("profileLenara").addEventListener("click", () => chooseProfile("Lenara"));
@@ -924,6 +935,53 @@ function setView(v) {
   render();
 }
 
+
+/* v17: versão nova do service worker recarrega a página UMA vez
+   (trava em sessionStorage para nunca entrar em loop). */
+function registerServiceWorker(path) {
+  if (!("serviceWorker" in navigator)) return;
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadController) return; // primeira instalação: sem recarga
+    try {
+      if (sessionStorage.getItem("galeria-sw-reloaded") === "1") return;
+      sessionStorage.setItem("galeria-sw-reloaded", "1");
+    } catch (e) {}
+    location.reload();
+  });
+  navigator.serviceWorker.register(path, { updateViaCache: "none" })
+    .then((reg) => { if (reg.update) reg.update().catch(() => {}); })
+    .catch(() => {});
+}
+/* Botão “Atualizar app (corrige tela antiga)”: limpa cache do service
+   worker e a sessão velha, sem apagar fotos/textos locais
+   (IndexedDB NÃO é tocado). */
+async function updateApp() {
+  const btn = $("gateUpdateBtn");
+  const gateMsg = $("gateMsg");
+  if (!navigator.onLine) {
+    if (gateMsg) gateMsg.textContent = "⚠️ Para atualizar o app, conecte à internet e toque de novo. Suas fotos e textos locais ficam guardados.";
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = "Atualizando…"; }
+  if (gateMsg) gateMsg.textContent = "Atualizando o app… suas fotos e textos locais ficam guardados. 🌻";
+  try { if (window.GaleriaSync) await GaleriaSync.clearOldSession(); } catch (e) {}
+  try {
+    if ("caches" in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    }
+  } catch (e) {}
+  try {
+    if ("serviceWorker" in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister()));
+    }
+  } catch (e) {}
+  try { sessionStorage.setItem("galeria-sw-reloaded", "1"); } catch (e) {}
+  location.reload();
+}
+
 /* ---------------- Início ---------------- */
 (async function start() {
   bind();
@@ -957,8 +1015,6 @@ function setView(v) {
     applyRemote, onStatus: syncStatus, onAuth,
   });
   setInterval(purgeExpiredStories, 60000);
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("../sw.js").catch(() => {});
-  }
+  registerServiceWorker("../sw.js");
   /* sem perfil/login autorizado, a tela de entrada obrigatória fica */
 })();
