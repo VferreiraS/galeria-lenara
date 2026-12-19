@@ -11,7 +11,7 @@
     cfg.apiKey.indexOf("COLE_AQUI") === -1 &&
     cfg.projectId.indexOf("COLE_AQUI") === -1);
   var hooks = null, auth = null, db = null, user = null;
-  var unsub = [], flushing = false, initPromise = null, loggingIn = false, switching = false;
+  var unsub = [], flushing = false, initPromise = null, loggingIn = false, switching = false, redirectFailed = false;
 
   function status(text, seal) {
     if (hooks && hooks.onStatus) hooks.onStatus(text, seal);
@@ -20,15 +20,17 @@
     var code = (e && e.code) || "";
     var map = {
       "auth/popup-blocked": "O navegador bloqueou a janela do Google. Toque de novo para entrar pela mesma tela.",
-      "auth/popup-closed-by-user": "A janela do Google foi fechada antes de concluir. Toque em Entrar de novo.",
-      "auth/cancelled-popup-request": "Toque em Entrar de novo para concluir o login.",
+      "auth/popup-closed-by-user": "A janela do Google fechou antes de concluir. Toque em Trocar de conta e escolha o e-mail certo; se fechar de novo, abra o link no Chrome (não no app instalado).",
+      "auth/cancelled-popup-request": "Toque em Trocar de conta para concluir o login.",
+      "auth/operation-not-supported-in-this-environment": "Este navegador não aceita esse tipo de login. Abra o link no Chrome atualizado.",
+      "auth/unauthorized-continue-uri": "Endereço de retorno não autorizado no Firebase.",
       "auth/unauthorized-domain": "Este endereço ainda não está autorizado no Firebase. Confira em Authentication → Domínios autorizados: vferreiras.github.io",
       "auth/operation-not-allowed": "Login com Google ainda não está ativado no console do Firebase.",
       "auth/network-request-failed": "Sem internet para entrar. Confira a conexão e toque de novo.",
       "auth/web-storage-unsupported": "Este navegador bloqueou o armazenamento do login. Abra no Chrome/Safari, fora de aba anônima.",
       "auth/internal-error": "O Google não concluiu o login. Toque de novo; se repetir, feche e abra o app."
     };
-    return "⚠️ " + (map[code] || ("Não consegui entrar (" + (code || "erro desconhecido") + "). Toque de novo."));
+    return "⚠️ " + (map[code] || "Não consegui entrar. Toque em Trocar de conta e escolha o e-mail certo.") + (code ? " (código: " + code + ")" : "");
   }
   function isMobileOrInstalled() {
     var ua = navigator.userAgent || "";
@@ -161,14 +163,29 @@
       try { await auth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL); } catch (e) {}
       try {
         var redir = await auth.getRedirectResult();
-        if (redir && redir.user) status("☁️ Entrando como " + redir.user.email + "…", "☁️ Entrando");
+        var pendingRedirect = false;
+        try { pendingRedirect = sessionStorage.getItem("galeria-login-redirect") === "1"; } catch (e) {}
+        if (redir && redir.user) {
+          try { sessionStorage.removeItem("galeria-login-redirect"); } catch (e) {}
+          status("☁️ Entrando como " + redir.user.email + "…", "☁️ Entrando");
+        } else if (pendingRedirect && !auth.currentUser) {
+          /* Redirect em PWA/Android pode voltar sem sessão (armazenamento
+             separado entre domínios). Avisa em vez de falhar calado. */
+          redirectFailed = true;
+          try { sessionStorage.removeItem("galeria-login-redirect"); } catch (e) {}
+        }
       } catch (e) { status(erroLogin(e), "⚠️ Login não concluiu"); }
       try { await db.enablePersistence({ synchronizeTabs: true }); } catch (e) {}
       auth.onAuthStateChanged(function (u) {
         user = u;
         if (!u) {
           notifyAuth("", false);
-          status("Entre com Google para abrir a galeria.", "🔐 Entrar");
+          if (redirectFailed) {
+            redirectFailed = false;
+            status("⚠️ O login voltou sem concluir neste aparelho. Toque em “Trocar de conta / Entrar com outro e-mail”; se repetir, abra o link direto no Chrome atualizado, fora do app instalado, e entre por lá uma vez.", "⚠️ Login não concluiu");
+          } else {
+            status("Entre com Google para abrir a galeria.", "🔐 Entrar");
+          }
           return;
         }
         if (!coupleOk(u.email)) {
@@ -176,6 +193,13 @@
           unsub.forEach(function (fn) { fn(); }); unsub = [];
           notifyAuth(u.email, false);
           status("⛔ Você entrou com " + u.email + ", que não é autorizado. Toque em “Trocar de conta / Entrar com outro e-mail” e escolha o e-mail certo do Vitor ou da Lenara.", "⛔ E-mail não autorizado");
+          return;
+        }
+        if (u.emailVerified === false) {
+          user = null;
+          unsub.forEach(function (fn) { fn(); }); unsub = [];
+          notifyAuth(u.email, false);
+          status("⚠️ O e-mail " + u.email + " ainda não está verificado na conta Google. Verifique o e-mail na conta Google e toque em Trocar de conta.", "⚠️ E-mail não verificado");
           return;
         }
         notifyAuth(u.email, true);
@@ -199,17 +223,22 @@
   async function doLogin() {
     var provider = new window.firebase.auth.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
-    if (isMobileOrInstalled()) {
-      await auth.signInWithRedirect(provider);
-      return;
-    }
+    /* Popup primeiro, inclusive no Android: o redirect volta para outro
+       domínio (firebaseapp.com) e no PWA/Chrome pode perder a sessão no
+       caminho (armazenamento separado), voltando sem login e sem erro.
+       Redirect fica só como reserva se o popup for bloqueado. */
+    var started = Date.now();
     try {
       await auth.signInWithPopup(provider);
     } catch (e) {
-      if (e && (e.code === "auth/popup-blocked" ||
-                e.code === "auth/popup-closed-by-user" ||
-                e.code === "auth/cancelled-popup-request")) {
+      var code = e && e.code;
+      var popupFechouNaHora = code === "auth/popup-closed-by-user" && (Date.now() - started < 2500);
+      if (code === "auth/popup-blocked" ||
+          code === "auth/cancelled-popup-request" ||
+          code === "auth/operation-not-supported-in-this-environment" ||
+          popupFechouNaHora) {
         status("Abrindo o login do Google nesta tela…", "🔐 Entrando");
+        try { sessionStorage.setItem("galeria-login-redirect", "1"); } catch (err) {}
         await auth.signInWithRedirect(provider);
         return;
       }
