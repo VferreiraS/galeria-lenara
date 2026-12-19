@@ -7,6 +7,8 @@
  *  - manda e-mail SOMENTE para a outra pessoa do casal (endereço fixo);
  *  - não recebe nem envia conteúdo da galeria (só o tipo do aviso);
  *  - anti-spam: no máximo 1 e-mail a cada 30 minutos por remetente.
+ *  - backup a cada login (type:'backup'): anexo JSON (teto 8 MB) só
+ *    para os dois e-mails fixos, máx. 1/hora/pessoa, hash sem mudança não reenvia.
  *
  * Como publicar (uma vez, na conta Google do Vitor):
  *  1. script.google.com → Novo projeto → cole este arquivo.
@@ -37,6 +39,9 @@ var AVISOS = {
 };
 
 var ANTI_SPAM_MS = 30 * 60 * 1000; // 30 minutos
+var BACKUP_MAX_BYTES = 8 * 1024 * 1024; // teto do anexo JSON (cliente e servidor)
+var BACKUP_MIN_MS = 60 * 60 * 1000; // anti-spam backup: no máximo 1/hora por pessoa
+var BACKUP_MAX_ITENS = 5000;
 
 function doGet() {
   return json_({ ok: true, servico: 'galeria-lenara-avisos' });
@@ -44,12 +49,15 @@ function doGet() {
 
 function doPost(e) {
   try {
-    var dados = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    var bruto = (e && e.postData && e.postData.contents) || '{}';
+    if (bruto.length > BACKUP_MAX_BYTES + 65536) return json_({ ok: false, erro: 'grande-demais' });
+    var dados = JSON.parse(bruto);
     var tipo = String(dados.type || '');
-    if (!AVISOS[tipo]) return json_({ ok: false, erro: 'tipo-invalido' });
+    if (tipo !== 'backup' && !AVISOS[tipo]) return json_({ ok: false, erro: 'tipo-invalido' });
 
     var remetente = validarToken_(String(dados.idToken || ''));
     if (!remetente) return json_({ ok: false, erro: 'nao-autorizado' });
+    if (tipo === 'backup') return backupEmail_(remetente, String(dados.backup || ''));
 
     var destinatario = outroDoCasal_(remetente);
     if (!destinatario) return json_({ ok: false, erro: 'sem-destinatario' });
@@ -85,6 +93,64 @@ function doPost(e) {
     }
   } catch (err) {
     return json_({ ok: false, erro: 'interno' });
+  }
+}
+
+
+/**
+ * Backup automático a cada login: anexo JSON enviado SOMENTE aos dois
+ * e-mails fixos do casal (destinatários nunca vêm do cliente). O corpo
+ * não traz conteúdo da galeria — só contagem/tamanho. Anti-spam: trava,
+ * no máximo 1/hora por pessoa e conteúdo idêntico (hash) não reenvia.
+ */
+function backupEmail_(remetente, backupJson) {
+  if (!backupJson || backupJson.length > BACKUP_MAX_BYTES) {
+    return json_({ ok: false, erro: 'backup-grande-demais' });
+  }
+  var payload;
+  try { payload = JSON.parse(backupJson); } catch (e) { return json_({ ok: false, erro: 'backup-invalido' }); }
+  if (!payload || payload.app !== 'galeria-lenara' || !Array.isArray(payload.items) ||
+      payload.items.length > BACKUP_MAX_ITENS) {
+    return json_({ ok: false, erro: 'backup-invalido' });
+  }
+  for (var i = 0; i < payload.items.length; i++) {
+    if (!payload.items[i] || typeof payload.items[i].id !== 'string') {
+      return json_({ ok: false, erro: 'backup-invalido' });
+    }
+  }
+  var hash = Utilities.base64Encode(
+    Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, backupJson, Utilities.Charset.UTF_8));
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var agora = Date.now();
+    var ultimo = Number(props.getProperty('backup-ultimo-' + remetente) || 0);
+    if (agora - ultimo < BACKUP_MIN_MS) return json_({ ok: true, enviado: false, motivo: 'anti-spam-1h' });
+    if (props.getProperty('backup-hash') === hash) return json_({ ok: true, enviado: false, motivo: 'sem-mudanca' });
+    if (MailApp.getRemainingDailyQuota() < 2) return json_({ ok: true, enviado: false, motivo: 'cota-diaria' });
+    var data = Utilities.formatDate(new Date(), 'America/Cuiaba', 'yyyy-MM-dd-HHmm');
+    var nomeArquivo = 'galeria-lenara-backup-' + data + '.json';
+    var anexo = Utilities.newBlob(backupJson, 'application/json', nomeArquivo);
+    var mb = (backupJson.length / (1024 * 1024)).toFixed(2).replace('.', ',');
+    MailApp.sendEmail({
+      to: Object.keys(CASAL).join(','),
+      subject: '🌻 Backup automático da Galeria Vitor & Lenara — ' + data,
+      body:
+        'Oi! 🌻\n\n' +
+        'Backup automático gerado no login de ' + CASAL[remetente] + '.\n' +
+        'Itens no anexo: ' + payload.items.length + ' · tamanho: ' + mb + ' MB' +
+        (payload.reduzido ? ' (versão reduzida para caber no e-mail)' : '') + '.\n\n' +
+        'Guarde este e-mail: o anexo JSON é a cópia de segurança da galeria ' +
+        'e pode ser importado no app (Configurações → Central de Contas → Importar cópia).\n' +
+        'Ele foi enviado somente para vocês dois.\n\n' + APP_URL,
+      attachments: [anexo]
+    });
+    props.setProperty('backup-ultimo-' + remetente, String(agora));
+    props.setProperty('backup-hash', hash);
+    return json_({ ok: true, enviado: true, itens: payload.items.length });
+  } finally {
+    lock.releaseLock();
   }
 }
 

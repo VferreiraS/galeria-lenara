@@ -1485,6 +1485,7 @@ function onAuth(email, ok) {
     saveProfile();
     if (gateMsg) gateMsg.textContent = "Bem-vindo(a), " + profile.role + " 🌻";
     render(); renderChat();
+    setTimeout(() => backupAutomatico(email), 8000); // espera o sync assentar
   } else {
     /* Limpa só o perfil errado; fotos/textos locais NÃO são apagados. */
     if (profile.role) { profile.role = null; saveProfile(); }
@@ -1634,6 +1635,50 @@ async function notifyPartnerEmail(type) {
       body: JSON.stringify({ idToken, type }),
     }).catch(() => {});
   } catch (e) { /* e-mail é extra: nunca quebra o app */ }
+}
+
+
+/* ---------------- Backup automático por e-mail a cada login ----------------
+   Ao entrar (1x por sessão do aparelho), espera a sincronização assentar
+   e manda a cópia JSON para o Apps Script, que valida o token e envia
+   o anexo SOMENTE aos dois e-mails fixos do casal. Anti-spam e limite
+   de tamanho também são impostos no servidor (apps-script/Code.gs).
+   Se passar do teto, reduz: sem dataUrl (fica thumb), depois sem thumb. */
+const BACKUP_MAX_BYTES = 8 * 1024 * 1024;
+function backupPayload(nivel) {
+  const list = items.filter((i) => !i.deleted).map((i) => {
+    const o = { ...i };
+    delete o.blob; delete o.pendingSync; delete o.syncState;
+    delete o.syncNextRetryAt; delete o.syncLastErrorCode; delete o.mediaSynced;
+    if (nivel >= 1) delete o.dataUrl;
+    if (nivel >= 2) delete o.thumb;
+    return o;
+  });
+  return {
+    app: "galeria-lenara", version: 3, backup: true,
+    exportedAt: new Date().toISOString(), exportedBy: profile.role || "",
+    reduzido: nivel, items: list,
+  };
+}
+async function backupAutomatico(email) {
+  try {
+    const url = (window.GALERIA_FIREBASE || {}).notifyEmailUrl || "";
+    if (!url || !authorized || !window.GaleriaSync || !GaleriaSync.getIdToken) return;
+    const chave = "galeria-backup-login-" + email;
+    try { if (sessionStorage.getItem(chave)) return; sessionStorage.setItem(chave, "1"); } catch (e) {}
+    let json = "";
+    for (let nivel = 0; nivel <= 2; nivel++) {
+      json = JSON.stringify(backupPayload(nivel));
+      if (new Blob([json]).size <= BACKUP_MAX_BYTES) break;
+      if (nivel === 2) return; // nem reduzido cabe: não manda nada parcial silencioso
+    }
+    const idToken = await GaleriaSync.getIdToken();
+    await fetch(url, {
+      method: "POST", mode: "no-cors",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ idToken, type: "backup", backup: json }),
+    });
+  } catch (e) { /* backup é extra: nunca quebra o login/app */ }
 }
 
 /* ---------------- Foto de perfil: arrastar/zoom, 320px (v22) ---------------- */
