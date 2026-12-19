@@ -1,1 +1,0 @@
-{"firestore":{"rules":"firestore.rules"},"hosting":{"headers":[{"headers":[{"key":"Cache-Control","value":"no-cache"}],"source":"sw.js"}],"ignore":["firebase.json","firestore.rules","storage.rules","README.md","**/.*","**/node_modules/**"],"public":".","rewrites":[{"destination":"/index.html","source":"**"}]},"storage":{"rules":"storage.rules"}}
