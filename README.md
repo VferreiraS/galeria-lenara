@@ -52,14 +52,43 @@ e envia ao voltar a conexão).
    recebido; publique uma foto num aparelho e veja aparecer no outro;
    teste também o **Chat**.
 
-**Tela antiga presa?** Na tela de entrada (mostra **versão v18**), toque
+**Tela antiga presa?** Na tela de entrada (mostra **versão atual**), toque
 em **Atualizar app (corrige tela antiga)**: limpa o cache e a sessão
-velha sem apagar fotos/textos locais. O service worker v18 busca
+velha sem apagar fotos/textos locais. O service worker atual busca
 HTML/JS/CSS na rede primeiro (cache só offline) e recarrega a página
 uma vez quando uma versão nova assume.
 
 Só os dois e-mails das regras leem/escrevem; qualquer outro e-mail fica
 de fora. Exportar/Importar cópia continua como caminho alternativo.
+
+## Rede social do casal (v22)
+
+- **Perfil visitável:** tocar no nome/avatar (feed, comentários, chat,
+  stories) abre o perfil da outra pessoa — grade, textos, favoritas e
+  botão **Mensagem**. No seu perfil, **📷 Foto de perfil** troca a foto
+  (arrastar + zoom, recorte redondo 320px, sincroniza pelo Firestore,
+  sem Storage).
+- **Notificações no app:** sino 🔔 no topo com contador; lista foto,
+  texto, story, chat, curtida 🌻 e comentário da outra pessoa, em tempo
+  real pelo que já sincroniza. Tocar leva ao conteúdo; abrir marca lido.
+- **E-mails escondidos:** só aparecem em ⚙️ Configurações da conta.
+
+### Aviso por e-mail (opcional, grátis — Apps Script)
+
+Quando um publica/manda mensagem/curte/comenta, o outro pode receber
+um e-mail de aviso (sem conteúdo da galeria, no máximo 1 a cada
+30 minutos). Para ligar, uma vez, na conta Google do Vitor:
+
+1. Abra <https://script.google.com> → **Novo projeto** → apague o
+   conteúdo e cole o arquivo [`apps-script/Code.gs`](apps-script/Code.gs).
+2. **Implantar → Nova implantação → App da Web**: executar como **Eu**,
+   acesso **Qualquer pessoa** → autorize e copie a **URL do Web App**.
+3. Cole a URL em `firebase-config.js`, no campo `notifyEmailUrl`, e
+   publique. Vazio = desligado (o app funciona igual).
+
+O script valida o token de login do Firebase, só aceita os dois e-mails
+do casal e só envia para a outra pessoa do casal — ninguém de fora
+recebe nem consegue disparar e-mail. Nenhuma senha fica no código.
 
 ## Instalar no Android
 
