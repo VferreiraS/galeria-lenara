@@ -9,7 +9,7 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.svg">
-<link rel="stylesheet" href="../styles.css?v=36">
+<link rel="stylesheet" href="../styles.css?v=38">
 </head>
 <body class="locked">
 
@@ -36,7 +36,7 @@
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v37</p></div>
+  <p class="app-version">versão v38</p></div>
 </section>
 
 <div class="sky" aria-hidden="true">
@@ -103,32 +103,38 @@
   </section>
 
   <section id="profileView" class="profile-view" hidden aria-label="Perfil">
-    <button id="profileBack" class="profile-back" type="button">‹ Voltar</button>
+    <div class="ig-top"><button id="profileBack" class="profile-back" type="button">‹</button>
+      <strong class="ig-user">🔒 vitor.e.lenara 🌻</strong>
+      <button id="settingsBtn" class="ig-menu-btn" type="button" aria-label="Configurações e atividade">☰</button></div>
     <div class="profile-head">
-      <span id="profileAvatar" class="avatar big">🌻</span>
-      <div class="profile-id"><h2 id="profileName">Vitor &amp; Lenara</h2><p>nossa rede só de vocês dois 🌻</p></div>
-      <button id="settingsBtn" class="chip-btn" type="button" aria-label="Configurações">⚙️</button>
+      <span class="ig-avatar-wrap"><span id="profileAvatar" class="avatar big">🌻</span><span class="ig-note" aria-hidden="true">🎵</span></span>
+      <div class="profile-counters ig-counters">
+        <div><strong id="countPosts">0</strong><span>publicações</span></div>
+        <div><strong id="countLikes">0</strong><span>curtidas</span></div>
+        <div><strong id="countFavs">0</strong><span>favoritas</span></div>
+      </div>
     </div>
-    <div class="profile-actions">
-      <button id="editAvatarBtn" class="chip-btn" type="button" hidden>📷 Foto de perfil</button>
+    <div class="profile-id"><h2 id="profileName">Vitor &amp; Lenara</h2>
+      <p id="igBio" class="ig-bio">nossa rede só de vocês dois 🌻</p>
+      <p class="ig-sub">💛 <button id="igPartnerLink" type="button" class="ig-link"></button> · ✍️ <span id="countTexts">0</span> textos</p></div>
+    <button id="igMusicPill" class="ig-music" type="button">🎵 <span id="igMusicName">Som ambiente</span> <span aria-hidden="true">▶</span></button>
+    <div class="profile-actions ig-actions">
+      <button id="igEditBtn" class="ig-btn" type="button">Editar perfil</button>
+      <button id="editAvatarBtn" class="ig-btn" type="button" hidden>📷 Foto</button>
       <input id="avatarInput" type="file" accept="image/*" hidden>
-      <button id="profileMessageBtn" class="chip-btn" type="button" hidden>💬 Mensagem</button>
+      <button id="profileMessageBtn" class="ig-btn" type="button" hidden>💬 Mensagem</button>
+      <button id="igShareBtn" class="ig-btn" type="button">Compartilhar perfil</button>
     </div>
+    <div id="igHighlights" class="ig-highlights" aria-label="Destaques"></div>
     <div class="profile-switch" role="tablist" aria-label="Ver perfil">
       <button id="viewVitor" type="button">Vitor</button>
       <button id="viewLenara" type="button">Lenara</button>
-    </div>
-    <div class="profile-counters">
-      <div><strong id="countPosts">0</strong><span>publicações</span></div>
-      <div><strong id="countTexts">0</strong><span>textos</span></div>
-      <div><strong id="countFavs">0</strong><span>favoritas</span></div>
-      <div><strong id="countLikes">0</strong><span>curtidas</span></div>
     </div>
     <button id="profileLogoutBtn" class="logout-btn profile-logout" type="button">🚪 Sair da conta</button>
     <div class="profile-tabs" role="tablist" aria-label="Conteúdo do perfil">
       <button type="button" data-ptab="grid" class="active">▦ Grade</button>
       <button type="button" data-ptab="texts">✍️ Textos</button>
-      <button type="button" data-ptab="favs">⭐ Favoritas</button>
+      <button type="button" data-ptab="favs">⭐ Salvos</button><button type="button" data-ptab="archived" id="ptabArchived" hidden>🗄️ Arquivados</button>
     </div>
     <div id="profileContent"></div>
   </section>
@@ -174,6 +180,48 @@
   <header class="chat-head"><span aria-hidden="true">🔔</span><div class="chat-title"><strong>Notificações</strong><span>só de vocês dois 🌻</span></div>
     <button id="notifClose" type="button" aria-label="Fechar notificações">✕</button></header>
   <div id="notifList" class="notif-list"></div>
+</section>
+
+<section id="cfgPanel" class="cfg-panel" hidden aria-label="Configurações e atividade">
+  <header class="cfg-head"><button id="cfgBack" type="button" aria-label="Voltar">‹</button><h2>Configurações e atividade</h2></header>
+  <label class="cfg-search"><span aria-hidden="true">🔍</span><input id="cfgSearch" type="search" placeholder="Pesquisar" autocomplete="off"></label>
+  <div class="cfg-scroll">
+    <h3 class="cfg-sec">Sua conta</h3>
+    <button class="cfg-row" type="button" data-cfg="central" data-search="central contas email sincronizacao copia exportar importar"><span class="cfg-ico">👤</span><span class="cfg-label">Central de Contas<small>e-mail, sincronização e cópia de segurança</small></span><span class="cfg-chev">›</span></button>
+    <button class="cfg-row" type="button" data-cfg="edit" data-search="editar perfil foto bio"><span class="cfg-ico">✏️</span><span class="cfg-label">Editar perfil<small>foto e bio</small></span><span class="cfg-chev">›</span></button>
+    <div id="cfgEdit" class="cfg-expand" hidden>
+      <button id="cfgAvatarBtn" class="google-btn" type="button">📷 Trocar foto de perfil</button>
+      <label class="field">Bio <input id="cfgBioInput" type="text" maxlength="150" placeholder="Ex.: girassóis para a Lenara 🌻"></label>
+      <button id="cfgBioSave" class="primary-btn" type="button">Salvar bio</button>
+    </div>
+    <h3 class="cfg-sec">Como você usa a galeria</h3>
+    <button class="cfg-row" type="button" data-cfg="saved" data-search="salvos favoritas"><span class="cfg-ico">🔖</span><span class="cfg-label">Salvos</span><span class="cfg-value" id="cfgSavedValue"></span><span class="cfg-chev">›</span></button>
+    <button class="cfg-row" type="button" data-cfg="archived" data-search="arquivados arquivo"><span class="cfg-ico">🗄️</span><span class="cfg-label">Itens arquivados</span><span class="cfg-value" id="cfgArchivedValue"></span><span class="cfg-chev">›</span></button>
+    <button class="cfg-row" type="button" data-cfg="activity" data-search="sua atividade historico curtidas comentarios"><span class="cfg-ico">📊</span><span class="cfg-label">Sua atividade</span><span class="cfg-chev">›</span></button>
+    <div id="cfgActivity" class="cfg-expand" hidden></div>
+    <button class="cfg-row" type="button" data-cfg="notif" data-search="notificacoes avisos sino email"><span class="cfg-ico">🔔</span><span class="cfg-label">Notificações</span><span class="cfg-chev">›</span></button>
+    <div id="cfgNotif" class="cfg-expand" hidden>
+      <label class="cfg-toggle"><span>Sino no app</span><input id="prefBell" type="checkbox" checked></label>
+      <label class="cfg-toggle"><span>Aviso por e-mail (máx. 1 a cada 30 min)</span><input id="prefEmail" type="checkbox" checked></label>
+      <button id="cfgNotifOpen" class="google-btn" type="button">Ver notificações</button>
+    </div>
+    <button class="cfg-row" type="button" data-cfg="sound" data-search="som ambiente musica"><span class="cfg-ico">🎵</span><span class="cfg-label">Som ambiente</span><span class="cfg-chev">›</span></button>
+    <button class="cfg-row" type="button" data-cfg="poesia" data-search="poesias lenara"><span class="cfg-ico">💌</span><span class="cfg-label">Poesia do dia</span><span class="cfg-chev">›</span></button>
+    <h3 class="cfg-sec">Quem pode ver seu conteúdo</h3>
+    <button class="cfg-row" type="button" data-cfg="privacy" data-search="privacidade conta privado casal"><span class="cfg-ico">🔒</span><span class="cfg-label">Privacidade da conta</span><span class="cfg-value">Só vocês dois</span><span class="cfg-chev">›</span></button>
+    <div id="cfgPrivacy" class="cfg-expand" hidden><p>🔒 Esta galeria só abre para os e-mails autorizados de Vitor e Lenara. Fotos, textos, stories, chat e localização (quando você adiciona) só vocês dois veem. E-mails ficam escondidos fora das configurações.</p></div>
+    <h3 class="cfg-sec">Conta</h3>
+    <button class="cfg-row" type="button" data-cfg="switch" data-search="trocar conta outro email"><span class="cfg-ico">⇄</span><span class="cfg-label">Trocar de conta</span><span class="cfg-chev">›</span></button>
+    <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev">›</span></button>
+    <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev">›</span></button>
+    <p class="cfg-version">V&amp;L · versão v38 🌻</p>
+  </div>
+</section>
+
+<section id="postMenuSheet" class="sheet pm-sheet" hidden aria-label="Opções da publicação">
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <div id="postMenuList"></div>
+  <button id="postMenuCancel" class="ghost-btn" type="button">Cancelar</button>
 </section>
 
 <section id="cropSheet" class="sheet crop-sheet" hidden aria-label="Ajustar foto de perfil">
@@ -344,9 +392,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="../firebase-config.js?v=36"></script>
-<script src="../firebase-sync.js?v=36"></script>
-<script src="../poesias.js?v=36"></script>
-<script src="../app.js?v=36"></script>
+<script src="../firebase-config.js?v=38"></script>
+<script src="../firebase-sync.js?v=38"></script>
+<script src="../poesias.js?v=38"></script>
+<script src="../app.js?v=38"></script>
 </body>
 </html>

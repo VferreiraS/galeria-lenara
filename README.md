@@ -205,3 +205,18 @@ Em dias alternados, a poesia vem com acróstico **L·E·N·A·R·A**
 (iniciais douradas no cartão do site e no e-mail), no estilo do
 cartão dela. Campo `acrostico` em `poesias.json` (183 dias com,
 182 sem); modelo do e-mail com {{ACROSTICO}}.
+
+## v38 — Configurações estilo Instagram + carrossel 🌻
+
+Perfil estilo Instagram adaptado ao casal (🔒 vitor.e.lenara, contadores
+reais sem seguidores falsos, bio editável sincronizada, pill de música
+ambiente, Editar/Compartilhar perfil, destaques circulares), tela
+**Configurações e atividade** com busca (Central de Contas, Editar perfil,
+Salvos, Itens arquivados, Sua atividade, Notificações com toggles de sino e
+e-mail, Som ambiente, Poesia do dia, Privacidade "só vocês dois", Trocar de
+conta, Atualizar app, Sair da conta), menu **•••** do post (Salvar,
+Compartilhar, Arquivar, Ocultar curtidas, Desativar comentários, Editar
+legenda, Fixar no topo até 3, Excluir) e **carrossel**: publicar várias
+fotos de uma vez vira um post só, deslizando com pontinhos indicadores e
+contador 1/N (cada foto sincroniza no seu documento, sem estourar o limite
+do Firestore).
