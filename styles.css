@@ -521,3 +521,9 @@ main{width:min(470px,100%);max-width:min(470px,100%);margin-inline:auto}
   .profile-view{margin:8px}
   .field-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 }
+
+/* v27 playlist padrão */
+.home-spotify{margin:4px 12px 14px;border-radius:16px;background:rgba(18,18,18,.55);border:1px solid rgba(30,215,96,.35);overflow:hidden}
+.home-spotify summary{cursor:pointer;padding:13px 16px;font-weight:800;color:#fff8e6;min-height:44px}
+.home-spotify .spotify-embed{margin:0 10px 10px}
+.spotify-title{margin:0 0 8px;font-weight:800;color:var(--ink)}

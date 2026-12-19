@@ -130,3 +130,5 @@ python3 -m http.server 8000
 ## v26 — localização e Spotify 🌻
 - Foto: botão **📍 Usar minha localização** (opcional, pede permissão do GPS). Salva lugar + latitude/longitude e sincroniza só entre Vitor e Lenara; no post, tocar no lugar abre o mapa.
 - Spotify: cole link de música/playlist no publicar (foto/texto) ou no seu perfil (**🎧 Nossa música**). Toca dentro do app pelo player oficial do Spotify, sem login/senha no app; botão **Abrir no Spotify** como alternativa. Só links `open.spotify.com` são aceitos.
+
+- Playlist padrão do casal vinculada no app (Início e perfil): https://open.spotify.com/playlist/6IDE81OurG5dVzggM6gauu

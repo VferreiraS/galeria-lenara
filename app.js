@@ -391,9 +391,14 @@ function renderProfile() {
   $("editAvatarBtn").hidden = who !== profile.role;
   const spBox = $("profileSpotifyBox");
   spBox.innerHTML = "";
-  const spProfile = spotifyEl(profileSpotify(who));
+  const ownSp = profileSpotify(who);
+  const spProfile = spotifyEl(ownSp || DEFAULT_SPOTIFY);
   spBox.hidden = !spProfile;
-  if (spProfile) spBox.appendChild(spProfile);
+  if (spProfile) {
+    const h = document.createElement("p"); h.className = "spotify-title";
+    h.textContent = ownSp ? "🎧 Spotify de " + who : "🎧 Nossa playlist";
+    spBox.append(h, spProfile);
+  }
   $("spotifyEditRow").hidden = who !== profile.role;
   const spInput = $("spotifyProfileInput");
   if (document.activeElement !== spInput) spInput.value = profileSpotify(who);
@@ -1183,6 +1188,7 @@ function spotifyEl(raw) {
   box.append(f, a);
   return box;
 }
+const DEFAULT_SPOTIFY = "https://open.spotify.com/playlist/6IDE81OurG5dVzggM6gauu"; // playlist padrão do casal
 function profileSpotify(author) {
   const it = items.find((i) => i.type === "profile" && i.author === author && !i.deleted);
   return it ? (it.spotify || "") : "";
