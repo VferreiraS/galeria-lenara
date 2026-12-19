@@ -14,6 +14,7 @@
 <body>
 
 <div class="sky" aria-hidden="true">
+  <img class="sky-art" data-art="fundo" alt="" loading="eager" decoding="async">
   <svg class="sky-svg" viewBox="0 0 800 500" preserveAspectRatio="xMidYMin slice">
     <defs>
       <radialGradient id="swirl" cx="50%" cy="50%" r="50%">
@@ -54,6 +55,10 @@
 <div id="modeBanner" class="mode-banner" hidden></div>
 
 <main id="main">
+  <figure class="hero-art">
+    <img data-art="capa" alt="Girassóis, pintura de Vincent van Gogh" loading="eager" decoding="async">
+    <figcaption>Girassóis · Vincent van Gogh 🌻 para LENARA</figcaption>
+  </figure>
   <!-- Stories -->
   <section class="stories-wrap" aria-label="Stories">
     <div id="storyBar" class="story-bar"></div>
@@ -69,14 +74,16 @@
   <section id="gallery" aria-live="polite"></section>
 
   <section id="emptyState" class="empty" hidden>
-    <div class="empty-flower" aria-hidden="true">🌻</div>
+    <img class="empty-art" data-art="story" alt="A Noite Estrelada, pintura de Vincent van Gogh" loading="lazy" decoding="async">
     <h2>Nada por aqui ainda</h2>
     <p>Toque no botão <strong>+</strong> aqui embaixo e publique a primeira foto ou texto de vocês.</p>
     <p class="empty-note">Sem internet? Pode publicar do mesmo jeito — fica guardado no aparelho e sincroniza quando a conexão voltar.</p>
   </section>
 
   <footer class="foot">
+    <img class="foot-art" data-art="rodape" alt="Detalhe de Girassóis, de Vincent van Gogh" loading="lazy" decoding="async">
     <p>Feito para <strong>LENARA</strong> 🌻 · Vitor &amp; Lenara</p>
+    <p class="art-credit">Girassóis e A Noite Estrelada, Vincent van Gogh (domínio público, via Wikimedia Commons)</p>
   </footer>
 </main>
 
@@ -179,6 +186,7 @@
 <!-- Folha inferior: conta -->
 <section id="authSheet" class="sheet" hidden aria-label="Conta">
   <div class="sheet-handle" aria-hidden="true"></div>
+  <img class="auth-art" data-art="conta" alt="Girassóis, pintura de Vincent van Gogh" loading="lazy" decoding="async">
   <h2 id="authTitle">Sua conta 🌻</h2>
   <p id="authModeNote" class="pane-note"></p>
 
@@ -250,6 +258,7 @@
 <div id="snackbar" class="snackbar" role="status" hidden></div>
 
 <script src="firebase-config.js"></script>
+<script src="art.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
