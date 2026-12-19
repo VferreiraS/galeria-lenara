@@ -695,9 +695,16 @@ function onAuth(email, ok) {
     saveProfile();
     if (gateMsg) gateMsg.textContent = "Bem-vindo(a), " + profile.role + " 🌻";
     render(); renderChat();
-  } else if (gateMsg) {
-    gateMsg.textContent = email
-      ? "⛔ " + email + " não está autorizado. Entre com o e-mail do Vitor ou da Lenara."
+  } else {
+    /* Limpa só o perfil errado; fotos/textos locais NÃO são apagados. */
+    if (profile.role) { profile.role = null; saveProfile(); }
+    try { localStorage.removeItem("galeria-perfil"); } catch (e) {}
+    const pc = $("profileCurrent");
+    if (pc) pc.textContent = email
+      ? "Conta atual: " + email + " (não autorizada). Toque em Trocar de conta."
+      : "Nenhuma conta autorizada neste aparelho.";
+    if (gateMsg) gateMsg.textContent = email
+      ? "⛔ Você entrou com " + email + ", que não está autorizado. Toque em “Trocar de conta / Entrar com outro e-mail”."
       : "Entre com o Google usando o e-mail autorizado de vocês.";
   }
 }
@@ -761,6 +768,17 @@ function bind() {
   });
   $("googleLogoutBtn").addEventListener("click", () => {
     closeProfile();
+    if (window.GaleriaSync) GaleriaSync.logout();
+  });
+  const switchAccount = () => {
+    closeProfile();
+    const gateMsg = $("gateMsg");
+    if (gateMsg) gateMsg.textContent = "Saindo da conta errada… escolha o e-mail certo.";
+    if (window.GaleriaSync) GaleriaSync.switchAccount();
+  };
+  $("gateSwitchBtn").addEventListener("click", switchAccount);
+  $("googleSwitchBtn").addEventListener("click", switchAccount);
+  $("gateLogoutBtn").addEventListener("click", () => {
     if (window.GaleriaSync) GaleriaSync.logout();
   });
   $("cancelProfileBtn").addEventListener("click", () => closeProfile());

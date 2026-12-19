@@ -277,3 +277,5 @@ body:not(.locked) .auth-gate{display:none}
 .auth-gate-note{margin:0;color:#cfe0ff;font-size:16px;line-height:1.5}
 .auth-gate-btn{width:min(88vw,360px)}
 .auth-gate-msg{margin:0;color:#ffe9a8;font-size:14.5px;min-height:22px;max-width:88vw}
+.auth-switch-btn{background:#f5b921;border-color:#f5b921;color:#14264c}
+.auth-logout-btn{width:min(88vw,360px);min-height:48px;border:1.5px solid rgba(255,248,230,.65);border-radius:999px;background:transparent;color:#fff8e6;font-size:15.5px;font-weight:800;cursor:pointer}

@@ -11,7 +11,7 @@
     cfg.apiKey.indexOf("COLE_AQUI") === -1 &&
     cfg.projectId.indexOf("COLE_AQUI") === -1);
   var hooks = null, auth = null, db = null, user = null;
-  var unsub = [], flushing = false, initPromise = null, loggingIn = false;
+  var unsub = [], flushing = false, initPromise = null, loggingIn = false, switching = false;
 
   function status(text, seal) {
     if (hooks && hooks.onStatus) hooks.onStatus(text, seal);
@@ -106,7 +106,7 @@
     return data;
   }
   async function flush() {
-    if (!configured || !user || !db || flushing || !hooks) return;
+    if (!configured || !user || !coupleOk(user.email) || !db || flushing || !hooks) return;
     flushing = true;
     try {
       var pending = hooks.getItems().filter(function (i) { return i.pendingSync; });
@@ -172,9 +172,11 @@
           return;
         }
         if (!coupleOk(u.email)) {
+          user = null; // bloqueado: sem listen/flush, mas mantém a sessão para Trocar/Sair funcionar
+          unsub.forEach(function (fn) { fn(); }); unsub = [];
           notifyAuth(u.email, false);
-          status("⛔ " + u.email + " não é um dos e-mails autorizados. Esta galeria é só do Vitor e da Lenara.", "⛔ E-mail não autorizado");
-          auth.signOut(); return;
+          status("⛔ Você entrou com " + u.email + ", que não é autorizado. Toque em “Trocar de conta / Entrar com outro e-mail” e escolha o e-mail certo do Vitor ou da Lenara.", "⛔ E-mail não autorizado");
+          return;
         }
         notifyAuth(u.email, true);
         status("☁️ Sincronizando como " + u.email, "☁️ Sincronizado");
@@ -185,44 +187,94 @@
       status("⚠️ Não consegui carregar o Firebase. Confira a internet e recarregue a página.", "⚠️ Sync indisponível");
     }
   }
+  function clearWrongAccountState() {
+    try { localStorage.removeItem("galeria-perfil"); } catch (e) {}
+    try {
+      Object.keys(localStorage).forEach(function (k) {
+        if (k.indexOf("firebase:authUser") === 0) localStorage.removeItem(k);
+      });
+    } catch (e) {}
+    /* Fotos/textos locais ficam no IndexedDB e NÃO são apagados. */
+  }
+  async function doLogin() {
+    var provider = new window.firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    if (isMobileOrInstalled()) {
+      await auth.signInWithRedirect(provider);
+      return;
+    }
+    try {
+      await auth.signInWithPopup(provider);
+    } catch (e) {
+      if (e && (e.code === "auth/popup-blocked" ||
+                e.code === "auth/popup-closed-by-user" ||
+                e.code === "auth/cancelled-popup-request")) {
+        status("Abrindo o login do Google nesta tela…", "🔐 Entrando");
+        await auth.signInWithRedirect(provider);
+        return;
+      }
+      throw e;
+    }
+  }
   async function login() {
-    if (loggingIn) return;
+    if (loggingIn || switching) return;
     if (!configured) {
       status("⏳ Ainda falta a configuração do Firebase.", "⏳ Sincronização aguarda configuração");
       return;
     }
     loggingIn = true;
     try {
-      status("Abrindo o login do Google…", "🔐 Entrando");
+      status("Abrindo o login do Google… escolha o e-mail certo.", "🔐 Entrando");
       await init(hooks);
       if (!auth) throw { code: "auth/internal-error" };
-      var provider = new window.firebase.auth.GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: "select_account" });
-      if (isMobileOrInstalled()) {
-        /* Android/iPhone e app instalado: redirect na mesma tela
-           (popup costuma ser bloqueado ou abrir fora do app). */
-        await auth.signInWithRedirect(provider);
-        return;
+      /* Se já há conta errada presa, sai antes para o Google mostrar o seletor. */
+      if (auth.currentUser && !coupleOk(auth.currentUser.email)) {
+        await auth.signOut();
+        clearWrongAccountState();
       }
-      try {
-        await auth.signInWithPopup(provider);
-      } catch (e) {
-        if (e && (e.code === "auth/popup-blocked" ||
-                  e.code === "auth/popup-closed-by-user" ||
-                  e.code === "auth/cancelled-popup-request")) {
-          status("Abrindo o login do Google nesta tela…", "🔐 Entrando");
-          await auth.signInWithRedirect(provider);
-          return;
-        }
-        throw e;
-      }
+      await doLogin();
     } catch (e) {
       status(erroLogin(e), "⚠️ Login não concluiu");
     } finally { loggingIn = false; }
   }
+  async function switchAccount() {
+    if (switching) return;
+    if (!configured) {
+      status("⏳ Ainda falta a configuração do Firebase.", "⏳ Sincronização aguarda configuração");
+      return;
+    }
+    switching = true;
+    try {
+      status("Saindo da conta errada… depois escolha o e-mail certo.", "🔐 Trocando de conta");
+      await init(hooks);
+      if (!auth) throw { code: "auth/internal-error" };
+      unsub.forEach(function (fn) { fn(); }); unsub = [];
+      user = null;
+      if (auth.currentUser) await auth.signOut();
+      clearWrongAccountState();
+      notifyAuth("", false);
+      status("Escolha o e-mail certo do Vitor ou da Lenara.", "🔐 Entrando");
+      await doLogin(); // prompt select_account: seletor de contas do Google
+    } catch (e) {
+      status(erroLogin(e), "⚠️ Login não concluiu");
+    } finally { switching = false; }
+  }
+  async function logout() {
+    try {
+      await init(hooks);
+      unsub.forEach(function (fn) { fn(); }); unsub = [];
+      user = null;
+      if (auth && auth.currentUser) await auth.signOut();
+      clearWrongAccountState();
+      notifyAuth("", false);
+      status("Você saiu. Toque em Entrar com Google e escolha o e-mail certo.", "🔐 Entrar");
+    } catch (e) {
+      status(erroLogin(e), "⚠️ Não consegui sair");
+    }
+  }
   window.GaleriaSync = {
     configured: configured, init: init, login: login, flush: flush,
-    logout: function () { if (auth) auth.signOut(); },
-    userEmail: function () { return user ? user.email : ""; }
+    switchAccount: switchAccount, logout: logout,
+    userEmail: function () { return auth && auth.currentUser ? auth.currentUser.email : ""; }
   };
 })();
