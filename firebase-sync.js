@@ -28,15 +28,26 @@
       "auth/operation-not-allowed": "Login com Google ainda não está ativado no console do Firebase.",
       "auth/network-request-failed": "Sem internet para entrar. Confira a conexão e toque de novo.",
       "auth/web-storage-unsupported": "Este navegador bloqueou o armazenamento do login. Abra no Chrome/Safari, fora de aba anônima.",
-      "auth/internal-error": "O Google não concluiu o login. Toque de novo; se repetir, feche e abra o app."
+      "auth/internal-error": "O Google não concluiu o login. Toque de novo; se repetir, feche e abra o app.",
+      "auth/disallowed-useragent": "Abra esta página no Chrome para entrar. O login do Google não funciona dentro do WhatsApp/Instagram/Facebook.",
+      "auth/user-cancelled": "Login cancelado. Toque em Trocar de conta e escolha o e-mail certo.",
+      "auth/too-many-requests": "Muitas tentativas seguidas. Espere um minuto e toque de novo.",
+      "auth/account-exists-with-different-credential": "Esse e-mail já entrou de outro jeito. Toque em Trocar de conta e escolha o e-mail certo.",
+      "auth/credential-already-in-use": "Essa conta já está em uso. Toque em Trocar de conta e escolha o e-mail certo."
     };
     return "⚠️ " + (map[code] || "Não consegui entrar. Toque em Trocar de conta e escolha o e-mail certo.") + (code ? " (código: " + code + ")" : "");
   }
-  function isMobileOrInstalled() {
-    var ua = navigator.userAgent || "";
-    return /Android|iPhone|iPad|iPod/i.test(ua) ||
-      (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+  function isStandalone() {
+    return (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
       window.navigator.standalone === true;
+  }
+  function isIOS() { return /iPhone|iPad|iPod/i.test(navigator.userAgent || ""); }
+  function isInAppBrowser() {
+    return /WhatsApp|Instagram|FBAN|FBAV|FB_IAB|FBIOS|Messenger|Line\/|MicroMessenger/i
+      .test(navigator.userAgent || "");
+  }
+  function isMobileOrInstalled() {
+    return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "") || isStandalone();
   }
   function loadScript(src) {
     return new Promise(function (resolve, reject) {
@@ -223,10 +234,16 @@
   async function doLogin() {
     var provider = new window.firebase.auth.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
-    /* Popup primeiro, inclusive no Android: o redirect volta para outro
-       domínio (firebaseapp.com) e no PWA/Chrome pode perder a sessão no
-       caminho (armazenamento separado), voltando sem login e sem erro.
-       Redirect fica só como reserva se o popup for bloqueado. */
+    if (isInAppBrowser()) throw { code: "auth/disallowed-useragent" };
+    /* PWA instalado e iPhone: redirect na mesma tela.
+       Desktop e Chrome Android: popup (volta com a sessão na hora);
+       se o popup for bloqueado/fechar na hora, cai para redirect. */
+    if (isStandalone() || isIOS()) {
+      status("Abrindo o login do Google nesta tela…", "🔐 Entrando");
+      try { sessionStorage.setItem("galeria-login-redirect", "1"); } catch (err) {}
+      await auth.signInWithRedirect(provider);
+      return;
+    }
     var started = Date.now();
     try {
       await auth.signInWithPopup(provider);

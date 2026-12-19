@@ -686,9 +686,17 @@ function closeChat(fromPop) {
   $("chatPanel").hidden = true;
   if (!fromPop && history.state && history.state.chat) history.back();
 }
+function isInAppBrowser() {
+  return /WhatsApp|Instagram|FBAN|FBAV|FB_IAB|FBIOS|Messenger|Line\/|MicroMessenger/i
+    .test(navigator.userAgent || "");
+}
 function onAuth(email, ok) {
   authorized = !!ok;
+  email = String(email || "").trim().toLowerCase();
   document.body.classList.toggle("locked", !authorized);
+  const bar = $("connectedBar"), ce = $("connectedEmail");
+  if (bar) bar.hidden = !authorized;
+  if (ce && authorized) ce.textContent = "Conectado como " + email + " ·";
   const gateMsg = $("gateMsg");
   if (authorized) {
     profile.role = String(email || "").trim().toLowerCase() === "santoslenara71@gmail.com" ? "Lenara" : "Vitor";
@@ -778,6 +786,21 @@ function bind() {
   };
   $("gateSwitchBtn").addEventListener("click", switchAccount);
   $("googleSwitchBtn").addEventListener("click", switchAccount);
+  const topSwitch = $("topSwitchBtn");
+  if (topSwitch) topSwitch.addEventListener("click", switchAccount);
+  const banner = $("inAppBanner");
+  if (banner && isInAppBrowser()) banner.hidden = false;
+  const copyBtn = $("copyLinkBtn");
+  if (copyBtn) copyBtn.addEventListener("click", async () => {
+    const link = location.href;
+    try { await navigator.clipboard.writeText(link); copyBtn.textContent = "Link copiado ✓"; }
+    catch (e) {
+      const ta = document.createElement("textarea");
+      ta.value = link; document.body.appendChild(ta);
+      ta.select(); try { document.execCommand("copy"); } catch (err) {}
+      ta.remove(); copyBtn.textContent = "Link copiado ✓";
+    }
+  });
   $("gateLogoutBtn").addEventListener("click", () => {
     if (window.GaleriaSync) GaleriaSync.logout();
   });
