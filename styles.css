@@ -534,3 +534,16 @@ main{width:min(470px,100%);max-width:min(470px,100%);margin-inline:auto}
 .spotify-login-btn{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:999px;background:#1ed760;color:#000;font-weight:900;text-decoration:none}
 .spotify-actions .spotify-open{padding:10px 6px}
 .home-spotify .spotify-embed iframe{height:480px}
+
+/* v29 mini-player Spotify persistente (som ambiente) */
+main{padding-bottom:calc(178px + env(safe-area-inset-bottom))}
+.home-spotify-cta{padding:14px 16px;color:#fff8e6}
+.home-spotify-cta p{margin:0 0 12px;line-height:1.45}
+.ambient-player{position:fixed;left:8px;right:8px;bottom:calc(58px + env(safe-area-inset-bottom));z-index:35;width:min(454px,calc(100vw - 16px));margin-inline:auto;border-radius:18px;overflow:hidden;background:rgba(10,16,34,.92);border:1px solid rgba(30,215,96,.45);box-shadow:0 16px 40px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.25);backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%)}
+.ambient-head{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 14px;min-height:44px}
+.ambient-title{flex:1;min-width:0;color:#fff8e6;font-weight:800;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ambient-toggle{flex:none;min-height:44px;padding:0 16px;border:0;border-radius:999px;background:#1ed760;color:#000;font-weight:900;cursor:pointer}
+.ambient-body iframe{width:100%;height:min(480px,52dvh);border:0;display:block;background:#121212;transition:height .3s ease}
+.ambient-player.minimized .ambient-body iframe{height:80px}
+.ambient-player.minimized .spotify-note,.ambient-player.minimized .spotify-actions{display:none}
+@media (prefers-reduced-motion:reduce){.ambient-body iframe{transition:none}}

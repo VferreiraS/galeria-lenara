@@ -1646,3 +1646,22 @@ if(_tabHome) _tabHome.addEventListener("click",async()=>{
     if("serviceWorker" in navigator){const reg=await navigator.serviceWorker.getRegistration(); if(reg&&reg.update) reg.update().catch(()=>{});}
   }catch(e){}
 });
+
+/* v29 mini-player Spotify persistente: o iframe NUNCA é recriado nem
+   movido ao navegar/minimizar — só muda a altura, então não reinicia. */
+(function ambientPlayer(){
+  const box=$("ambientPlayer"), btn=$("ambientToggle");
+  if(!box||!btn) return;
+  function setExpanded(exp){
+    box.classList.toggle("minimized",!exp);
+    btn.textContent=exp?"Minimizar":"Expandir";
+    btn.setAttribute("aria-expanded",String(exp));
+    try{localStorage.setItem("vl-ambient-expanded",exp?"1":"0");}catch(e){}
+  }
+  let start=false;
+  try{start=localStorage.getItem("vl-ambient-expanded")==="1";}catch(e){}
+  setExpanded(start);
+  btn.addEventListener("click",()=>{vibrate(10);setExpanded(box.classList.contains("minimized"));});
+  const home=$("ambientExpandHome");
+  if(home) home.addEventListener("click",()=>{setExpanded(true);vibrate(10);});
+})();
