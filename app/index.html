@@ -9,7 +9,7 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.svg">
-<link rel="stylesheet" href="../styles.css?v=30">
+<link rel="stylesheet" href="../styles.css?v=31">
 </head>
 <body class="locked">
 
@@ -36,7 +36,7 @@
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v30</p></div>
+  <p class="app-version">versão v31</p></div>
 </section>
 
 <div class="sky" aria-hidden="true">
@@ -139,6 +139,16 @@
 </main>
 
 
+<section id="ambientPlayer" class="ambient-player glass" aria-label="Som ambiente da galeria" hidden>
+  <button id="ambPrev" type="button" aria-label="Faixa anterior">⏮</button>
+  <button id="ambPlay" type="button" aria-label="Tocar ou pausar">▶️</button>
+  <button id="ambNext" type="button" aria-label="Próxima faixa">⏭</button>
+  <div class="amb-meta"><strong id="ambTitle">Som ambiente</strong><span id="ambArtist">toque ▶ para ouvir</span>
+    <input id="ambSeek" type="range" min="0" max="100" value="0" aria-label="Progresso da música"></div>
+  <input id="ambVolume" type="range" min="0" max="100" value="70" aria-label="Volume">
+  <details class="amb-credits"><summary>Créditos</summary><div id="ambCredits"></div></details>
+  <audio id="ambAudio" preload="none"></audio>
+</section>
 <nav class="bottom-nav" aria-label="Navegação principal">
   <button id="tabHome" class="nav-item active" type="button"><span class="nav-icon" aria-hidden="true">🏠</span><span>Início</span></button>
   <button id="tabSearch" class="nav-item" type="button"><span class="nav-icon" aria-hidden="true">🔍</span><span>Buscar</span></button>
@@ -331,8 +341,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="../firebase-config.js?v=30"></script>
-<script src="../firebase-sync.js?v=30"></script>
-<script src="../app.js?v=30"></script>
+<script src="../firebase-config.js?v=31"></script>
+<script src="../firebase-sync.js?v=31"></script>
+<script src="../app.js?v=31"></script>
 </body>
 </html>

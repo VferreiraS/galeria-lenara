@@ -130,3 +130,19 @@ python3 -m http.server 8000
 ## v30 — sem Spotify 🌻
 - Localização nas fotos continua opcional e só entre o casal.
 - Spotify removido do app (mini-player, playlist, campos e embeds). O som ambiente gerado 🎵 continua.
+
+## v31 — som ambiente com músicas completas de bibliotecas públicas 🎵
+
+Player persistente acima da navegação (play/pausa, anterior/próxima, progresso, volume e créditos),
+com 11 faixas completas em streaming — sem Spotify e sem prévias. Um toque no 🎵 inicia
+(navegadores bloqueiam autoplay); depois toca em loop por todas as telas.
+
+Licenças verificadas faixa a faixa, com crédito e links dentro do app (botão Créditos):
+
+- Matthew C. Wright — "This Here House", "Apple Picking", "Ber Months" — CC BY 4.0, via Internet Archive.
+- Purrple Cat — 7 faixas do álbum "Brain Fog" (lo-fi) — CC BY 4.0, via Internet Archive.
+- Jason Shaw — "Solo Acoustic Guitar" — CC BY 3.0 US, via Free Music Archive/Wikimedia Commons.
+
+As faixas comerciais da playlist original não estão em bibliotecas públicas, por isso não foram
+baixadas nem embutidas; a seleção é acústica/lo-fi calma no mesmo clima. Streaming público estável
+(Internet Archive/Free Music Archive): precisa de internet para tocar.
