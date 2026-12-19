@@ -5,13 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#14264c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lenara 🌻">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <script>try{var _p=JSON.parse(localStorage.getItem("galeria-prefs")||"{}");if(_p.dark){document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#050b1d";}}catch(e){}</script>
 <meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
 <title>Vitor &amp; Lenara — Galeria 🌻</title>
-<link rel="manifest" href="../manifest.webmanifest?v=56">
-<link rel="icon" href="../icons/icon.svg?v=56" type="image/svg+xml">
-<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=56">
-<link rel="stylesheet" href="../styles.css?v=56">
+<link rel="manifest" href="../manifest.webmanifest?v=57">
+<link rel="icon" href="../icons/icon.svg?v=57" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=57">
+<link rel="stylesheet" href="../styles.css?v=57">
 </head>
 <body class="locked">
 
@@ -33,12 +37,12 @@
     <p class="email-link-title">Plano B: entrar pelo link no e-mail (sem senha)</p>
     <label class="email-link-label" for="gateEmailInput">Seu e-mail autorizado</label>
     <input id="gateEmailInput" class="email-link-input" type="email" inputmode="email"
-      autocomplete="email" placeholder="seu e-mail do casal">
+      autocomplete="email" placeholder="seu e-mail do casal (ou cole o link do e-mail)">
     <button id="gateEmailLinkBtn" class="google-btn auth-gate-btn" type="button">Entrar pelo e-mail</button>
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v56</p></div>
+  <p class="app-version">versão v57</p></div>
 </section>
 
 <div class="sky" aria-hidden="true">
@@ -135,7 +139,7 @@
   </section>
 
   <section id="profileView" class="profile-view" hidden aria-label="Perfil">
-    <div class="ig-top"><button id="profileBack" class="profile-back" type="button">‹</button>
+    <div class="ig-top"><button id="profileBack" class="profile-back" type="button" aria-label="Voltar">‹</button>
       <strong class="ig-user">🔒 vitor.e.lenara 🌻</strong>
       <button id="settingsBtn" class="ig-menu-btn" type="button" aria-label="Configurações e atividade">☰</button></div>
     <div class="profile-head">
@@ -160,13 +164,13 @@
     </div>
     <div id="igHighlights" class="ig-highlights" aria-label="Destaques"></div>
     <div class="profile-switch" role="tablist" aria-label="Ver perfil">
-      <button id="viewVitor" type="button">Vitor</button>
-      <button id="viewLenara" type="button">Lenara</button>
+      <button id="viewVitor" type="button" role="tab" aria-selected="false">Vitor</button>
+      <button id="viewLenara" type="button" role="tab" aria-selected="false">Lenara</button>
     </div>
     <div class="profile-tabs" role="tablist" aria-label="Conteúdo do perfil">
-      <button type="button" data-ptab="grid" class="active">▦ Grade</button>
-      <button type="button" data-ptab="texts">✍️ Textos</button>
-      <button type="button" data-ptab="favs">⭐ Salvos</button><button type="button" data-ptab="archived" id="ptabArchived" hidden>🗄️ Arquivados</button>
+      <button type="button" role="tab" aria-selected="true" data-ptab="grid" class="active">▦ Grade</button>
+      <button type="button" role="tab" aria-selected="false" data-ptab="texts">✍️ Textos</button>
+      <button type="button" role="tab" aria-selected="false" data-ptab="favs">⭐ Salvos</button><button type="button" role="tab" aria-selected="false" data-ptab="archived" id="ptabArchived" hidden>🗄️ Arquivados</button>
     </div>
     <div id="profileContent"></div>
   </section>
@@ -244,41 +248,41 @@
   <label class="cfg-search"><span aria-hidden="true">🔍</span><input id="cfgSearch" type="search" placeholder="Pesquisar" autocomplete="off"></label>
   <div class="cfg-scroll">
     <h3 class="cfg-sec">Sua conta</h3>
-    <button class="cfg-row" type="button" data-cfg="central" data-search="central contas email sincronizacao copia exportar importar"><span class="cfg-ico">👤</span><span class="cfg-label">Central de Contas<small>e-mail, sincronização e cópia de segurança</small></span><span class="cfg-chev">›</span></button>
-    <button class="cfg-row" type="button" data-cfg="edit" data-search="editar perfil foto bio"><span class="cfg-ico">✏️</span><span class="cfg-label">Editar perfil<small>foto e bio</small></span><span class="cfg-chev">›</span></button>
+    <button class="cfg-row" type="button" data-cfg="central" data-search="central contas email sincronizacao copia exportar importar"><span class="cfg-ico" aria-hidden="true">👤</span><span class="cfg-label">Central de Contas<small>e-mail, sincronização e cópia de segurança</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
+    <button class="cfg-row" type="button" data-cfg="edit" data-search="editar perfil foto bio"><span class="cfg-ico" aria-hidden="true">✏️</span><span class="cfg-label">Editar perfil<small>foto e bio</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <div id="cfgEdit" class="cfg-expand" hidden>
       <button id="cfgAvatarBtn" class="google-btn" type="button">📷 Trocar foto de perfil</button>
       <label class="field">Bio <input id="cfgBioInput" type="text" maxlength="150" placeholder="Ex.: girassóis para a Lenara 🌻"></label>
       <button id="cfgBioSave" class="primary-btn" type="button">Salvar bio</button>
     </div>
     <h3 class="cfg-sec">Como você usa a galeria</h3>
-    <button class="cfg-row" type="button" data-cfg="saved" data-search="salvos favoritas"><span class="cfg-ico">🔖</span><span class="cfg-label">Salvos</span><span class="cfg-value" id="cfgSavedValue"></span><span class="cfg-chev">›</span></button>
-    <button class="cfg-row" type="button" data-cfg="archived" data-search="arquivados arquivo"><span class="cfg-ico">🗄️</span><span class="cfg-label">Itens arquivados</span><span class="cfg-value" id="cfgArchivedValue"></span><span class="cfg-chev">›</span></button>
-    <button class="cfg-row" type="button" data-cfg="activity" data-search="sua atividade historico curtidas comentarios"><span class="cfg-ico">📊</span><span class="cfg-label">Sua atividade</span><span class="cfg-chev">›</span></button>
+    <button class="cfg-row" type="button" data-cfg="saved" data-search="salvos favoritas"><span class="cfg-ico" aria-hidden="true">🔖</span><span class="cfg-label">Salvos</span><span class="cfg-value" id="cfgSavedValue"></span><span class="cfg-chev" aria-hidden="true">›</span></button>
+    <button class="cfg-row" type="button" data-cfg="archived" data-search="arquivados arquivo"><span class="cfg-ico" aria-hidden="true">🗄️</span><span class="cfg-label">Itens arquivados</span><span class="cfg-value" id="cfgArchivedValue"></span><span class="cfg-chev" aria-hidden="true">›</span></button>
+    <button class="cfg-row" type="button" data-cfg="activity" data-search="sua atividade historico curtidas comentarios"><span class="cfg-ico" aria-hidden="true">📊</span><span class="cfg-label">Sua atividade</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <div id="cfgActivity" class="cfg-expand" hidden></div>
-    <button class="cfg-row" type="button" data-cfg="notif" data-search="notificacoes avisos sino email"><span class="cfg-ico">🔔</span><span class="cfg-label">Notificações</span><span class="cfg-chev">›</span></button>
+    <button class="cfg-row" type="button" data-cfg="notif" data-search="notificacoes avisos sino email"><span class="cfg-ico" aria-hidden="true">🔔</span><span class="cfg-label">Notificações</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <div id="cfgNotif" class="cfg-expand" hidden>
       <label class="cfg-toggle"><span>Sino no app</span><input id="prefBell" type="checkbox" checked></label>
       <label class="cfg-toggle"><span>Aviso por e-mail (máx. 1 a cada 30 min)</span><input id="prefEmail" type="checkbox" checked></label>
       <button id="cfgNotifOpen" class="google-btn" type="button">Ver notificações</button>
     </div>
-    <button class="cfg-row" type="button" data-cfg="sound" data-search="som ambiente musica creditos"><span class="cfg-ico">🎵</span><span class="cfg-label">Som ambiente<small>toque no 🎵 do topo para tocar/pausar</small></span><span class="cfg-chev">›</span></button>
+    <button class="cfg-row" type="button" data-cfg="sound" data-search="som ambiente musica creditos"><span class="cfg-ico" aria-hidden="true">🎵</span><span class="cfg-label">Som ambiente<small>toque no 🎵 do topo para tocar/pausar</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <div id="cfgSound" class="cfg-expand" hidden><p>🎵 Sem barra na tela: o botão 🎵 do topo toca e pausa. Créditos das faixas:</p><div id="ambCredits"></div></div>
-    <button class="cfg-row" type="button" data-cfg="appearance" data-search="modo escuro tema aparencia noite dark"><span class="cfg-ico">🌙</span><span class="cfg-label">Modo escuro</span><span class="cfg-value" id="cfgDarkValue">Desligado</span><span class="cfg-chev">›</span></button>
+    <button class="cfg-row" type="button" data-cfg="appearance" data-search="modo escuro tema aparencia noite dark"><span class="cfg-ico" aria-hidden="true">🌙</span><span class="cfg-label">Modo escuro</span><span class="cfg-value" id="cfgDarkValue">Desligado</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <div id="cfgAppearance" class="cfg-expand" hidden>
-      <button class="cfg-row" type="button" id="prefPushBtn" data-search="notificacoes aparelho android permissao push"><span class="cfg-ico">📲</span><span class="cfg-label">Notificações no aparelho<small id="prefPushState">toque para ativar no Android</small></span><span class="cfg-chev">›</span></button>
+      <button class="cfg-row" type="button" id="prefPushBtn" data-search="notificacoes aparelho android permissao push"><span class="cfg-ico" aria-hidden="true">📲</span><span class="cfg-label">Notificações no aparelho<small id="prefPushState">toque para ativar no Android</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
       <label class="cfg-toggle"><span>🌙 Modo escuro</span><input id="prefDark" type="checkbox"></label>
       <p>Escurece cartões e telas. A escolha fica lembrada neste aparelho.</p>
     </div>
-    <button class="cfg-row" type="button" data-cfg="poesia" data-search="poesias lenara"><span class="cfg-ico">💌</span><span class="cfg-label">Poesia do dia</span><span class="cfg-chev">›</span></button>
+    <button class="cfg-row" type="button" data-cfg="poesia" data-search="poesias lenara"><span class="cfg-ico" aria-hidden="true">💌</span><span class="cfg-label">Poesia do dia</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <h3 class="cfg-sec">Quem pode ver seu conteúdo</h3>
-    <button class="cfg-row" type="button" data-cfg="privacy" data-search="privacidade conta privado casal"><span class="cfg-ico">🔒</span><span class="cfg-label">Privacidade da conta</span><span class="cfg-value">Só vocês dois</span><span class="cfg-chev">›</span></button>
+    <button class="cfg-row" type="button" data-cfg="privacy" data-search="privacidade conta privado casal"><span class="cfg-ico" aria-hidden="true">🔒</span><span class="cfg-label">Privacidade da conta</span><span class="cfg-value">Só vocês dois</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <div id="cfgPrivacy" class="cfg-expand" hidden><p>🔒 Esta galeria só abre para os e-mails autorizados de Vitor e Lenara. Fotos, textos, stories, chat e localização (quando você adiciona) só vocês dois veem. E-mails ficam escondidos fora das configurações.</p></div>
     <h3 class="cfg-sec">Conta</h3>
-    <button class="cfg-row" type="button" data-cfg="switch" data-search="trocar conta outro email"><span class="cfg-ico">⇄</span><span class="cfg-label">Trocar de conta</span><span class="cfg-chev">›</span></button>
-    <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev">›</span></button>
-    <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev">›</span></button>
-    <p class="cfg-version">V&amp;L · versão v56 🌻</p>
+    <button class="cfg-row" type="button" data-cfg="switch" data-search="trocar conta outro email"><span class="cfg-ico" aria-hidden="true">⇄</span><span class="cfg-label">Trocar de conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
+    <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico" aria-hidden="true">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev" aria-hidden="true">›</span></button>
+    <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico" aria-hidden="true">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
+    <p class="cfg-version">V&amp;L · versão v57 🌻</p>
   </div>
 </section>
 
@@ -306,9 +310,9 @@
   <h2>Publicar 🌻</h2>
 
   <div class="type-tabs" role="tablist" aria-label="Tipo de publicação">
-    <button type="button" class="type-tab active" data-type="photo">📷 Foto</button>
-    <button type="button" class="type-tab" data-type="text">✍️ Texto</button>
-    <button type="button" class="type-tab" data-type="story">⭕ Story</button>
+    <button type="button" role="tab" aria-selected="true" class="type-tab active" data-type="photo">📷 Foto</button>
+    <button type="button" role="tab" aria-selected="false" class="type-tab" data-type="text">✍️ Texto</button>
+    <button type="button" role="tab" aria-selected="false" class="type-tab" data-type="story">⭕ Story</button>
   </div>
 
   <div id="photoPane">
@@ -316,7 +320,7 @@
       <button id="retroCameraBtn" class="choice-card choice-card-retro" type="button" aria-label="Tirar foto com a câmera retrô">
         <span class="choice-icon" aria-hidden="true">📸</span>
         <span>Câmera retrô</span>
-        <small>filtros estilo Dazz ✨</small>
+        <small>filtros de filme ✨</small>
       </button>
       <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>
       <label class="choice-card">
@@ -369,7 +373,7 @@
       <button id="storyRetroCameraBtn" class="choice-card choice-card-retro" type="button" aria-label="Tirar foto do story com a câmera retrô">
         <span class="choice-icon" aria-hidden="true">📸</span>
         <span>Câmera retrô</span>
-        <small>filtros estilo Dazz ✨</small>
+        <small>filtros de filme ✨</small>
       </button>
       <input id="storyCameraInput" type="file" accept="image/*" capture="environment" hidden>
       <label class="choice-card">
@@ -495,10 +499,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="../firebase-config.js?v=56"></script>
-<script src="../firebase-sync.js?v=56"></script>
-<script src="../camera-fx.js?v=56"></script>
-<script src="../camera.js?v=56"></script>
-<script src="../app.js?v=56"></script>
+<script src="../firebase-config.js?v=57"></script>
+<script src="../firebase-sync.js?v=57"></script>
+<script src="../camera-fx.js?v=57"></script>
+<script src="../camera.js?v=57"></script>
+<script src="../app.js?v=57"></script>
 </body>
 </html>

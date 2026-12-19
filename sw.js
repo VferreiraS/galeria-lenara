@@ -1,25 +1,60 @@
-/* Service worker v56 — landing em / e app em /app/.
-   HTML/JS/CSS: NETWORK-FIRST (rede primeiro; cache só como reserva
-   offline), para tela antiga não prender o aparelho numa versão velha.
-   Ícones/arte: cache-first. Suba a versão a cada publicação. */
-const CACHE = "galeria-lenara-v56";
+/* Service worker v57 — landing em / e app em /app/.
+   - Navegação (HTML): NETWORK-FIRST com limite de 3 s; sem rede usa a cópia
+     guardada; sem cópia mostra uma página offline simples (nunca tela branca).
+   - JS/CSS/manifest/ícones com "?v=NN": CACHE-FIRST pela URL EXATA (cada
+     versão é imutável). Assim o HTML novo nunca recebe um JS antigo de outra
+     versão; "?v" diferente = arquivo novo buscado na rede.
+   - Arquivos sem "?v" (art.js, imagens): cache-first, renovados a cada versão.
+   Suba a versão (CACHE e todos os "?v=") a cada publicação. */
+const CACHE = "galeria-lenara-v57";
 const ASSETS = [
-  "./", "./index.html", "./landing.css?v=56", "./landing.js?v=56",
+  "./", "./index.html", "./landing.css?v=57", "./landing.js?v=57",
   "./app/", "./app/index.html",
-  "./styles.css?v=56", "./app.js?v=56", "./art.js",
-  "./camera.js?v=56", "./camera-fx.js?v=56",
-  "./firebase-config.js?v=56", "./firebase-sync.js?v=56",
-  "./manifest.webmanifest?v=56",
-  "./icons/icon-192.png?v=56", "./icons/icon-512.png?v=56",
-  "./icons/icon-maskable-512.png?v=56", "./icons/apple-touch-icon.png?v=56",
+  "./styles.css?v=57", "./app.js?v=57", "./art.js",
+  "./camera.js?v=57", "./camera-fx.js?v=57",
+  "./firebase-config.js?v=57", "./firebase-sync.js?v=57",
+  "./manifest.webmanifest?v=57",
+  "./icons/icon-192.png?v=57", "./icons/icon-512.png?v=57",
+  "./icons/icon-maskable-512.png?v=57", "./icons/apple-touch-icon.png?v=57",
+  "./icons/icon.svg?v=57",
 ];
+const NAV_TIMEOUT = 3000;
+
+/* Só guarda resposta própria, completa e sem redirecionamento (Safari recusa
+   servir navegação a partir de resposta "redirected"). */
+function cacheable(res) {
+  return !!res && res.ok && res.status === 200 && res.type === "basic";
+}
+function clean(res) {
+  if (!res.redirected) return Promise.resolve(res);
+  return res.blob().then((b) => new Response(b, {
+    status: res.status, statusText: res.statusText, headers: res.headers }));
+}
+function keep(event, p) {
+  try { event.waitUntil(p); } catch (e) { /* evento já encerrado: segue sem esperar */ }
+}
+function put(key, res) {
+  if (!cacheable(res)) return Promise.resolve();
+  return clean(res.clone())
+    .then((r) => caches.open(CACHE).then((c) => c.put(key, r)))
+    .catch(() => {});
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE)
       .then((c) => Promise.all(ASSETS.map((u) =>
         fetch(u, { cache: "reload" })
-          .then((res) => { if (res.ok) return c.put(u, res); })
-          .catch(() => {})
+          .then((res) => {
+            if (!cacheable(res)) throw new Error("bad");
+            return clean(res).then((r) => c.put(u, r));
+          })
+          /* Instalação sem rede/instável: reaproveita a cópia da versão
+             anterior para o app continuar abrindo offline depois que o
+             cache antigo for apagado no activate. */
+          .catch(() => caches.match(u).then((old) => old || caches.match(u, { ignoreSearch: true }))
+            .then((old) => { if (old) return c.put(u, old.clone()); })
+            .catch(() => {}))
       )))
       .then(() => self.skipWaiting())
   );
@@ -28,57 +63,110 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(
-        keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+        keys.filter((k) => k.indexOf("galeria-lenara-") === 0 && k !== CACHE)
+          .map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
-function networkFirst(event, fallbackUrl) {
-  const req = event.request;
-  const cachedP = caches.match(fallbackUrl || req, { ignoreSearch: true });
-  event.respondWith(Promise.race([
-    fetch(req, { cache: "no-store" }).then((res) => {
-      if (res.ok) {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(fallbackUrl || req, copy));
-      }
-      return res;
-    }).catch(() => cachedP.then((c) => c || caches.match(req, { ignoreSearch: true }))),
-    new Promise((resolve) => setTimeout(() => cachedP.then((c) => { if (c) resolve(c); }), 2500))
-  ]));
+
+function offlinePage() {
+  return new Response(
+    '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">' +
+    '<meta name="theme-color" content="#14264c"><title>Sem internet 🌻</title></head>' +
+    '<body style="margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;' +
+    'background:#14264c;color:#fff8e6;font:16px/1.5 system-ui,sans-serif;text-align:center;padding:24px;box-sizing:border-box">' +
+    '<div><div style="font-size:56px">🌻</div><h1 style="font-size:20px">Sem internet</h1>' +
+    '<p>Conecte-se uma vez para o app guardar a galeria neste aparelho.</p>' +
+    '<button onclick="location.reload()" style="font:inherit;padding:12px 22px;border-radius:999px;border:0;' +
+    'background:#f2c14e;color:#14264c;font-weight:700">Tentar de novo</button></div></body></html>',
+    { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } }
+  );
 }
+
+/* HTML: rede primeiro; se a rede demorar mais que NAV_TIMEOUT e houver cópia,
+   mostra a cópia (a rede continua e atualiza o cache para a próxima vez).
+   Sempre resolve com uma Response. */
+function navigate(event, key) {
+  const req = event.request;
+  const net = fetch(req, { cache: "no-store" });
+  /* Mantém o SW vivo até gravar a cópia nova, mesmo se a cópia antiga já
+     tiver sido mostrada pelo limite de tempo. */
+  event.waitUntil(net.then((res) => { if (!res.redirected) return put(key, res); }).catch(() => {}));
+  const cached = () => caches.match(key).then((c) => c || caches.match(req, { ignoreSearch: true }));
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (r) => { if (!done && r) { done = true; resolve(r); } };
+    const timer = setTimeout(() => { cached().then(finish).catch(() => {}); }, NAV_TIMEOUT);
+    net.then((res) => { clearTimeout(timer); finish(res); })
+      .catch(() => {
+        clearTimeout(timer);
+        cached().then((c) => finish(c || offlinePage()))
+          .catch(() => finish(offlinePage()));
+      });
+  });
+}
+
+/* Cache-first pela URL exata; sem cópia, rede (e guarda). Sem rede, cai para
+   qualquer versão guardada do mesmo arquivo (melhor que quebrar offline). */
+function cacheFirst(event, save) {
+  const req = event.request;
+  return caches.match(req).then((hit) => {
+    if (hit) return hit;
+    return fetch(req).then((res) => {
+      if (save) keep(event, put(req, res));
+      return res;
+    }).catch(() => caches.match(req, { ignoreSearch: true })
+      .then((c) => c || Response.error()));
+  });
+}
+
+/* Arquivo sem versão (HTML/JS/CSS avulso): rede primeiro, cópia offline. */
+function networkFirst(event) {
+  const req = event.request;
+  return fetch(req, { cache: "no-store" }).then((res) => {
+    keep(event, put(req, res));
+    return res;
+  }).catch(() => caches.match(req).then((c) => c || caches.match(req, { ignoreSearch: true }))
+    .then((c) => c || Response.error()));
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || "./app/";
+  const raw = (event.notification.data && event.notification.data.url) || "./app/";
+  const url = new URL(raw, self.registration.scope).href;
   event.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-    for (const c of list) { if ("focus" in c) return c.focus(); }
+    const inApp = list.find((c) => c.url.indexOf("/app/") !== -1);
+    if (inApp && "focus" in inApp) return inApp.focus();
+    const any = list[0];
+    if (any && "navigate" in any) {
+      return any.navigate(url).then((c) => (c || any).focus()).catch(() => clients.openWindow(url));
+    }
     return clients.openWindow(url);
   }));
 });
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
+  if (req.headers.has("range")) return; // áudio/vídeo parcial: rede direta
   const url = new URL(req.url);
   if (url.origin !== location.origin) return; // Firebase/CDN: rede direta, sem cache
   if (req.mode === "navigate") {
     const isApp = url.pathname.includes("/app/");
-    networkFirst(event, isApp ? "./app/index.html" : "./index.html");
+    event.respondWith(navigate(event, isApp ? "./app/index.html" : "./index.html"));
     return;
   }
-  if (/\.(?:html|js|css|webmanifest)$/i.test(url.pathname)) {
-    networkFirst(event);
+  const versioned = /(?:^|[?&])v=/.test(url.search.slice(1));
+  if (versioned) { event.respondWith(cacheFirst(event, true)); return; }
+  if (/\/art\.js$/i.test(url.pathname)) { event.respondWith(cacheFirst(event, true)); return; }
+  if (/\.(?:html|js|css|webmanifest|json)$/i.test(url.pathname)) {
+    event.respondWith(networkFirst(event));
     return;
   }
-  /* Ícones e arte: cache-first (não mudam entre versões). */
-  event.respondWith(
-    caches.match(req, { ignoreSearch: true }).then((cached) => {
-      const network = fetch(req).then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
-        }
-        return res;
-      }).catch(() => cached);
-      return cached || network;
-    })
-  );
+  /* Ícones/imagens/fontes do próprio site: cache-first. Outros GETs passam
+     direto (o cache não cresce sem limite). */
+  if (/\.(?:png|jpe?g|webp|gif|svg|ico|woff2?|ttf)$/i.test(url.pathname)) {
+    event.respondWith(cacheFirst(event, true));
+  }
 });

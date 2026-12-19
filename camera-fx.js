@@ -480,7 +480,7 @@
   /* Fallback 2D — passada por pixel (fisheye e/ou grade)                */
   /* ------------------------------------------------------------------ */
 
-  const MAX_PIXELS = 2000000; // teto da passada por pixel (~2 MP)
+  const MAX_PIXELS = 2100000; // teto da passada por pixel (~2 MP; cobre 1080x1920 sem reduzir)
 
   function makeCanvas(w, h) {
     if (typeof document === "undefined" || !document.createElement) return null;
@@ -491,7 +491,7 @@
   }
 
   // Mesma matemática do fragment shader, em JS.
-  function pixelPass(canvas, cfg, doGrade) {
+  function pixelPass(canvas, cfg, doGrade, doFisheye) {
     const w = canvas.width;
     const h = canvas.height;
     if (!w || !h) return;
@@ -515,7 +515,7 @@
     const dst = img.data;
     const aspect = pw / ph;
     const norm = Math.max(aspect, 1);
-    const k = clamp(cfg.fisheye, 0, 0.15);
+    const k = doFisheye === false ? 0 : clamp(cfg.fisheye, 0, 0.15);
 
     // Coeficientes do grade (pré-calculados fora do loop).
     const hueA = (cfg.hue * Math.PI) / 180;
@@ -676,6 +676,7 @@
    * Desenha os efeitos por cima da foto JÁ filtrada (shader ou css).
    * - grade: true  -> aplica também a correção de cor por pixel (foto crua).
    * - effects: false -> só o carimbo (foto vinda do WebGL).
+   * - fisheye: false -> pula só a distorção (o shader WebGL já distorceu).
    * Retorna o próprio canvas.
    */
   function applyToCanvas(canvas, filterId, opts) {
@@ -692,7 +693,9 @@
 
     if (opts.effects !== false) {
       // 1) Distorção fisheye e/ou grade por pixel (antes dos overlays).
-      if (cfg.fisheye > 0 || opts.grade) pixelPass(canvas, cfg, !!opts.grade);
+      // fisheye:false = a distorção já veio do shader (não aplicar 2x).
+      const doFisheye = cfg.fisheye > 0 && opts.fisheye !== false;
+      if (doFisheye || opts.grade) pixelPass(canvas, cfg, !!opts.grade, doFisheye);
       ctx = canvas.getContext("2d");
 
       ctx.save();
@@ -807,7 +810,7 @@
       overlay.setAttribute("data-galeria-camera-fx", "1");
       overlay.setAttribute("aria-hidden", "true");
       overlay.className = "galeria-camera-fx";
-      ["leak", "vignette", "grain", "frame", "stamp"].forEach(function (name) {
+      ["flash", "leak", "vignette", "grain", "frame", "stamp"].forEach(function (name) {
         const layer = document.createElement("div");
         layer.setAttribute("data-gcfx-layer", name);
         layer.style.cssText = "position:absolute;inset:0;pointer-events:none;";
@@ -829,12 +832,21 @@
       return null;
     }
 
+    const flashEl = layer("flash");
     const leakEl = layer("leak");
     const vigEl = layer("vignette");
     const grainEl = layer("grain");
     const frameEl = layer("frame");
     const stampEl = layer("stamp");
 
+    // Flash central (CCD/descartável) também na prévia, como sai na foto.
+    if (flashEl) {
+      flashEl.style.background =
+        cfg.flash > 0
+          ? "radial-gradient(circle at 50% 50%, rgba(255,250,240," + cfg.flash + ") 0%, rgba(255,250,240,0) 65%)"
+          : "none";
+      flashEl.style.mixBlendMode = "screen";
+    }
     if (leakEl) {
       leakEl.style.background =
         cfg.leak > 0

@@ -172,7 +172,13 @@ async function decodeImage(file) {
     img.src = url;
   });
 }
-function drawToDataUrl(source, maxSide, quality) {
+/* v57: canvas é liberado (0×0) logo após gerar o JPEG. No iOS Safari a
+   memória total de canvas é limitada e o GC demora: a escada de
+   tamanho/qualidade criava até 20 canvas por foto e, num carrossel de
+   10, o getContext/toDataURL começava a falhar ("local/canvas").
+   Agora: um canvas por tamanho, várias qualidades nele, e liberado. */
+function freeCanvas(c) { try { c.width = 0; c.height = 0; } catch (e) {} }
+function drawToCanvas(source, maxSide) {
   const w = source.width || source.naturalWidth, h = source.height || source.naturalHeight;
   if (!w || !h) throw erroLocal("local/decode", "imagem sem tamanho");
   const scale = Math.min(1, maxSide / Math.max(w, h));
@@ -180,14 +186,21 @@ function drawToDataUrl(source, maxSide, quality) {
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw erroLocal("local/canvas", "canvas indisponível");
+  if (!ctx) { freeCanvas(canvas); throw erroLocal("local/canvas", "canvas indisponível"); }
   ctx.fillStyle = "#fff8e6"; // PNG transparente não vira fundo preto
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+function canvasToJpeg(canvas, quality) {
   const out = canvas.toDataURL("image/jpeg", quality);
   if (!out || out.length < 1000 || out.indexOf("data:image/jpeg") !== 0)
     throw erroLocal("local/canvas", "não consegui gerar a foto reduzida");
   return out;
+}
+function drawToDataUrl(source, maxSide, quality) {
+  const canvas = drawToCanvas(source, maxSide);
+  try { return canvasToJpeg(canvas, quality); } finally { freeCanvas(canvas); }
 }
 async function fileToDataUrl(file, maxSide) {
   let source = null;
@@ -200,7 +213,8 @@ async function fileToDataUrl(file, maxSide) {
   } finally { if (source && source.close) source.close(); }
 }
 /* Foto principal + miniatura da MESMA decodificação, já no tamanho que
-   sincroniza: principal até ~700 KB de texto, miniatura até ~80 KB. */
+   sincroniza: principal até ~700 KB de texto, miniatura até ~90 KB
+   (soma < 900 KB: cabe no documento de 1 MiB do Firestore com legenda). */
 async function photoToDataUrls(file) {
   let source = null;
   try {
@@ -209,15 +223,19 @@ async function photoToDataUrls(file) {
     const sides = [1400, 1200, 1000, 800, 640];
     const qualities = [0.82, 0.72, 0.62, 0.5];
     outer: for (const side of sides) {
-      for (const q of qualities) {
-        dataUrl = drawToDataUrl(source, side, q);
-        if (dataUrl.length <= 700 * 1024) break outer;
-      }
+      const canvas = drawToCanvas(source, side);
+      try {
+        for (const q of qualities) {
+          dataUrl = canvasToJpeg(canvas, q);
+          if (dataUrl.length <= 700 * 1024) break outer;
+        }
+      } finally { freeCanvas(canvas); }
     }
     if (dataUrl.length > 850 * 1024)
       throw erroLocal("local/too-large", "foto grande demais mesmo reduzida");
     let thumb = drawToDataUrl(source, 360, 0.72);
     if (thumb.length > 90 * 1024) thumb = drawToDataUrl(source, 240, 0.6);
+    if (thumb.length > 90 * 1024) thumb = ""; // a foto principal basta
     return { dataUrl, thumb };
   } catch (e) {
     if (e && e.code) throw e;
@@ -255,13 +273,19 @@ function monthLabel(s) { const d = parseDate(s); return d ? MONTHS[d.getMonth()]
 function fmtDate(s) { const d = parseDate(s); return d ? String(d.getDate()).padStart(2,"0") + "/" + String(d.getMonth()+1).padStart(2,"0") + "/" + d.getFullYear() : ""; }
 const isStory = (i) => i.type === "story";
 const storyAlive = (i) => isStory(i) && !i.deleted && (i.expiresAt || 0) > Date.now();
+function semAcento(t) {
+  t = String(t || "").toLowerCase();
+  try { return t.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); } catch (e) { return t; }
+}
 function timelineItems() {
   return items
     .filter((i) => !i.deleted && !i.archived && !isStory(i) && !["chat","like","comment","profile"].includes(i.type))
     .filter((i) => {
-      if (!search) return true;
-      return ((i.caption || "") + " " + (i.text || "") + " " + (i.place || "") + " " + (i.author || ""))
-        .toLowerCase().includes(search);
+      /* v57: a busca só filtra a aba Buscar (antes o feed da Home
+         continuava filtrado depois de voltar) e ignora acentos */
+      if (!search || view !== "search") return true;
+      return semAcento((i.caption || "") + " " + (i.text || "") + " " + (i.place || "") + " " + (i.author || ""))
+        .includes(semAcento(search));
     })
     .sort((a, b) => (!!b.pinned - !!a.pinned) || (b.pinnedAt || 0) - (a.pinnedAt || 0) ||
       (b.date || "").localeCompare(a.date || "") || (b.createdAt || 0) - (a.createdAt || 0));
@@ -309,7 +333,7 @@ function fillAvatar(el, author) {
   el.innerHTML = "";
   if (src) {
     const img = document.createElement("img");
-    img.src = src; img.alt = "Foto de perfil de " + author;
+    img.decoding = "async"; img.src = src; img.alt = "Foto de perfil de " + author;
     el.appendChild(img);
   } else el.textContent = author === "Lenara" ? "L" : author === "Vitor" ? "V" : "🌻";
   return el;
@@ -358,7 +382,7 @@ function postHead(p) {
   return head;
 }
 function postActions(p) {
-  const wrap = document.createElement("div");
+  const wrap = document.createElement("div"); wrap.className = "post-actions-wrap";
   const bar = document.createElement("div"); bar.className = "post-actions";
   const liked = !!myLike(p.id), likes = likesFor(p.id).length, comments = commentsFor(p.id);
   const likeBtn = document.createElement("button"); likeBtn.type = "button";
@@ -401,12 +425,18 @@ function postActions(p) {
   const input = document.createElement("input");
   input.placeholder = "Comentar como " + (profile.role || "") + "…"; input.maxLength = 300;
   const send = document.createElement("button"); send.type = "submit"; send.textContent = "Enviar";
+  input.setAttribute("aria-label", "Escrever comentário"); input.enterKeyHint = "send";
+  form._post = p;
   form.append(input, send);
   form.addEventListener("submit", async (e) => {
     e.preventDefault(); const text = input.value.trim(); if (!text) return;
-    input.value = ""; await addComment(p, text);
+    input.value = ""; await addComment(form._post || p, text);
   });
-  comBtn.addEventListener("click", () => input.focus());
+  /* patchActions pode manter o <form> antigo: foca o que está no DOM */
+  comBtn.addEventListener("click", () => {
+    const w = comBtn.closest(".post-actions-wrap");
+    ((w && w.querySelector(".comment-form input")) || input).focus();
+  });
   wrap.appendChild(form);
   return wrap;
 }
@@ -428,7 +458,7 @@ let poesiasPromise = null;
 function loadPoesias() {
   if (window.POESIAS_365) return Promise.resolve(window.POESIAS_365);
   if (!poesiasPromise) poesiasPromise = new Promise((resolve) => {
-    const s = document.createElement("script"); s.src = "../poesias.js?v=56";
+    const s = document.createElement("script"); s.src = "../poesias.js?v=57";
     s.onload = () => resolve(window.POESIAS_365 || null);
     s.onerror = () => { poesiasPromise = null; resolve(null); };
     document.head.appendChild(s);
@@ -562,28 +592,80 @@ function feedIndex() {
   }
   return { likes, comments, photos };
 }
-function postSig(p, thumb, idx) {
-  if (thumb) return "t|" + p.type + "|" + (p.thumb || "").length + "|" + (p._slides ? p._slides.length : 0) + "|" + (p.text || "").length + "|" + (p.updatedAt || 0);
-  const slides = p._slides || [p];
-  return ["p", profile.role, p.type, p.author, p.caption, p.text, p.place, p.lat, p.lng,
-    p.date, p.pinned, p.favorite, p.hideLikes, p.commentsOff, timeAgo(p.createdAt, p.date),
-    slides.map((s) => s.id + ":" + (s.updatedAt || 0) + ":" + (s.dataUrl || s.thumb || "").length).join(","),
-    (idx.likes.get(p.id) || []).slice().sort().join(","),
-    (idx.comments.get(p.id) || []).slice().sort().join(","),
-    idx.photos.get(p.author) || ""].join("|");
+/* v57: assinaturas separadas por parte do card. Curtida/comentário
+   trocam só o bloco de ações; "há X min", fixar e lugar trocam só o
+   cabeçalho; a foto (data URL base64) só é recriada quando a mídia,
+   o texto ou a legenda mudam — sem redecodificar a imagem, sem
+   salto de rolagem e sem matar o 🌻 do duplo toque. */
+function mediaSig(s) {
+  return s.id + ":" + (s.dataUrl ? s.dataUrl.length : s.blob ? "b" + (s.blob.size || 0) : (s.srcUrl || s.thumb || "").length) + ":" + (s.caption || "");
 }
-function preserveCardState(oldEl, newEl) {
-  [...oldEl.classList].filter((c) => c.startsWith("fx")).forEach((c) => newEl.classList.add(c));
-  if (oldEl.dataset.fx46Seen) newEl.dataset.fx46Seen = oldEl.dataset.fx46Seen;
-  const t0 = oldEl.querySelector(".carousel-track"), t1 = newEl.querySelector(".carousel-track");
-  if (t0 && t1 && t0.scrollLeft) requestAnimationFrame(() => { t1.scrollLeft = t0.scrollLeft; });
+function postSigs(p, thumb, idx) {
+  const slides = p._slides || [p];
+  if (thumb) return { b: ["t", p.type, p.id, p.author, p.caption, (p.thumb || "").length, slides.map(mediaSig).join(","), p.text].join("|"), h: "", a: "" };
+  return {
+    b: ["b", p.type, p.author, p.caption, p.text, slides.length > 1 ? "c" : "s", slides.map(mediaSig).join(",")].join("|"),
+    h: ["h", profile.role, p.author, p.place, p.lat, p.lng, p.date, p.pinned, p.favorite, p.archived, p.hideLikes, p.commentsOff,
+      p.caption, timeAgo(p.createdAt, p.date), idx.photos.get(p.author) || "", slides.map((s) => s.id).join(",")].join("|"),
+    a: ["a", profile.role, p.id, p.favorite, p.hideLikes, p.commentsOff,
+      (idx.likes.get(p.id) || []).slice().sort().join(","),
+      (idx.comments.get(p.id) || []).slice().sort().join(",")].join("|"),
+  };
+}
+function postSig(p, thumb, idx) { const s = postSigs(p, thumb, idx); return s.b + "#" + s.h + "#" + s.a; }
+function keepCommentDraft(oldEl, newEl) {
   const i0 = oldEl.querySelector(".comment-form input"), i1 = newEl.querySelector(".comment-form input");
   if (i0 && i1 && i0.value) {
     i1.value = i0.value;
     if (document.activeElement === i0) { i1.focus(); try { i1.setSelectionRange(i0.selectionStart, i0.selectionEnd); } catch (e) {} }
   }
 }
+function preserveCardState(oldEl, newEl) {
+  [...oldEl.classList].filter((c) => c.startsWith("fx")).forEach((c) => newEl.classList.add(c));
+  if (oldEl.dataset.fx46Seen) newEl.dataset.fx46Seen = oldEl.dataset.fx46Seen;
+  const t0 = oldEl.querySelector(".carousel-track"), t1 = newEl.querySelector(".carousel-track");
+  if (t0 && t1 && t0.scrollLeft) requestAnimationFrame(() => { t1.scrollLeft = t0.scrollLeft; });
+  keepCommentDraft(oldEl, newEl);
+}
+/* Troca o bloco de ações mantendo o MESMO <form> de comentário no
+   lugar: no iPhone, remover o input focado fecha o teclado e focus()
+   fora de um toque não reabre — o rascunho e o teclado ficam. */
+function patchActions(oldWrap, newWrap) {
+  const of = oldWrap.querySelector(":scope > .comment-form"), nf = newWrap.querySelector(":scope > .comment-form");
+  if (!of || !nf) { keepCommentDraft(oldWrap, newWrap); oldWrap.replaceWith(newWrap); return; }
+  [...oldWrap.children].forEach((c) => { if (c !== of) c.remove(); });
+  [...newWrap.children].forEach((c) => { if (c !== nf) oldWrap.insertBefore(c, of); });
+  of._post = nf._post;
+  const oi = of.querySelector("input"), ni = nf.querySelector("input");
+  if (oi && ni) oi.placeholder = ni.placeholder;
+}
+function patchCard(el, p, sigs) {
+  if (el._sigH !== sigs.h) {
+    const h = el.querySelector(":scope > .post-head");
+    if (!h) return false;
+    h.replaceWith(postHead(p)); el._sigH = sigs.h;
+  }
+  if (el._sigA !== sigs.a) {
+    const a = el.querySelector(":scope > .post-actions-wrap");
+    if (!a) return false;
+    patchActions(a, postActions(p)); el._sigA = sigs.a;
+  }
+  return true;
+}
+/* Agendador: vários render() no mesmo frame (like + sync + idb)
+   viram um só. renderNow() é síncrono (troca de aba dentro da
+   View Transition precisa do DOM novo na hora). */
+let renderQueued = false;
 function render() {
+  if (renderQueued) return;
+  renderQueued = true;
+  const run = () => { if (renderQueued) renderNow(); };
+  requestAnimationFrame(run);
+  setTimeout(run, 120); // rAF pausado (aba em 2º plano) não segura o estado
+}
+const nativeScrollAnchor = !!(window.CSS && CSS.supports && CSS.supports("overflow-anchor", "auto"));
+function renderNow() {
+  renderQueued = false;
   if (!authorized) return;
   renderStories(); renderProfile(); updateChatBadge(); updateNotifBadge(); renderPoesia(); publicarPoesiaDoDia();
   const isProfile = view === "profile";
@@ -602,28 +684,44 @@ function render() {
   const idx = feedIndex(), keep = new Set();
   const existing = new Map([...gallery.children].map((el) => [el.dataset.key, el]));
   const flipFirst = new Map(), flipReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const flipOk = !flipReduced && !document.hidden && mode === "feed" && existing.size > 0 &&
+  let flipOk = !flipReduced && !document.hidden && mode === "feed" && existing.size > 0 &&
     !gallery.contains(document.activeElement);
   if (flipOk) [...gallery.children].slice(0, 10).forEach((el) => flipFirst.set(el.dataset.key, el.offsetTop));
+  /* Âncora de rolagem manual (Safari/iOS não tem overflow-anchor):
+     o card visível no topo fica parado mesmo se algo acima mudar. */
+  let anchorKey = null, anchorTop = 0;
+  if (!nativeScrollAnchor && !isProfile && !gallery.hidden && existing.size && window.scrollY > 80) {
+    for (const el of gallery.children) {
+      const r = el.getBoundingClientRect();
+      if (r.bottom > 0) { anchorKey = el.dataset.key; anchorTop = r.top; break; }
+    }
+  }
   groupCarousel(list).forEach((p, i) => {
     const thumb = view === "search";
     const key = thumb ? "t:" + (p.carouselId || p.id) : p.carouselId && p._slides ? "c:" + p.carouselId : "p:" + p.id;
     keep.add(key);
-    const sig = postSig(p, thumb, idx);
+    const sigs = postSigs(p, thumb, idx);
     let el = existing.get(key);
-    if (!el || el._sig !== sig) {
+    if (!el || el._sigB !== sigs.b || (!thumb && !patchCard(el, p, sigs))) {
       const novo = thumb ? (p.type === "text" ? textTile(p) : searchThumb(p)) : postCard(p);
-      novo.dataset.key = key; novo._sig = sig;
+      novo.dataset.key = key; novo._sigB = sigs.b; novo._sigH = sigs.h; novo._sigA = sigs.a;
       if (el) { preserveCardState(el, novo); el.replaceWith(novo); }
       el = novo;
     }
     if (gallery.children[i] !== el) gallery.insertBefore(el, gallery.children[i] || null);
   });
   [...gallery.children].forEach((el) => { if (!keep.has(el.dataset.key)) el.remove(); });
+  if (anchorKey) {
+    const a = [...gallery.children].find((el) => el.dataset.key === anchorKey);
+    const dy = a ? a.getBoundingClientRect().top - anchorTop : 0;
+    if (Math.abs(dy) > 1) { window.scrollBy(0, dy); flipOk = false; }
+  }
   if (flipOk) {
     const entering = [...gallery.children].filter((el) => !flipFirst.has(el.dataset.key));
     const leaving = [...flipFirst.keys()].filter((k) => !keep.has(k));
     if (entering.length + leaving.length <= 3) {
+      /* v57: lê todas as posições finais antes de escrever (flip-live): sem layout forçado por card */
+      const flipLast = new Map([...gallery.children].slice(0, 10).map((el) => [el, el.offsetTop]));
       [...gallery.children].slice(0, 10).forEach((el, i) => {
         if (!el.animate) return;
         el.classList.add("flip-live");
@@ -631,7 +729,7 @@ function render() {
         if (!flipFirst.has(el.dataset.key)) {
           anim = el.animate(springKeyframes(24, 0.985, 0), { duration: 420, delay: Math.min(i * 40, 120), fill: "backwards" });
         } else {
-          const dy = Math.max(-window.innerHeight * 0.9, Math.min(window.innerHeight * 0.9, flipFirst.get(el.dataset.key) - el.offsetTop));
+          const dy = Math.max(-window.innerHeight * 0.9, Math.min(window.innerHeight * 0.9, flipFirst.get(el.dataset.key) - flipLast.get(el)));
           if (Math.abs(dy) <= 2) { el.classList.remove("flip-live"); return; }
           anim = el.animate(springKeyframes(dy, 1, 1), { duration: Math.min(560, Math.max(320, 320 + Math.abs(dy) * 0.25)), fill: "backwards" });
         }
@@ -644,7 +742,8 @@ function render() {
 }
 function searchThumb(p) {
   const b = document.createElement("button"); b.type = "button"; b.className = "search-thumb";
-  const img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async"; img.src = p.thumb || mediaSrc(p); img.alt = p.caption || "";
+  const img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async"; img.width = 360; img.height = 360;
+  img.src = p.thumb || mediaSrc(p); img.alt = p.caption || "Foto de Vitor e Lenara";
   b.appendChild(img);
   if (p._slides && p._slides.length > 1) { const bd = document.createElement("span"); bd.className = "thumb-badge"; bd.textContent = "▦ " + p._slides.length; b.appendChild(bd); }
   b.addEventListener("click", () => openLightbox(p.id));
@@ -678,8 +777,10 @@ function postCard(p) {
   } else {
     const media = document.createElement("div"); media.className = "post-media";
     const img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async";
+    img.width = 1080; img.height = 1350; // reserva 4:5 antes de decodificar (sem salto)
     img.src = mediaSrc(p); img.alt = p.caption || "Foto de Vitor e Lenara";
     const burst = document.createElement("span"); burst.className = "like-burst"; burst.textContent = "🌻";
+    burst.setAttribute("aria-hidden", "true");
     media.append(img, burst);
     let lastTap = 0, tapTimer = null;
     media.addEventListener("click", () => {
@@ -690,7 +791,8 @@ function postCard(p) {
         vibrate(18); toggleLike(p, true);
       } else {
         lastTap = now;
-        tapTimer = setTimeout(() => openLightbox(p.id), 330);
+        clearTimeout(tapTimer);
+        tapTimer = setTimeout(() => { tapTimer = null; if (media.isConnected) openLightbox(p.id); }, 330);
       }
     });
     card.appendChild(media);
@@ -705,7 +807,7 @@ function postCard(p) {
 }
 function renderStories() {
   const bar = $("storyBar"); bar.innerHTML = "";
-  const seen = JSON.parse(localStorage.getItem("galeria-stories-vistos") || "[]");
+  const seen = seenStoryIds();
   ["Vitor", "Lenara"].forEach((author) => {
     const mine = author === profile.role;
     const theirs = activeStories().filter((s) => s.author === author);
@@ -713,8 +815,15 @@ function renderStories() {
     const b = document.createElement("button"); b.type = "button"; b.className = "story-bubble";
     const ring = document.createElement("span");
     ring.className = "story-ring" + (!latest || theirs.every((s) => seen.includes(s.id)) ? " seen" : "");
-    if (latest) {
+    if (latest && latest.mediaType === "video" && !latest.thumb) {
+      // story em vídeo não tem miniatura: <img> com blob de vídeo ficava quebrado
+      const v = document.createElement("video");
+      v.muted = true; v.playsInline = true; v.setAttribute("playsinline", ""); v.preload = "metadata";
+      v.setAttribute("aria-hidden", "true"); v.src = mediaSrc(latest) + (mediaSrc(latest) ? "#t=0.1" : "");
+      ring.appendChild(v);
+    } else if (latest) {
       const img = document.createElement("img"); img.src = latest.thumb || mediaSrc(latest); img.alt = "";
+      img.decoding = "async";
       ring.appendChild(img);
     } else if (profilePhoto(author)) {
       const img = document.createElement("img"); img.src = profilePhoto(author); img.alt = "";
@@ -736,7 +845,11 @@ function renderStories() {
     bar.appendChild(b);
   });
 }
+let profileGridSig = "";
 function renderProfile() {
+  /* v57: perfil escondido não é recriado a cada curtida/sync (antes
+     recriava a grade inteira de miniaturas base64 em todo render) */
+  if (view !== "profile") return;
   const who = profileWho || profile.role || "Vitor";
   $("profileName").textContent = who;
   const av = $("profileAvatar");
@@ -746,21 +859,32 @@ function renderProfile() {
   $("profileMessageBtn").hidden = who === profile.role;
   $("viewVitor").classList.toggle("active", who === "Vitor");
   $("viewLenara").classList.toggle("active", who === "Lenara");
+  $("viewVitor").setAttribute("aria-selected", String(who === "Vitor"));
+  $("viewLenara").setAttribute("aria-selected", String(who === "Lenara"));
   const mineAll = items.filter((i) => !i.deleted && i.author === who && !["chat","like","comment","story","profile"].includes(i.type));
   const mine = mineAll.filter((i) => !i.archived);
   $("countPosts").textContent = groupCarousel(mine).length;
   $("countTexts").textContent = mine.filter((i) => i.type === "text").length;
   $("countFavs").textContent = mine.filter((i) => i.favorite).length;
-  $("countLikes").textContent = items.filter((i) => i.type === "like" && !i.deleted &&
-    mine.some((p) => p.id === i.targetId)).length;
-  document.querySelectorAll("[data-ptab]").forEach((b) => b.classList.toggle("active", b.dataset.ptab === profileTab));
-  const box = $("profileContent"); box.innerHTML = "";
+  const mineIds = new Set(mine.map((p) => p.id));
+  $("countLikes").textContent = items.filter((i) => i.type === "like" && !i.deleted && mineIds.has(i.targetId)).length;
+  document.querySelectorAll("[data-ptab]").forEach((b) => {
+    const on = b.dataset.ptab === profileTab;
+    b.classList.toggle("active", on); b.setAttribute("aria-selected", String(on));
+  });
+  const box = $("profileContent");
   let list = (profileTab === "archived" ? mineAll.filter((i) => i.archived) : mine)
     .slice().sort((a, b) => (!!b.pinned - !!a.pinned) || (b.createdAt || 0) - (a.createdAt || 0));
   if (profileTab === "texts") list = list.filter((i) => i.type === "text");
   if (profileTab === "favs") list = list.filter((i) => i.favorite);
   list = groupCarousel(list);
   renderIgProfile(who, mine);
+  /* só recria a grade se algo visível nela mudou (preserva rolagem) */
+  const pidx = feedIndex();
+  const gsig = [who, profileTab, profile.role, list.length].concat(list.map((p) => postSig(p, profileTab !== "texts", pidx))).join("\n");
+  if (gsig === profileGridSig && box.firstChild) return;
+  profileGridSig = gsig;
+  box.innerHTML = "";
   if (!list.length) {
     const e = document.createElement("p"); e.className = "profile-empty";
     e.textContent = "Nada aqui ainda 🌻"; box.appendChild(e); return;
@@ -781,46 +905,61 @@ function updateChatBadge() {
 }
 
 /* ---------------- Publicar (foto / texto / story) ---------------- */
+let sheetGen = 0; // muda ao fechar: prévias async antigas não voltam
+let storyPreviewUrl = "";
+function revokeStoryPreview() {
+  if (storyPreviewUrl) { try { URL.revokeObjectURL(storyPreviewUrl); } catch (e) {} storyPreviewUrl = ""; }
+}
 function openSheet(type) {
   if (type) setPublishType(type);
+  const jaAberta = !$("publishSheet").hidden;
   $("sheetBackdrop").hidden = false;
   $("publishSheet").hidden = false;
   $("dateInput").value = todayLocal();
   $("textDateInput").value = todayLocal();
   $("publishAuthor").textContent = profile.role ? "Publicando como " + profile.role + " 🌻" : "";
   refreshPublishBtn();
-  history.pushState({ sheet: true }, "");
+  if (!jaAberta) history.pushState({ sheet: true }, ""); // sem entrada duplicada no histórico
 }
 function closeSheet(fromPop) {
   $("sheetBackdrop").hidden = true;
   $("publishSheet").hidden = true;
+  sheetGen++;
   pendingFiles = []; storyFile = null; pendingLocation = null; pendingCarouselId = "";
   const _ls = $("locationStatus"); if (_ls) _ls.textContent = "Opcional — só vocês dois veem.";
+  const _ts = $("textLocationStatus"); if (_ts) _ts.textContent = "Opcional — só vocês dois veem.";
+  const _cl = $("clearLocationBtn"); if (_cl) _cl.hidden = true;
   $("previewRow").hidden = true; $("previewRow").innerHTML = "";
   $("storyPreview").hidden = true; $("storyPreview").innerHTML = "";
+  revokeStoryPreview();
   ["captionInput","placeInput","textInput","textPlaceInput","storyCaptionInput"]
     .forEach((id) => { $(id).value = ""; });
   ["cameraInput","galleryInput","storyCameraInput","storyGalleryInput"]
     .forEach((id) => { $(id).value = ""; }); // limpa input (correção Claude)
-  if (!fromPop && history.state && history.state.sheet) history.back();
+  if (!fromPop && history.state && history.state.sheet) { overlayPopSkip++; history.back(); }
 }
 function setPublishType(type) {
   publishType = type;
   document.querySelectorAll("[data-type]").forEach((b) =>
     b.classList.toggle("active", b.dataset.type === type));
+  document.querySelectorAll("[data-type]").forEach((b) =>
+    b.setAttribute("aria-selected", String(b.dataset.type === type)));
   $("photoPane").hidden = type !== "photo";
   $("textPane").hidden = type !== "text";
   $("storyPane").hidden = type !== "story";
   refreshPublishBtn();
 }
 function refreshPublishBtn() {
+  if (publishing) { // não reabilita nem troca o rótulo no meio do envio (clique duplo)
+    $("publishBtn").disabled = true; $("publishBtn").textContent = "Publicando…"; return;
+  }
   const ok = publishType === "photo" ? pendingFiles.length > 0
     : publishType === "text" ? $("textInput").value.trim().length > 0
     : !!storyFile;
   $("publishBtn").disabled = !ok;
   $("publishBtn").textContent = publishType === "story" ? "Publicar story (24h)" : "Publicar";
 }
-/* v56 câmera retrô estilo Dazz (camera-fx.js + camera.js, carregados antes
+/* v56 câmera retrô com filtros de filme (camera-fx.js + camera.js, carregados antes
    deste arquivo): opção principal nos fluxos de foto, story e chat.
    A foto capturada entra pelo mesmo caminho de sempre ({files:[File]}),
    então carrossel, prévia, publicação e sync não mudam. Se a câmera do app
@@ -845,10 +984,20 @@ function openRetroCamera(onCapture, fallbackInputId) {
     });
   } catch (e) { fallback(); }
 }
+/* Alguns seletores do Android entregam HEIC/HEIF com type vazio ou
+   octet-stream: antes eram descartados em silêncio. Agora entram e, se o
+   aparelho não decodificar, a mensagem explica (HEIC → JPEG). */
+const IMG_EXT = /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp)$/i;
+const isImageFile = (f) => !!f && ((f.type || "").startsWith("image/") || IMG_EXT.test(f.name || ""));
 async function onFilesChosen(input) {
-  const files = Array.from(input.files || []).filter((f) => f.type.startsWith("image/"));
+  const all = Array.from(input.files || []);
+  const files = all.filter(isImageFile);
   input.value = ""; // permite escolher a mesma foto de novo
+  if (publishing) { snackbar("Espere terminar de publicar para escolher mais fotos 🌻"); return; }
+  if (all.length > files.length)
+    snackbar((all.length - files.length) + " arquivo(s) não são foto e ficaram de fora.", 6000);
   if (!files.length) return;
+  const gen = sheetGen;
   const room = Math.max(0, 10 - pendingFiles.length);
   const chosen = files.slice(0, room);
   if (files.length > chosen.length)
@@ -858,10 +1007,12 @@ async function onFilesChosen(input) {
   row.hidden = false;
   let ilegivel = 0;
   for (const f of chosen) {
+    const src = await fileToDataUrl(f, 240).catch(() => "");
+    if (gen !== sheetGen) return; // folha fechada durante a prévia: não deixa prévia fantasma
     const img = document.createElement("img");
     img.alt = "Prévia";
-    img.src = await fileToDataUrl(f, 240).catch(() => "");
-    if (!img.src) { ilegivel++; img.alt = "Foto ilegível neste aparelho"; img.className = "preview-broken"; }
+    if (src) img.src = src;
+    else { ilegivel++; img.alt = "Foto ilegível neste aparelho"; img.className = "preview-broken"; }
     row.appendChild(img);
   }
   refreshPublishBtn(); vibrate();
@@ -872,18 +1023,33 @@ async function onStoryChosen(input) {
   const f = (input.files || [])[0];
   input.value = "";
   if (!f) return;
-  if (f.size > 25 * 1024 * 1024) { snackbar("Story muito grande (máx. 25 MB). Tente um vídeo mais curto."); return; }
+  if (publishing) { snackbar("Espere terminar de publicar 🌻"); return; }
+  const video = (f.type || "").startsWith("video/");
+  if (!video && !isImageFile(f)) { snackbar("Escolha uma foto para o story 🌻"); return; }
+  if (f.size > 25 * 1024 * 1024) { snackbar("Story muito grande (máx. 25 MB). Tente um arquivo menor."); return; }
+  const gen = sheetGen;
   storyFile = f;
   const box = $("storyPreview");
   box.innerHTML = ""; box.hidden = false;
-  if (f.type.startsWith("video/")) {
+  revokeStoryPreview();
+  if (video) {
+    /* Vídeo não cabe no Firestore (1 MiB): fica só neste aparelho. */
     const v = document.createElement("video");
-    v.src = URL.createObjectURL(f); v.controls = true; v.playsInline = true; v.muted = true;
+    storyPreviewUrl = URL.createObjectURL(f);
+    v.src = storyPreviewUrl; v.controls = true; v.playsInline = true; v.muted = true;
+    v.setAttribute("playsinline", "");
     box.appendChild(v);
+    snackbar("🎬 Story em vídeo fica só neste aparelho (não sincroniza com o outro celular).", 7000);
   } else {
+    const src = await fileToDataUrl(f, 480).catch(() => "");
+    if (gen !== sheetGen || storyFile !== f) return;
     const img = document.createElement("img");
     img.alt = "Prévia do story";
-    img.src = await fileToDataUrl(f, 480).catch(() => "");
+    if (src) img.src = src;
+    else {
+      img.alt = "Foto ilegível neste aparelho"; img.className = "preview-broken";
+      snackbar("⚠️ Essa foto não abriu neste aparelho — pode falhar ao publicar. HEIC/iCloud costuma ser o motivo.", 8000);
+    }
     box.appendChild(img);
   }
   refreshPublishBtn(); vibrate();
@@ -907,6 +1073,7 @@ async function publish() {
   const author = profile.role;
   let saved = 0;
   const falhas = [];
+  const gen = sheetGen; // se a folha for fechada no meio, não reabre estado antigo
   publishing = true;
   $("publishBtn").disabled = true;
   $("publishBtn").textContent = "Publicando…";
@@ -935,7 +1102,7 @@ async function publish() {
           falhas.push({ file: f, idx, e });
         }
       }
-      if (falhas.length) {
+      if (falhas.length && gen === sheetGen) {
         /* Folha continua aberta só com as que falharam: legenda, lugar
            e arquivos preservados para tocar em Publicar de novo. */
         pendingFiles = falhas.map((x) => x.file);
@@ -981,7 +1148,7 @@ async function publish() {
     refreshPublishBtn();
   }
   render(); vibrate(25);
-  if (saved && !falhas.length) closeSheet();
+  if (saved && !falhas.length && gen === sheetGen) closeSheet();
   if (window.GaleriaSync) GaleriaSync.flush();
   if (falhas.length) {
     const total = saved + falhas.length;
@@ -1014,25 +1181,55 @@ async function deleteItem(item, msg) {
 }
 
 /* ---------------- Foto ampliada ---------------- */
+/* v57: slides de um carrossel ficam juntos e na ordem; foto fora da lista (arquivada/filtrada) abre ela mesma */
+let overlayPopSkip = 0, lbOpener = null;
+function lightboxListFor(id) {
+  const base = timelineItems().filter((i) => i.type !== "text");
+  const out = [], done = new Set();
+  for (const i of base) {
+    if (i.carouselId) {
+      if (done.has(i.carouselId)) continue;
+      done.add(i.carouselId);
+      base.filter((x) => x.carouselId === i.carouselId)
+        .sort((a, b) => (a.carouselIndex || 0) - (b.carouselIndex || 0)).forEach((x) => out.push(x));
+    } else out.push(i);
+  }
+  if (out.some((p) => p.id === id)) return out;
+  const it = items.find((i) => i.id === id && !i.deleted);
+  return it ? groupOf(it).filter((i) => !i.deleted && i.type !== "text") : out;
+}
 function openLightbox(id) {
-  lightboxList = timelineItems().filter((i) => i.type !== "text");
+  lightboxList = lightboxListFor(id);
   lightboxIndex = Math.max(0, lightboxList.findIndex((p) => p.id === id));
-  $("lightbox").hidden = false;
-  history.pushState({ lightbox: true }, "");
+  const lb = $("lightbox");
+  const wasHidden = lb.hidden;
+  lb.hidden = false;
+  lb.setAttribute("role", "dialog"); lb.setAttribute("aria-modal", "true");
+  document.documentElement.classList.add("lb-lock");
+  if (wasHidden) {
+    lbOpener = document.activeElement;
+    history.pushState({ lightbox: true }, "");
+  }
   showLightbox();
+  if (wasHidden) { try { $("lbClose").focus({ preventScroll: true }); } catch (e) {} }
 }
 function closeLightbox(fromPop) {
+  if ($("lightbox").hidden) return;
   $("lightbox").hidden = true;
+  document.documentElement.classList.remove("lb-lock");
   $("lbImg").classList.remove("zoomed");
-  if (!fromPop && history.state && history.state.lightbox) history.back();
+  if (!fromPop && history.state && history.state.lightbox) { overlayPopSkip++; history.back(); }
+  const op = lbOpener; lbOpener = null;
+  if (op && op.isConnected && op.focus) { try { op.focus({ preventScroll: true }); } catch (e) {} }
 }
 function showLightbox() {
   const p = lightboxList[lightboxIndex];
   if (!p) { closeLightbox(); return; }
   const img = $("lbImg");
+  img.decoding = "async";
   img.src = mediaSrc(p);
   img.alt = p.caption || "Foto de Vitor e Lenara";
-  img.classList.remove("zoomed");
+  img.classList.remove("zoomed"); img.style.transformOrigin = "";
   const cap = $("lbCaption");
   cap.textContent = p.caption || "🌻";
   const small = document.createElement("small");
@@ -1056,29 +1253,74 @@ function currentPhoto() { return lightboxList[lightboxIndex]; }
 
 /* ---------------- Story tela cheia ---------------- */
 let storyList = [], storyIndex = 0, storyTimer = null, storyRaf = null;
-function openStory(idx, list) {
-  storyList = list && list.length ? list : activeStories();
-  if (!storyList.length) return;
-  storyIndex = Math.min(idx, storyList.length - 1);
-  $("storyViewer").hidden = false;
-  history.pushState({ story: true }, "");
-  showStory();
+/* v57: estado do progresso p/ pausar (segurar, aba oculta) e token que invalida eventos de stories antigos */
+let storyToken = 0, storyMs = 0, storyElapsed = 0, storyT0 = 0, storyPaused = false, storyRunning = false;
+function seenStoryIds() {
+  try { const a = JSON.parse(localStorage.getItem("galeria-stories-vistos") || "[]"); return Array.isArray(a) ? a : []; }
+  catch (e) { return []; }
 }
-function closeStory(fromPop) {
-  $("storyViewer").hidden = true;
+function stopStoryMedia() {
+  const v = $("storyMedia").querySelector("video");
+  if (v) { try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) {} }
+  $("storyMedia").innerHTML = "";
+}
+function storyTickFrom(token) {
+  const fill = $("storyProgress").children[storyIndex] && $("storyProgress").children[storyIndex].firstChild;
+  storyT0 = performance.now() - storyElapsed;
+  const tick = (t) => {
+    if (token !== storyToken || storyPaused) return;
+    const pct = Math.min(100, ((t - storyT0) / storyMs) * 100);
+    if (fill) fill.style.width = pct + "%";
+    if (pct < 100) storyRaf = requestAnimationFrame(tick);
+  };
+  cancelAnimationFrame(storyRaf);
+  storyRaf = requestAnimationFrame(tick);
+  clearTimeout(storyTimer);
+  storyTimer = setTimeout(() => { if (token === storyToken) nextStory(); }, Math.max(0, storyMs - storyElapsed));
+}
+function pauseStory() {
+  if (storyPaused || $("storyViewer").hidden) return;
+  storyPaused = true;
+  if (storyRunning) storyElapsed = Math.min(storyMs, performance.now() - storyT0);
   clearTimeout(storyTimer); cancelAnimationFrame(storyRaf);
   const v = $("storyMedia").querySelector("video");
   if (v) v.pause();
-  $("storyMedia").innerHTML = "";
-  if (!fromPop && history.state && history.state.story) history.back();
+}
+function resumeStory() {
+  if (!storyPaused || $("storyViewer").hidden) return;
+  storyPaused = false;
+  const v = $("storyMedia").querySelector("video");
+  if (v) v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
+  if (storyRunning) storyTickFrom(storyToken);
+}
+function openStory(idx, list) {
+  storyList = list && list.length ? list : activeStories();
+  if (!storyList.length) return;
+  storyIndex = Math.max(0, Math.min(idx || 0, storyList.length - 1));
+  const wasHidden = $("storyViewer").hidden;
+  $("storyViewer").hidden = false;
+  document.documentElement.classList.add("story-lock");
+  if (wasHidden) history.pushState({ story: true }, "");
+  showStory();
+}
+function closeStory(fromPop) {
+  if ($("storyViewer").hidden) return;
+  $("storyViewer").hidden = true;
+  document.documentElement.classList.remove("story-lock");
+  storyToken++; storyPaused = false; storyRunning = false;
+  clearTimeout(storyTimer); cancelAnimationFrame(storyRaf);
+  stopStoryMedia();
+  if (!fromPop && history.state && history.state.story) { overlayPopSkip++; history.back(); }
   renderStories();
 }
 function showStory() {
   clearTimeout(storyTimer); cancelAnimationFrame(storyRaf);
+  const token = ++storyToken;
+  storyPaused = false; storyRunning = false; storyElapsed = 0;
   const s = storyList[storyIndex];
   if (!s) { closeStory(); return; }
-  const seen = JSON.parse(localStorage.getItem("galeria-stories-vistos") || "[]");
-  if (!seen.includes(s.id)) { seen.push(s.id); localStorage.setItem("galeria-stories-vistos", JSON.stringify(seen.slice(-100))); }
+  const seen = seenStoryIds();
+  if (!seen.includes(s.id)) { seen.push(s.id); try { localStorage.setItem("galeria-stories-vistos", JSON.stringify(seen.slice(-100))); } catch (e) {} }
   const prog = $("storyProgress");
   prog.innerHTML = "";
   storyList.forEach((_, i) => {
@@ -1092,35 +1334,39 @@ function showStory() {
   $("storyTime").textContent = mins < 60 ? "há " + mins + " min" : "há " + Math.round(mins / 60) + "h";
   $("storyCaptionView").textContent = s.caption || "";
   const media = $("storyMedia");
-  media.innerHTML = "";
-  let duration = 5000;
+  stopStoryMedia();
   const startProgress = (ms) => {
-    const fill = prog.children[storyIndex] && prog.children[storyIndex].firstChild;
-    const t0 = performance.now();
-    const tick = (t) => {
-      const pct = Math.min(100, ((t - t0) / ms) * 100);
-      if (fill) fill.style.width = pct + "%";
-      if (pct < 100) storyRaf = requestAnimationFrame(tick);
-    };
-    storyRaf = requestAnimationFrame(tick);
-    storyTimer = setTimeout(nextStory, ms);
+    // só uma vez por story (loadedmetadata + falha de play/erro não podem iniciar dois timers)
+    if (token !== storyToken || storyRunning) return;
+    storyRunning = true; storyMs = ms; storyElapsed = 0;
+    if (!storyPaused) storyTickFrom(token);
   };
   if (s.mediaType === "video") {
     const v = document.createElement("video");
-    v.src = mediaSrc(s); v.autoplay = true; v.playsInline = true; v.controls = false;
+    v.setAttribute("playsinline", ""); v.setAttribute("webkit-playsinline", "");
+    v.playsInline = true; v.autoplay = true; v.controls = false; v.preload = "auto";
     v.addEventListener("loadedmetadata", () => {
-      duration = Math.min(60000, Math.max(3000, (v.duration || 5) * 1000));
-      startProgress(duration);
+      const d = isFinite(v.duration) && v.duration > 0 ? v.duration : 5;
+      startProgress(Math.min(60000, Math.max(3000, d * 1000)));
     });
-    v.addEventListener("ended", nextStory);
-    v.play().catch(() => { v.muted = true; v.play().catch(() => startProgress(5000)); });
+    v.addEventListener("ended", () => { if (token === storyToken) nextStory(); });
+    v.addEventListener("error", () => startProgress(3000));
+    v.src = mediaSrc(s);
     media.appendChild(v);
+    const p = v.play();
+    if (p && p.catch) p.catch(() => {
+      if (token !== storyToken || storyPaused) return;
+      v.muted = true;
+      v.play().catch(() => startProgress(5000));
+    });
   } else {
     const img = document.createElement("img");
+    img.decoding = "async";
     img.src = mediaSrc(s); img.alt = s.caption || "Story";
     media.appendChild(img);
-    startProgress(duration);
+    startProgress(5000);
   }
+  if (document.hidden) pauseStory();
 }
 function nextStory() {
   if (storyIndex < storyList.length - 1) { storyIndex++; showStory(); }
@@ -1133,6 +1379,7 @@ function prevStory() {
 
 /* ---------------- Perfil deste aparelho (sem senha) ---------------- */
 function openProfile(firstTime) {
+  const already = !$("profileSheet").hidden; // não empilha histórico ao reabrir
   $("sheetBackdrop").hidden = false;
   $("profileSheet").hidden = false;
   $("profileTitle").textContent = firstTime || !profile.role
@@ -1144,20 +1391,20 @@ function openProfile(firstTime) {
   $("profileLenara").classList.toggle("selected", profile.role === "Lenara");
   $("cancelProfileBtn").hidden = !profile.role; // primeira abertura: escolher primeiro
   $("copyInfo").textContent = copySummary();
-  history.pushState({ profile: true }, "");
+  if (!already) history.pushState({ profile: true }, "");
 }
 function closeProfile(fromPop) {
   if (!profile.role) return; // sem perfil, não fecha
   $("sheetBackdrop").hidden = true;
   $("profileSheet").hidden = true;
-  if (!fromPop && history.state && history.state.profile) history.back();
+  if (!fromPop && history.state && history.state.profile) { overlayPopSkip++; history.back(); }
 }
 async function chooseProfile(role) {
   if (profile.role && profile.role !== role &&
       !confirm("Trocar o perfil deste aparelho para " + role + "? As próximas publicações saem como " + role + ".")) return;
   const first = !profile.role;
   profile.role = role;
-  await saveProfile();
+  try { await saveProfile(); } catch (e) { /* segue: vale nesta sessão */ }
   vibrate(20);
   closeProfile();
   render();
@@ -1188,6 +1435,7 @@ async function exportCopy() {
     date: i.date || "", author: i.author || "",
     favorite: !!i.favorite, mediaType: i.mediaType || "image",
     dataUrl: i.dataUrl || i.thumb || "", thumb: i.thumb || "",
+    carouselId: i.carouselId || "", carouselIndex: i.carouselIndex || 0,
     createdAt: i.createdAt || 0,
   }));
   if (!list.length) { snackbar("Nada para exportar ainda. Publique uma foto ou texto primeiro 🌻"); return; }
@@ -1215,55 +1463,99 @@ async function exportCopy() {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
   snackbar("Cópia exportada 🌻 (" + fmtSize(size) + ") — mande o arquivo para o outro celular.");
 }
+/* v57: importação validada — tamanho do arquivo, id seguro para o
+   Firestore (sem "/"), só imagem data:image, textos cortados no limite
+   da tela, data e autor válidos; item de foto sem foto é ignorado. */
+const IMPORT_MAX_BYTES = 120 * 1024 * 1024;
+const IMPORT_ID_RE = /^[A-Za-z0-9_.-]{1,128}$/;
+const IMPORT_IMG_RE = /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+function importImg(v) {
+  return typeof v === "string" && v.length < 1.5 * 1024 * 1024 && IMPORT_IMG_RE.test(v) ? v : "";
+}
+function importStr(v, max) { return (typeof v === "string" || typeof v === "number") ? String(v).slice(0, max) : ""; }
+function importNum(v, lim) { return typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= lim ? v : null; }
 async function importCopy(input) {
   const f = (input.files || [])[0];
   input.value = "";
   if (!f) return;
+  if (f.size > IMPORT_MAX_BYTES) { snackbar("Arquivo grande demais para importar (máx. 120 MB)."); return; }
   let payload;
   try { payload = JSON.parse(await f.text()); }
   catch (e) { snackbar("Esse arquivo não é uma cópia da galeria."); return; }
   const incoming = Array.isArray(payload && payload.items) ? payload.items : null;
-  if (!incoming) { snackbar("Esse arquivo não é uma cópia da galeria."); return; }
+  if (!incoming || (payload.app && payload.app !== "galeria-lenara")) {
+    snackbar("Esse arquivo não é uma cópia da galeria."); return;
+  }
   const known = new Set(items.map((i) => i.id));
-  const novos = incoming.filter((i) => i && i.id && !known.has(i.id) && i.type !== "story");
-  const repetidos = incoming.length - novos.length;
+  const vistos = new Set();
+  const validos = incoming.filter((i) => {
+    const id = String((i && i.id) || "");
+    if (typeof i !== "object" || !IMPORT_ID_RE.test(id) || /^\.+$/.test(id) || /^__.*__$/.test(id)) return false;
+    if (i.type !== "text" && i.type !== "photo" && i.type !== undefined) return false; // story/chat/like… não entram
+    if (i.type === "text" ? !importStr(i.text, 1000).trim() : !importImg(i.dataUrl) && !importImg(i.thumb)) return false;
+    return true;
+  });
+  const novos = validos.filter((i) => {
+    const id = String(i.id);
+    if (known.has(id) || vistos.has(id)) return false;
+    vistos.add(id); return true;
+  });
+  const invalidos = incoming.length - validos.length;
+  const repetidos = validos.length - novos.length;
   if (!novos.length) {
-    snackbar("Nada novo: essa cópia já está neste aparelho 🌻");
+    snackbar(invalidos && !validos.length ? "Nenhum item válido nessa cópia."
+      : "Nada novo: essa cópia já está neste aparelho 🌻");
     return;
   }
   if (!confirm("Importar " + novos.length + (novos.length === 1 ? " item novo" : " itens novos") +
       (payload.exportedBy ? " de " + payload.exportedBy : "") +
       "?\n\nJunta com o que já tem aqui, sem apagar nada" +
-      (repetidos ? " e sem duplicar " + repetidos + " repetido(s)" : "") + ".")) return;
-  let added = 0;
+      (repetidos ? " e sem duplicar " + repetidos + " repetido(s)" : "") +
+      (invalidos ? " (" + invalidos + " inválido(s) ignorado(s))" : "") + ".")) return;
+  let added = 0, falhou = 0;
   for (const r of novos) {
+    const isText = r.type === "text";
+    const date = importStr(r.date, 10);
+    const lat = importNum(r.lat, 90), lng = importNum(r.lng, 180);
+    const autor = r.author === "Vitor" || r.author === "Lenara" ? r.author
+      : (payload.exportedBy === "Vitor" || payload.exportedBy === "Lenara" ? payload.exportedBy : (profile.role || "Vitor"));
     const item = {
-      id: String(r.id), type: r.type === "text" ? "text" : "photo",
-      caption: String(r.caption || ""), text: String(r.text || ""),
-      place: String(r.place || ""),
-      lat: (typeof r.lat === "number" ? r.lat : null),
-      lng: (typeof r.lng === "number" ? r.lng : null),
-      date: String(r.date || ""),
-      author: String(r.author || ""), favorite: !!r.favorite, deleted: false,
-      dataUrl: typeof r.dataUrl === "string" ? r.dataUrl : "",
-      thumb: typeof r.thumb === "string" ? r.thumb : "",
-      mediaType: "image", expiresAt: 0, createdAt: r.createdAt || Date.now(),
+      ...baseItem(isText ? "text" : "photo"),
+      id: String(r.id),
+      caption: importStr(r.caption, 140), text: isText ? importStr(r.text, 1000) : "",
+      place: importStr(r.place, 80),
+      lat: lat !== null && lng !== null ? lat : null,
+      lng: lat !== null && lng !== null ? lng : null,
+      date: /^\d{4}-\d{2}-\d{2}$/.test(date) && parseDate(date) ? date : todayLocal(),
+      author: autor, favorite: !!r.favorite,
+      dataUrl: isText ? "" : (importImg(r.dataUrl) || importImg(r.thumb)),
+      thumb: isText ? "" : importImg(r.thumb),
+      mediaType: isText ? "" : "image",
+      carouselId: IMPORT_ID_RE.test(String(r.carouselId || "")) ? String(r.carouselId) : "",
+      carouselIndex: Number.isInteger(r.carouselIndex) && r.carouselIndex >= 0 && r.carouselIndex < 50 ? r.carouselIndex : 0,
+      createdAt: importNum(r.createdAt, 1e14) || Date.now(),
       pendingSync: true, updatedAt: Date.now(),
     };
-    items.push(item);
-    await idbPut(item);
-    added++;
+    try { await idbPut(item); items.push(item); added++; }
+    catch (e) { console.error("importar", e); falhou++; if (e && e.name === "QuotaExceededError") break; }
   }
   render(); vibrate(25);
   $("copyInfo").textContent = copySummary();
-  snackbar(added + (added === 1 ? " item importado" : " itens importados") + " 🌻");
+  if (window.GaleriaSync) GaleriaSync.flush();
+  snackbar(added + (added === 1 ? " item importado" : " itens importados") + " 🌻" +
+    (falhou || added < novos.length ? " ⚠️ " + (novos.length - added) + " não couberam neste aparelho (armazenamento cheio?)." : ""), 8000);
 }
 
 function purgeExpiredStories() {
   const now = Date.now();
   let changed = false;
   items = items.filter((i) => {
-    if (isStory(i) && (i.expiresAt || 0) <= now) { idbDelete(i.id); changed = true; return false; }
+    if (isStory(i) && (i.expiresAt || 0) <= now) {
+      // v57: não deixa rejeição solta e libera o blob do vídeo expirado
+      Promise.resolve().then(() => idbDelete(i.id)).catch(() => {});
+      if (i._objUrl) { try { URL.revokeObjectURL(i._objUrl); } catch (e) {} i._objUrl = null; }
+      changed = true; return false;
+    }
     return true;
   });
   if (changed) render();
@@ -1308,7 +1600,46 @@ function scrollToChatMessage(id) {
 /* Player de voz único fora do DOM: renderChat reconstrói as bolhas a cada
    sync e um <audio> dentro da bolha morreria no meio da reprodução. */
 const voice = new Audio(); voice.preload = "none";
-let voiceId = null, voiceDurMs = 0;
+let voiceId = null, voiceDurMs = 0, voiceUrl = "";
+/* data: URL -> Blob de forma SÍNCRONA: no iOS, play()/share() precisam
+   acontecer ainda dentro do toque; um await fetch() perde esse gesto. */
+function chatDataUrlToBlob(dataUrl, typeOverride) {
+  const s = String(dataUrl || ""), i = s.indexOf(",");
+  if (s.slice(0, 5) !== "data:" || i < 0) return null;
+  const head = s.slice(5, i), body = s.slice(i + 1);
+  const type = typeOverride || head.split(";")[0] || "application/octet-stream";
+  let bytes;
+  if (/;base64/i.test(head)) {
+    const bin = atob(body); bytes = new Uint8Array(bin.length);
+    for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+  } else bytes = new TextEncoder().encode(decodeURIComponent(body));
+  return new Blob([bytes], { type });
+}
+/* Safari toca blob: com mais confiabilidade que data: longos (e permite
+   seek); a URL anterior é sempre revogada para não vazar memória. */
+function setVoiceSrc(dataUrl) {
+  const old = voiceUrl; voiceUrl = "";
+  let src = dataUrl || "";
+  try { const b = chatDataUrlToBlob(src); if (b) { voiceUrl = URL.createObjectURL(b); src = voiceUrl; } } catch (e) {}
+  voice.src = src; /* troca antes de revogar a anterior */
+  if (old) { try { URL.revokeObjectURL(old); } catch (e) {} }
+}
+const chatAudioProbe = document.createElement("audio");
+function chatCanPlayAudio(mime, dataUrl) {
+  let full = String(mime || "");
+  if (!full && String(dataUrl || "").slice(0, 5) === "data:") full = String(dataUrl).slice(5).split(/[;,]/)[0];
+  if (!full) return true;
+  /* Com codecs a resposta é precisa ("" = não toca); sem codecs vale o "maybe". */
+  return chatAudioProbe.canPlayType(full) !== "";
+}
+function chatAudioExt(mime) {
+  const m = String(mime || "").toLowerCase();
+  if (m.includes("mp4") || m.includes("aac") || m.includes("m4a")) return "m4a";
+  if (m.includes("webm")) return "webm";
+  if (m.includes("ogg")) return "ogg";
+  if (m.includes("mpeg") || m.includes("mp3")) return "mp3";
+  return "audio";
+}
 function fmtClock(ms) {
   const s = Math.max(0, Math.round((ms || 0) / 1000));
   return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
@@ -1330,9 +1661,10 @@ voice.addEventListener("timeupdate", paintVoice);
 voice.addEventListener("play", paintVoice);
 voice.addEventListener("pause", paintVoice);
 voice.addEventListener("ended", () => { voiceId = null; paintVoice(); });
+voice.addEventListener("error", () => { if (voice.src) { voiceId = null; paintVoice(); } });
 function toggleVoice(m) {
   if (voiceId === m.id && !voice.paused) { voice.pause(); return; }
-  if (voiceId !== m.id) { voice.src = m.dataUrl || ""; voiceId = m.id; voiceDurMs = m.durationMs || 0; }
+  if (voiceId !== m.id) { setVoiceSrc(m.dataUrl); voiceId = m.id; voiceDurMs = m.durationMs || 0; }
   const amb = $("ambAudio"); if (amb && !amb.paused) amb.pause();
   voice.play().catch(() => snackbar("Não consegui tocar este áudio neste aparelho."));
   paintVoice();
@@ -1342,19 +1674,72 @@ function openChatPhoto(m) {
   $("chatPhotoCaption").textContent = m.text || "";
   $("chatPhotoViewer").hidden = false;
 }
-async function downloadChatFile(m) {
+const chatIsIOS = /iP(hone|ad|od)/.test(navigator.userAgent || "") ||
+  (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+function downloadChatFile(m) {
   const name = String(m.fileName || "arquivo").replace(/[\\/?%*:|"<>]/g, "_").slice(0, 120) || "arquivo";
-  try {
-    const blob = await (await fetch(m.dataUrl)).blob();
-    const file = new File([blob], name, { type: "application/octet-stream" });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ title: name, files: [file] }); return;
-    }
-    const url = URL.createObjectURL(new Blob([blob], { type: "application/octet-stream" }));
-    const a = document.createElement("a"); a.href = url; a.download = name;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
-  } catch (e) { if (!e || e.name !== "AbortError") snackbar("Não consegui baixar o arquivo."); }
+  let blob = null;
+  try { blob = chatDataUrlToBlob(m.dataUrl, String(m.mime || "").split(";")[0] || ""); } catch (e) { blob = null; }
+  if (!blob || !blob.size) { snackbar("Não consegui baixar o arquivo."); return; }
+  const saveViaLink = () => {
+    try {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a"); a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } catch (e) { snackbar("Não consegui baixar o arquivo."); }
+  };
+  /* iPhone (Safari e PWA): <a download> com blob é instável; a folha de
+     compartilhar ("Salvar em Arquivos") é o caminho confiável. Chamado
+     sem await antes, para manter o gesto do toque. Android baixa direto. */
+  if (chatIsIOS && navigator.share && navigator.canShare) {
+    try {
+      const file = new File([blob], name, { type: blob.type || "application/octet-stream" });
+      if (navigator.canShare({ files: [file] })) {
+        navigator.share({ title: name, files: [file] }).catch((e) => {
+          if (!e || e.name !== "AbortError") saveViaLink();
+        });
+        return;
+      }
+    } catch (e) {}
+  }
+  saveViaLink();
+}
+/* Estado do painel: evita reconstruir o chat sem mudança real, mantém a
+   posição de quem lê mensagens antigas e "gruda" no fim só quando a pessoa
+   já está no fim (inclusive quando fotos terminam de carregar). */
+let chatRenderKey = "", chatLastId = "", chatStick = true, chatSeenTimer = null, chatBoxReady = false;
+function chatNearBottom(box, px) { return box.scrollHeight - box.scrollTop - box.clientHeight < (px || 160); }
+function chatScrollBottom() {
+  const box = $("chatMessages"); if (!box) return;
+  box.scrollTop = box.scrollHeight; chatStick = true;
+  const nb = $("chatNewBtn"); if (nb) nb.hidden = true;
+}
+function chatBoxSetup(box) {
+  if (chatBoxReady) return; chatBoxReady = true;
+  box.setAttribute("aria-live", "off"); /* rebuild não pode reler tudo; avisos vão para #chatLive */
+  const panel = $("chatPanel");
+  const live = document.createElement("div");
+  live.id = "chatLive"; live.className = "sr-only"; live.setAttribute("aria-live", "polite");
+  const nb = document.createElement("button");
+  nb.type = "button"; nb.id = "chatNewBtn"; nb.className = "chat-new-btn"; nb.hidden = true;
+  nb.textContent = "↓ Nova mensagem";
+  nb.onclick = () => chatScrollBottom();
+  panel.append(live, nb);
+  box.addEventListener("scroll", () => {
+    chatStick = chatNearBottom(box, 80);
+    if (chatStick) nb.hidden = true;
+  }, { passive: true });
+  box.addEventListener("load", (e) => {
+    if (e.target && e.target.tagName === "IMG" && chatStick) box.scrollTop = box.scrollHeight;
+  }, true);
+}
+function queueChatSeen() {
+  if (chatSeenTimer) return;
+  chatSeenTimer = setTimeout(() => {
+    chatSeenTimer = null;
+    if (!$("chatPanel").hidden && !document.hidden) markChatSeen();
+  }, 400);
 }
 function renderChat() {
   if (!authorized) return;
@@ -1366,9 +1751,22 @@ function renderChat() {
   $("chatName").classList.add("clickable-name");
   $("chatName").onclick = () => openProfileOf(other);
   const box = $("chatMessages"); if (!box) return;
-  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 160;
+  chatBoxSetup(box);
+  /* Fechado: não reconstrói (render() chama isto a cada sync/curtida). */
+  if ($("chatPanel").hidden) { chatRenderKey = ""; return; }
   const list = chatMessages();
+  const hasMore = !!(window.GaleriaSync && GaleriaSync.chatHasMore && GaleriaSync.chatHasMore());
+  const key = profile.role + "|" + (hasMore ? 1 : 0) + "|" + list.map((m) => m.id + ":" + (m.updatedAt || 0) + ":" +
+    (m.pendingSync ? 1 : 0) + ":" + (m.readBy || []).join(",") + ":" + (m.dataUrl || m.thumb ? 1 : 0)).join(";");
+  if (key === chatRenderKey) return;
+  chatRenderKey = key;
+  const nearBottom = chatNearBottom(box, 160);
+  const prevTop = box.scrollTop;
   const ids = new Set(list.map((x) => x.id));
+  const lastMsg = list[list.length - 1];
+  const newLast = !!lastMsg && lastMsg.id !== chatLastId;
+  const firstPaint = !chatLastId;
+  chatLastId = lastMsg ? lastMsg.id : "";
   box.innerHTML = "";
   if (!list.length) {
     const empty = document.createElement("p");
@@ -1376,12 +1774,15 @@ function renderChat() {
     empty.textContent = "Nenhuma mensagem ainda. Manda a primeira 🌻";
     box.appendChild(empty); return;
   }
-  if (window.GaleriaSync && GaleriaSync.chatHasMore && GaleriaSync.chatHasMore()) {
+  if (hasMore) {
     const older = document.createElement("button");
     older.type = "button"; older.className = "chat-older"; older.textContent = "Ver mensagens anteriores";
     older.onclick = async () => {
       const h = box.scrollHeight, y = box.scrollTop; older.disabled = true;
-      await GaleriaSync.loadOlderChat();
+      let ok = false;
+      try { ok = await GaleriaSync.loadOlderChat(); } catch (e) { ok = false; }
+      /* nada novo (fim do histórico ou erro): reabilita/remove o botão */
+      if (!ok) { older.disabled = false; renderChat(); return; }
       requestAnimationFrame(() => { box.scrollTop = y + Math.max(0, box.scrollHeight - h); });
     };
     box.appendChild(older);
@@ -1413,7 +1814,7 @@ function renderChat() {
       const row = document.createElement("div");
       row.className = "chat-voice"; row.dataset.voiceId = m.id;
       row.dataset.durationMs = m.durationMs || 0;
-      const canPlay = document.createElement("audio").canPlayType((m.mime || "").split(";")[0]) !== "";
+      const canPlay = chatCanPlayAudio(m.mime, m.dataUrl);
       if (canPlay) {
         const btn = document.createElement("button");
         btn.type = "button"; btn.className = "chat-voice-btn"; btn.textContent = "▶";
@@ -1435,8 +1836,10 @@ function renderChat() {
       } else {
         const warn = document.createElement("span");
         warn.textContent = "⚠️ Este aparelho não toca este formato de áudio.";
-        const dl = document.createElement("a");
-        dl.href = m.dataUrl; dl.download = "audio-" + m.id + ".webm"; dl.textContent = " Baixar";
+        const dl = document.createElement("button");
+        dl.type = "button"; dl.className = "chat-voice-dl"; dl.textContent = "Baixar";
+        dl.onclick = () => downloadChatFile({ dataUrl: m.dataUrl, mime: m.mime,
+          fileName: "audio-" + m.id + "." + chatAudioExt(m.mime || m.dataUrl.slice(5, 40)) });
         row.append(warn, dl);
       }
       el.appendChild(row);
@@ -1479,8 +1882,18 @@ function renderChat() {
     box.appendChild(el);
   }
   paintVoice();
-  if (nearBottom || (list.length && list[list.length - 1].author === profile.role))
-    box.scrollTop = box.scrollHeight;
+  const mineNew = newLast && lastMsg.author === profile.role;
+  if (firstPaint || nearBottom || mineNew) chatScrollBottom();
+  else {
+    box.scrollTop = prevTop; /* quem lê mensagens antigas não é puxado */
+    if (newLast) { const nb = $("chatNewBtn"); if (nb) nb.hidden = false; }
+  }
+  if (newLast && !firstPaint && lastMsg.author !== profile.role) {
+    const live = $("chatLive");
+    if (live) live.textContent = replyAuthorLabel(lastMsg.author) + ": " + chatQuoteText(lastMsg);
+  }
+  if (!document.hidden && list.some((m) => m.author !== profile.role && !(m.readBy || []).includes(profile.role)))
+    queueChatSeen();
 }
 async function markChatSeen() {
   let changed = false;
@@ -1500,13 +1913,15 @@ function replyFields() {
   return reply;
 }
 async function pushChatItem(item) {
-  items.push(item); await idbPut(item);
+  items.push(item);
+  try { await idbPut(item); }
+  catch (e) { snackbar("Não consegui salvar no aparelho (pouco espaço?). Vou tentar sincronizar mesmo assim."); }
   renderChat(); vibrate(10);
   if (window.GaleriaSync) GaleriaSync.flush();
   notifyPartnerEmail("chat");
 }
 async function sendChat(text) {
-  if (!profile.role) { openProfile(true); return; }
+  if (!profile.role) { $("chatInput").value = text; openProfile(true); return; }
   const item = { ...baseItem("chat"), text, author: profile.role, ...replyFields() };
   await pushChatItem(item);
 }
@@ -1560,6 +1975,10 @@ async function sendChatFile(f) {
 }
 /* ---- Áudio do chat: gravar (máx. 60s), prévia, enviar, ouvir ---- */
 let rec = null, recStream = null, recChunks = [], recBytes = 0, recStart = 0, recTimer = null, recPreview = null;
+/* recToken invalida gravações em andamento (cancelar/fechar durante o pedido
+   de permissão ou durante o preparo da prévia); recStarting evita 2 streams
+   com toque duplo no 🎤 (o 1º ficaria com o microfone aceso no iPhone). */
+let recToken = 0, recStarting = false;
 const MAX_AUDIO_MS = 60000, MAX_AUDIO_BYTES = 480 * 1024;
 function recBar(show) {
   $("chatRecordBar").hidden = !show;
@@ -1572,8 +1991,11 @@ function recCleanup() {
   recStream = null; rec = null;
 }
 function recCancel() {
-  if (rec && rec.state !== "inactive") { rec.onstop = null; try { rec.stop(); } catch (e) {} }
+  recToken++;
+  if (rec) { rec.onstop = null; rec.ondataavailable = null; rec.onerror = null; }
+  if (rec && rec.state !== "inactive") { try { rec.stop(); } catch (e) {} }
   recCleanup(); recPreview = null; recBar(false);
+  if (voiceId === "preview" && !voice.paused) voice.pause();
 }
 async function startRecording() {
   if (!profile.role) { openProfile(true); return; }
@@ -1581,11 +2003,15 @@ async function startRecording() {
     snackbar("Este navegador não libera o microfone aqui. Abra no Chrome/Safari."); return;
   }
   if (isInAppBrowser()) { snackbar("Abra esta página no Chrome/Safari para gravar áudio."); return; }
+  if (rec || recStarting) return;
+  const token = ++recToken;
+  recStarting = true;
   let stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   } catch (e) {
+    recStarting = false;
     const map = {
       NotAllowedError: "Microfone bloqueado. Libere nas configurações do navegador para este site e toque de novo.",
       NotFoundError: "Nenhum microfone encontrado neste aparelho.",
@@ -1597,6 +2023,9 @@ async function startRecording() {
     snackbar(map[e && e.name] || "Não consegui acessar o microfone.");
     return;
   }
+  recStarting = false;
+  /* Fechou o chat ou cancelou enquanto o iOS pedia permissão: solta o mic. */
+  if (token !== recToken || $("chatPanel").hidden) { stream.getTracks().forEach((t) => t.stop()); return; }
   const amb = $("ambAudio"); if (amb && !amb.paused) amb.pause();
   if (!voice.paused) voice.pause();
   const mimes = ["audio/mp4;codecs=mp4a.40.2","audio/mp4","audio/aac","audio/webm;codecs=opus","audio/webm","audio/ogg;codecs=opus",""];
@@ -1609,7 +2038,11 @@ async function startRecording() {
     recChunks.push(e.data); recBytes += e.data.size;
     if (recBytes >= MAX_AUDIO_BYTES && rec.state === "recording") stopRecording();
   };
-  rec.onerror = () => { if (Date.now() - recStart >= 800) stopRecording(); else { recCancel(); snackbar("A gravação foi interrompida."); } };
+  rec.onerror = () => {
+    if (!rec) return;
+    if (Date.now() - recStart < 800) { recCancel(); snackbar("A gravação foi interrompida."); return; }
+    if (rec.state === "recording") stopRecording(); else finishRecording(); /* sem onstop: não deixa o mic aceso */
+  };
   rec.onstop = finishRecording;
   recStart = Date.now();
   rec.start(250);
@@ -1627,6 +2060,8 @@ function stopRecording() {
   if (rec && rec.state === "recording") { try { rec.stop(); } catch (e) { finishRecording(); } }
 }
 async function finishRecording() {
+  if (!rec) return; /* já finalizada (onerror + onstop) ou cancelada */
+  const token = recToken;
   const durationMs = Date.now() - recStart;
   const mime = (rec && rec.mimeType) || (recChunks[0] && recChunks[0].type) || "audio/mp4";
   const blob = new Blob(recChunks, { type: mime });
@@ -1638,6 +2073,7 @@ async function finishRecording() {
     r.onload = () => resolve(String(r.result || "")); r.onerror = () => resolve("");
     r.readAsDataURL(blob);
   });
+  if (token !== recToken) return; /* cancelou/fechou durante o preparo */
   const payload = raw.split(",")[1] || "";
   if (!payload) { recBar(false); snackbar("Não consegui preparar o áudio."); return; }
   recPreview = { dataUrl: "data:" + mime.split(";")[0] + ";base64," + payload, mime, durationMs };
@@ -1648,27 +2084,58 @@ async function finishRecording() {
 async function sendChatAudio() {
   if (!recPreview) return;
   const p = recPreview; recPreview = null; recBar(false);
+  if (voiceId === "preview") { voice.pause(); voiceId = null; }
   const item = { ...baseItem("chat"), kind: "audio", mediaType: "audio", text: "",
     author: profile.role, dataUrl: p.dataUrl, mime: p.mime, durationMs: p.durationMs,
     ...replyFields() };
   await pushChatItem(item);
 }
+/* Teclado virtual: o iOS ignora interactive-widget e não encolhe o layout;
+   o painel acompanha o visualViewport (altura e deslocamento) para o campo
+   de texto ficar acima do teclado. No Android (resizes-content) vira no-op. */
+let chatVVBound = false;
+function chatViewportFit() {
+  const p = $("chatPanel"), vv = window.visualViewport;
+  if (!p || p.hidden || !vv) return;
+  if (vv.scale && Math.abs(vv.scale - 1) > 0.01) return; /* pinça-zoom: não redimensiona */
+  const box = $("chatMessages");
+  const stick = box && chatNearBottom(box, 80);
+  p.style.setProperty("--chat-vh", Math.round(vv.height) + "px");
+  p.style.setProperty("--chat-top", Math.max(0, Math.round(vv.offsetTop)) + "px");
+  p.classList.toggle("kb-open", vv.height < window.innerHeight * 0.8);
+  if (stick && box) box.scrollTop = box.scrollHeight;
+}
 function openChat() {
-  $("chatPanel").hidden = false; renderChat(); markChatSeen();
+  if (!$("chatPanel").hidden) { chatScrollBottom(); return; }
+  $("chatPanel").hidden = false;
+  if (window.visualViewport && !chatVVBound) {
+    chatVVBound = true;
+    visualViewport.addEventListener("resize", chatViewportFit);
+    visualViewport.addEventListener("scroll", chatViewportFit);
+  }
+  chatViewportFit();
+  chatRenderKey = ""; renderChat(); chatScrollBottom(); markChatSeen();
   history.pushState({ chat: true }, "");
-  setTimeout(() => $("chatInput").focus(), 60);
+  /* Só foca sozinho com teclado físico: no celular o teclado cobriria metade
+     das mensagens logo ao abrir (e o iOS nem abre fora de um toque). */
+  if (window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches)
+    setTimeout(() => $("chatInput").focus(), 60);
 }
 function closeChat(fromPop) {
   cancelReply(); recCancel();
   if (!voice.paused) voice.pause();
   $("chatAttachMenu").hidden = true;
+  $("chatPhotoViewer").hidden = true;
   $("chatPanel").hidden = true;
-  if (!fromPop && history.state && history.state.chat) history.back();
+  const p = $("chatPanel");
+  p.style.removeProperty("--chat-vh"); p.style.removeProperty("--chat-top"); p.classList.remove("kb-open");
+  if (!fromPop && history.state && history.state.chat) { overlayPopSkip++; history.back(); }
 }
 function isInAppBrowser() {
   return /WhatsApp|Instagram|FBAN|FBAV|FB_IAB|FBIOS|Messenger|Line\/|MicroMessenger/i
     .test(navigator.userAgent || "");
 }
+let authBackupTimer = null;
 function onAuth(email, ok) {
   authorized = !!ok;
   email = String(email || "").trim().toLowerCase();
@@ -1678,13 +2145,15 @@ function onAuth(email, ok) {
   const gateMsg = $("gateMsg");
   if (authorized) {
     profile.role = String(email || "").trim().toLowerCase() === "santoslenara71@gmail.com" ? "Lenara" : "Vitor";
-    saveProfile();
+    saveProfile().catch(() => {}); // IndexedDB indisponível não pode travar a entrada
     if (gateMsg) gateMsg.textContent = "Bem-vindo(a), " + profile.role + " 🌻";
     render(); renderChat();
-    setTimeout(() => backupAutomatico(email), 8000); // espera o sync assentar
+    clearTimeout(authBackupTimer); // trocar de conta não agenda backup duplicado
+    authBackupTimer = setTimeout(() => backupAutomatico(email), 8000); // espera o sync assentar
   } else {
     /* Limpa só o perfil errado; fotos/textos locais NÃO são apagados. */
-    if (profile.role) { profile.role = null; saveProfile(); }
+    clearTimeout(authBackupTimer);
+    if (profile.role) { profile.role = null; saveProfile().catch(() => {}); }
     try { localStorage.removeItem("galeria-perfil"); } catch (e) {}
     const pc = $("profileCurrent");
     if (pc) pc.textContent = email
@@ -1708,20 +2177,47 @@ function syncStatus(text, seal) {
     ? "sincronizado entre vocês" : "aguardando configuração";
 }
 async function applyRemoteCore(remote) {
-  if (!remote || !remote.id) return;
+  if (!remote || !remote.id) return false;
   const local = items.find((i) => i.id === remote.id);
-  if (local && (local.updatedAt || 0) > (remote.updatedAt || 0)) return;
-  const merged = { ...(local || {}), ...remote, pendingSync: false };
+  if (local && (local.updatedAt || 0) > (remote.updatedAt || 0)) return false;
+  /* v57: mesmo item, mesma versão e nada novo → não regrava no IndexedDB
+     (cada abertura do app recebia TODAS as fotos de novo do snapshot inicial). */
+  if (local && !local.pendingSync && remote.updatedAt && local.updatedAt === remote.updatedAt &&
+      (!remote.dataUrl || local.dataUrl) && !!local.deleted === !!remote.deleted) return false;
+  /* v57: eco da própria gravação (mesma versão) não tira o item da fila;
+     quem limpa pendingSync é o flush, depois que a nuvem confirma. */
+  const keepPending = !!(local && local.pendingSync && (local.updatedAt || 0) >= (remote.updatedAt || 0));
+  const merged = { ...(local || {}), ...remote, pendingSync: keepPending };
   if (local && local.dataUrl && !merged.dataUrl) merged.dataUrl = local.dataUrl;
   if (local && local.blob && !merged.blob) merged.blob = local.blob;
   if (merged.type === "chat" && merged.dataUrl) merged.mediaSynced = true;
   if (local) Object.assign(local, merged); else items.push(merged);
   await idbPut(merged);
+  return true;
 }
-async function applyRemote(remote) { await applyRemoteCore(remote); render(); renderChat(); }
+async function applyRemote(remote) { if (await applyRemoteCore(remote)) { render(); renderChat(); } }
+/* v57: um render por snapshot, e só se algo mudou; chat sozinho não
+   redesenha a galeria inteira. Erro de gravação local (ex.: sem espaço
+   no iPhone) não interrompe o resto do lote e é avisado pelo sync. */
 async function applyRemoteBatch(list) {
-  for (const remote of list || []) await applyRemoteCore(remote);
-  render(); renderChat();
+  let changedChat = false, changedOther = false, incomingChat = false, firstErr = null;
+  for (const remote of list || []) {
+    try {
+      if (!(await applyRemoteCore(remote))) continue;
+      if (remote.type === "chat") {
+        changedChat = true;
+        if (remote.author && remote.author !== profile.role) incomingChat = true;
+      } else changedOther = true;
+    } catch (e) { firstErr = firstErr || e; }
+  }
+  if (changedOther) { render(); renderChat(); }
+  else if (changedChat) { renderChat(); updateChatBadge(); updateNotifBadge(); }
+  /* chat aberto e na tela: mensagem nova já conta como vista (✓✓ do outro lado) */
+  if (incomingChat && !document.hidden) {
+    const cp = $("chatPanel");
+    if (cp && !cp.hidden && authorized) markChatSeen();
+  }
+  if (firstErr) throw firstErr;
 }
 
 
@@ -1816,7 +2312,7 @@ function closeNotif(fromPop) {
   const panel = $("notifPanel");
   if (!panel || panel.hidden) return;
   panel.hidden = true;
-  if (!fromPop && history.state && history.state.notif) history.back();
+  if (!fromPop && history.state && history.state.notif) { overlayPopSkip++; history.back(); }
   updateNotifBadge();
 }
 
@@ -1824,16 +2320,29 @@ function closeNotif(fromPop) {
    Só chama se notifyEmailUrl estiver preenchida no firebase-config.js.
    Manda apenas o token de login + o tipo: nenhum conteúdo da galeria.
    Quem decide destinatário e anti-spam é o script (apps-script/Code.gs). */
+/* v57: fetch com prazo (AbortController) e keepalive — o aviso não fica
+   pendurado em rede ruim e não é cortado se o PWA for para o fundo
+   logo depois de publicar (iOS suspende a página). */
+function fetchComPrazo(url, opts, ms) {
+  const ctrl = window.AbortController ? new AbortController() : null;
+  const t = ctrl ? setTimeout(() => ctrl.abort(), ms) : 0;
+  return fetch(url, ctrl ? { ...opts, signal: ctrl.signal } : opts).finally(() => clearTimeout(t));
+}
+function comPrazo(p, ms) {
+  return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
+}
 async function notifyPartnerEmail(type) {
   try {
     const url = (window.GALERIA_FIREBASE || {}).notifyEmailUrl || "";
     if (!url || !authorized || !galeriaPrefs().email || !window.GaleriaSync || !GaleriaSync.getIdToken) return;
-    const idToken = await GaleriaSync.getIdToken();
-    fetch(url, {
-      method: "POST", mode: "no-cors",
+    if (navigator.onLine === false) return;
+    const idToken = await comPrazo(GaleriaSync.getIdToken(), 15000);
+    if (!idToken) return;
+    fetchComPrazo(url, {
+      method: "POST", mode: "no-cors", keepalive: true,
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify({ idToken, type }),
-    }).catch(() => {});
+    }, 20000).catch(() => {});
   } catch (e) { /* e-mail é extra: nunca quebra o app */ }
 }
 
@@ -1846,9 +2355,10 @@ async function notifyPartnerEmail(type) {
    Se passar do teto, reduz: sem dataUrl (fica thumb), depois sem thumb. */
 const BACKUP_MAX_BYTES = 8 * 1024 * 1024;
 function backupPayload(nivel) {
-  const list = items.filter((i) => !i.deleted).map((i) => {
+  const list = items.filter((i) => !i.deleted && (!isStory(i) || storyAlive(i)) && i.mediaType !== "video").map((i) => {
     const o = { ...i };
-    delete o.blob; delete o.pendingSync; delete o.syncState;
+    delete o.blob; delete o._objUrl; delete o.srcUrl; delete o.localOnly; delete o.syncAttempts;
+    delete o.pendingSync; delete o.syncState;
     delete o.syncNextRetryAt; delete o.syncLastErrorCode; delete o.mediaSynced;
     if (nivel >= 1) delete o.dataUrl;
     if (nivel >= 2) delete o.thumb;
@@ -1860,33 +2370,46 @@ function backupPayload(nivel) {
     reduzido: nivel, items: list,
   };
 }
+/* v57: uma tentativa por vez (onAuth pode disparar 2x), marca de "feito"
+   só depois do envio (falha de rede tenta no próximo login), prazo de
+   90 s e sem rodar offline. */
+let backupEmAndamento = false;
 async function backupAutomatico(email) {
+  if (backupEmAndamento) return;
+  const chave = "galeria-backup-login-" + email;
   try {
     const url = (window.GALERIA_FIREBASE || {}).notifyEmailUrl || "";
     if (!url || !authorized || !window.GaleriaSync || !GaleriaSync.getIdToken) return;
-    const chave = "galeria-backup-login-" + email;
-    try { if (sessionStorage.getItem(chave)) return; sessionStorage.setItem(chave, "1"); } catch (e) {}
+    if (navigator.onLine === false) return;
+    try { if (sessionStorage.getItem(chave)) return; } catch (e) {}
+    backupEmAndamento = true;
     let json = "";
     for (let nivel = 0; nivel <= 2; nivel++) {
       json = JSON.stringify(backupPayload(nivel));
       if (new Blob([json]).size <= BACKUP_MAX_BYTES) break;
       if (nivel === 2) return; // nem reduzido cabe: não manda nada parcial silencioso
     }
-    const idToken = await GaleriaSync.getIdToken();
-    await fetch(url, {
+    const idToken = await comPrazo(GaleriaSync.getIdToken(), 15000);
+    if (!idToken) return;
+    await fetchComPrazo(url, {
       method: "POST", mode: "no-cors",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify({ idToken, type: "backup", backup: json }),
-    });
+    }, 90000);
+    try { sessionStorage.setItem(chave, "1"); } catch (e) {}
   } catch (e) { /* backup é extra: nunca quebra o login/app */ }
+  finally { backupEmAndamento = false; }
 }
 
 /* ---------------- Foto de perfil: arrastar/zoom, 320px (v22) ---------------- */
 let crop = null;
 function openCrop(file) {
+  if (file && file.type && !/^image\//i.test(file.type)) { snackbar("Escolha uma imagem para a foto de perfil."); return; }
   const url = URL.createObjectURL(file);
   const img = new Image();
   img.onload = () => {
+    const reopen = !!crop;
+    if (crop) URL.revokeObjectURL(crop.url); // escolher outra foto sem fechar: solta a anterior
     crop = { img, url, scale: 1, x: 0, y: 0 };
     const box = $("cropBox"), el = $("cropImg");
     el.src = url;
@@ -1894,7 +2417,7 @@ function openCrop(file) {
     $("sheetBackdrop").hidden = false;
     $("cropSheet").hidden = false;
     requestAnimationFrame(() => layoutCrop(true));
-    history.pushState({ crop: true }, "");
+    if (!reopen) history.pushState({ crop: true }, "");
   };
   img.onerror = () => { URL.revokeObjectURL(url); snackbar("Não consegui abrir essa imagem."); };
   img.src = url;
@@ -1920,19 +2443,28 @@ function closeCrop(fromPop) {
   $("sheetBackdrop").hidden = true;
   if (crop) URL.revokeObjectURL(crop.url);
   crop = null;
-  if (!fromPop && history.state && history.state.crop) history.back();
+  if (!fromPop && history.state && history.state.crop) { overlayPopSkip++; history.back(); }
 }
 async function saveCrop() {
-  if (!crop || !profile.role) return;
-  const { box, base } = cropBase();
-  const s = base * crop.scale;
-  const canvas = document.createElement("canvas");
-  canvas.width = 320; canvas.height = 320;
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#fff8e6"; ctx.fillRect(0, 0, 320, 320);
-  ctx.drawImage(crop.img,
-    -crop.x / s, -crop.y / s, box / s, box / s, 0, 0, 320, 320);
-  const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+  if (!crop || crop.saving) return; // toque duplo no Salvar
+  if (!profile.role) { snackbar("Entre na conta antes de trocar a foto."); return; }
+  crop.saving = true;
+  let dataUrl;
+  try {
+    const { box, base } = cropBase();
+    const s = base * crop.scale;
+    const canvas = document.createElement("canvas");
+    canvas.width = 320; canvas.height = 320;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff8e6"; ctx.fillRect(0, 0, 320, 320);
+    ctx.drawImage(crop.img,
+      -crop.x / s, -crop.y / s, box / s, box / s, 0, 0, 320, 320);
+    dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+  } catch (e) {
+    crop.saving = false;
+    snackbar("Não consegui recortar essa foto. Tente outra.");
+    return;
+  }
   const id = "profile-" + profile.role;
   let item = items.find((i) => i.id === id);
   if (!item) { item = { ...baseItem("profile"), id }; items.push(item); }
@@ -1941,26 +2473,75 @@ async function saveCrop() {
     caption: "", text: "", deleted: false,
     updatedAt: Date.now(), pendingSync: true,
   });
-  await idbPut(item);
+  try { await idbPut(item); } catch (e) { /* fica na memória e sobe no sync */ }
   closeCrop(); render(); renderChat(); vibrate(20);
   snackbar("Foto de perfil atualizada 🌻 sincronizando…");
   if (window.GaleriaSync) GaleriaSync.flush();
 }
 function setupCrop() {
   const box = $("cropBox");
-  let drag = null;
+  /* v57: um dedo arrasta, dois dedos fazem pinça (zoom). Antes o 2º dedo
+     reiniciava o arrasto e a foto pulava; pointercancel/lostpointercapture
+     (iOS ao rolar/gesto do sistema) também zeram o estado. */
+  const ptrs = new Map();
+  let drag = null, pinch = null;
+  const zoomAround = (scale, cx, cy) => {
+    const { base } = cropBase();
+    const ix = (cx - crop.x) / (base * crop.scale);
+    const iy = (cy - crop.y) / (base * crop.scale);
+    crop.scale = Math.min(3, Math.max(1, scale));
+    crop.x = cx - ix * base * crop.scale;
+    crop.y = cy - iy * base * crop.scale;
+    $("cropZoom").value = String(crop.scale);
+    layoutCrop(false);
+  };
+  const startGesture = () => {
+    const pts = [...ptrs.values()];
+    drag = null; pinch = null;
+    if (pts.length === 1) drag = { x: pts[0].x - crop.x, y: pts[0].y - crop.y };
+    else if (pts.length >= 2) {
+      const r = box.getBoundingClientRect();
+      pinch = {
+        d: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1,
+        scale: crop.scale,
+        cx: (pts[0].x + pts[1].x) / 2 - r.left, cy: (pts[0].y + pts[1].y) / 2 - r.top,
+      };
+    }
+  };
   box.addEventListener("pointerdown", (e) => {
     if (!crop) return;
-    drag = { x: e.clientX - crop.x, y: e.clientY - crop.y };
-    box.setPointerCapture(e.pointerId);
+    e.preventDefault();
+    if (e.isPrimary) ptrs.clear(); // novo gesto: descarta dedos "presos" de antes
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { box.setPointerCapture(e.pointerId); } catch (err) {}
+    startGesture();
   });
   box.addEventListener("pointermove", (e) => {
-    if (!drag || !crop) return;
-    crop.x = e.clientX - drag.x; crop.y = e.clientY - drag.y;
-    layoutCrop(false);
+    if (!crop || !ptrs.has(e.pointerId)) return;
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && ptrs.size >= 2) {
+      const pts = [...ptrs.values()];
+      const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
+      zoomAround(pinch.scale * d / pinch.d, pinch.cx, pinch.cy);
+    } else if (drag) {
+      crop.x = e.clientX - drag.x; crop.y = e.clientY - drag.y;
+      layoutCrop(false);
+    }
   });
-  ["pointerup", "pointercancel"].forEach((ev) =>
-    box.addEventListener(ev, () => { drag = null; }));
+  const endPtr = (e) => {
+    if (!ptrs.delete(e.pointerId)) return;
+    if (crop && ptrs.size) startGesture(); else { drag = null; pinch = null; }
+  };
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach((ev) =>
+    box.addEventListener(ev, endPtr));
+  box.addEventListener("gesturestart", (e) => e.preventDefault()); // iOS: pinça não dá zoom na página
+  /* Mac/PC: roda do mouse ou pinça do trackpad também dá zoom. */
+  box.addEventListener("wheel", (e) => {
+    if (!crop) return;
+    e.preventDefault();
+    const r = box.getBoundingClientRect();
+    zoomAround(crop.scale * Math.exp(-e.deltaY / 300), e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
   $("cropZoom").addEventListener("input", (e) => {
     if (!crop) return;
     const { box: size, base } = cropBase();
@@ -2176,7 +2757,7 @@ function closeMapSheet(fromPop) {
   $("mapBackdrop").hidden = true;
   const frame = $("mapFrame");
   frame.removeAttribute("src"); delete frame.dataset.src;
-  if (!fromPop && history.state && history.state.map) history.back();
+  if (!fromPop && history.state && history.state.map) { overlayPopSkip++; history.back(); }
 }
 function confirmMapPlace() {
   if (!mapState || !mapState.query) return;
@@ -2264,7 +2845,7 @@ function bind() {
   $("chatRecPlay").addEventListener("click", () => {
     if (!recPreview) return;
     if (voiceId === "preview" && !voice.paused) { voice.pause(); return; }
-    voice.src = recPreview.dataUrl; voiceId = "preview";
+    setVoiceSrc(recPreview.dataUrl); voiceId = "preview";
     voice.play().catch(() => snackbar("Não consegui tocar a prévia."));
   });
   $("chatPhotoClose").addEventListener("click", () => { $("chatPhotoViewer").hidden = true; });
@@ -2273,6 +2854,7 @@ function bind() {
   });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && rec && rec.state === "recording") stopRecording();
+    if (!document.hidden && !$("chatPanel").hidden) { renderChat(); markChatSeen(); }
   });
   $("chatForm").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -2389,12 +2971,16 @@ function bind() {
   });
 
   // Gestos lightbox: deslizar troca, p/ baixo fecha, toque duplo amplia
-  let startX = 0, startY = 0, lastTap = 0;
+  let startX = 0, startY = 0, lastTap = 0, lbMulti = false;
   const lb = $("lightbox");
   lb.addEventListener("touchstart", (e) => {
+    if (e.touches.length > 1) { lbMulti = true; return; }
+    lbMulti = false;
     startX = e.changedTouches[0].clientX; startY = e.changedTouches[0].clientY;
   }, { passive: true });
   lb.addEventListener("touchend", (e) => {
+    // pinça (2 dedos) não é swipe; com a foto ampliada o gesto é só para olhar
+    if (lbMulti) { if (!e.touches.length) lbMulti = false; return; }
     if ($("lbImg").classList.contains("zoomed")) return;
     const dx = e.changedTouches[0].clientX - startX;
     const dy = e.changedTouches[0].clientY - startY;
@@ -2406,27 +2992,75 @@ function bind() {
       closeLightbox();
     }
   }, { passive: true });
-  $("lbImg").addEventListener("click", () => {
+  $("lbImg").addEventListener("click", (e) => {
     const now = Date.now();
-    if (now - lastTap < 320) $("lbImg").classList.toggle("zoomed");
-    lastTap = now;
+    if (now - lastTap < 320) {
+      const img = $("lbImg");
+      // v57: amplia em volta do ponto tocado (antes sempre no centro)
+      if (!img.classList.contains("zoomed")) {
+        const r = img.getBoundingClientRect();
+        if (r.width && r.height && e.clientX) {
+          const ox = Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width) * 100));
+          const oy = Math.max(0, Math.min(100, ((e.clientY - r.top) / r.height) * 100));
+          img.style.transformOrigin = ox.toFixed(1) + "% " + oy.toFixed(1) + "%";
+        }
+      }
+      img.classList.toggle("zoomed");
+      lastTap = 0;
+    } else lastTap = now;
   });
 
   // Story: toque navega, deslizar p/ baixo fecha, segurar pausa
   $("storyClose").addEventListener("click", () => closeStory());
-  $("storyNextZone").addEventListener("click", nextStory);
-  $("storyPrevZone").addEventListener("click", prevStory);
+  // v57: segurar pausa (como prometido no comentário); o toque que solta não avança
+  let storyHoldTimer = null, storyHeld = false, storySwallowClick = false;
+  $("storyNextZone").addEventListener("click", () => { if (storySwallowClick) { storySwallowClick = false; return; } nextStory(); });
+  $("storyPrevZone").addEventListener("click", () => { if (storySwallowClick) { storySwallowClick = false; return; } prevStory(); });
   $("storyDelete").addEventListener("click", async () => {
     const s = storyList[storyIndex]; if (!s) return;
     closeStory();
     await deleteItem(s, "Apagar este story?");
   });
-  let storyStartY = 0;
+  let storyStartY = 0, storyStartX = 0;
   const sv = $("storyViewer");
-  sv.addEventListener("touchstart", (e) => { storyStartY = e.changedTouches[0].clientY; }, { passive: true });
-  sv.addEventListener("touchend", (e) => {
-    if (e.changedTouches[0].clientY - storyStartY > 90) closeStory();
+  const storyRelease = () => {
+    clearTimeout(storyHoldTimer); storyHoldTimer = null;
+    if (storyHeld) {
+      storyHeld = false; resumeStory();
+      storySwallowClick = true; setTimeout(() => { storySwallowClick = false; }, 450);
+      return true;
+    }
+    return false;
+  };
+  sv.addEventListener("touchstart", (e) => {
+    storyStartY = e.changedTouches[0].clientY; storyStartX = e.changedTouches[0].clientX;
+    if (e.target.closest && e.target.closest("#storyClose, #storyDelete")) return;
+    clearTimeout(storyHoldTimer);
+    storyHoldTimer = setTimeout(() => { storyHeld = true; pauseStory(); }, 230);
   }, { passive: true });
+  sv.addEventListener("touchmove", (e) => {
+    const t = e.changedTouches[0];
+    if (!storyHeld && (Math.abs(t.clientY - storyStartY) > 12 || Math.abs(t.clientX - storyStartX) > 12)) {
+      clearTimeout(storyHoldTimer); storyHoldTimer = null;
+    }
+  }, { passive: true });
+  sv.addEventListener("touchend", (e) => {
+    const dy = e.changedTouches[0].clientY - storyStartY;
+    const dx = e.changedTouches[0].clientX - storyStartX;
+    const wasHeld = storyRelease();
+    // limiar de direção: só fecha se o gesto for de fato para baixo
+    if (dy > 90 && Math.abs(dy) > Math.abs(dx) * 1.2) { closeStory(); return; }
+    if (!wasHeld && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      storySwallowClick = true; setTimeout(() => { storySwallowClick = false; }, 450);
+      if (dx < 0) nextStory(); else prevStory();
+    }
+  }, { passive: true });
+  sv.addEventListener("touchcancel", storyRelease, { passive: true });
+  sv.addEventListener("contextmenu", (e) => e.preventDefault());
+  document.addEventListener("visibilitychange", () => {
+    if ($("storyViewer").hidden) return;
+    if (document.hidden) pauseStory(); else if (!storyHeld) resumeStory();
+  });
 
   // Arrastar folha p/ baixo fecha
   let sheetStartY = null;
@@ -2441,14 +3075,20 @@ function bind() {
   });
 
   window.addEventListener("popstate", () => {
+    // Câmera retrô aberta por cima: o "voltar" fecha só a câmera (e o voltar
+    // que a própria câmera faz ao fechar é ignorado aqui).
+    if (window.GaleriaCamera && typeof window.GaleriaCamera.handlePop === "function" &&
+      window.GaleriaCamera.handlePop()) return;
+    // v57: o history.back() feito pelo botão ✕ do lightbox/story já fechou o painel; não fecha outro por engano
+    if (overlayPopSkip > 0) { overlayPopSkip--; return; }
     if (!$("mapSheet").hidden) closeMapSheet(true);
     else if (!$("postMenuSheet").hidden) closePostMenu(true);
     else if (!$("cfgPanel").hidden) closeCfg(true);
     else if (!$("notifPanel").hidden) closeNotif(true);
     else if (!$("cropSheet").hidden) closeCrop(true);
     else if (!$("chatPanel").hidden) closeChat(true);
-    else if (!$("storyViewer").hidden) closeStory(true);
-    else if (!$("lightbox").hidden) closeLightbox(true);
+    else if (!$("storyViewer").hidden) { if (!(history.state && history.state.story)) closeStory(true); }
+    else if (!$("lightbox").hidden) { if (!(history.state && history.state.lightbox)) closeLightbox(true); }
     else if (!$("profileSheet").hidden) closeProfile(true);
     else if (!$("publishSheet").hidden) closeSheet(true);
   });
@@ -2470,7 +3110,7 @@ function setView(v) {
     $("tabHome").classList.toggle("active", v === "home");
     $("tabSearch").classList.toggle("active", v === "search");
     $("tabProfile").classList.toggle("active", v === "profile");
-    render();
+    renderNow(); // síncrono: a View Transition fotografa o DOM novo
   };
   vibrate(8);
   if (view === v) { apply(); return; }
@@ -2478,21 +3118,57 @@ function setView(v) {
 }
 
 
-/* v18: versão nova do service worker recarrega a página UMA vez
-   (trava em sessionStorage para nunca entrar em loop). */
+/* v18/v57: versão nova do service worker recarrega a página de forma
+   controlada: espera o usuário terminar (publicando, câmera, chat com texto,
+   digitando) e nunca entra em loop (trava com horário em sessionStorage, que
+   libera de novo depois de 1 min — antes ficava travada a sessão inteira e o
+   PWA aberto por dias misturava página velha com SW novo). */
+function swUserBusy() {
+  try {
+    if (document.querySelector(".dazz-cam")) return true;
+    const open = (id) => { const el = $(id); return !!(el && !el.hidden); };
+    if (open("publishSheet") || open("cropSheet") || open("profileSheet") || open("mapSheet")) return true;
+    const a = document.activeElement;
+    if (a && (a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && /^(text|search|email|url|tel|)$/i.test(a.type || ""))) && a.value) return true;
+    if (open("chatPanel")) { const t = document.querySelector("#chatPanel textarea, #chatPanel input[type=text]"); if (t && t.value) return true; }
+  } catch (e) {}
+  return false;
+}
 function registerServiceWorker(path) {
   if (!("serviceWorker" in navigator)) return;
-  const hadController = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (!hadController) return; // primeira instalação: sem recarga
+  let hadController = !!navigator.serviceWorker.controller;
+  let waitTimer = null;
+  const reloadNow = () => {
     try {
-      if (sessionStorage.getItem("galeria-sw-reloaded") === "1") return;
-      sessionStorage.setItem("galeria-sw-reloaded", "1");
+      const last = Number(sessionStorage.getItem("galeria-sw-reloaded-at") || 0);
+      if (Date.now() - last < 60000) return; // proteção contra loop
+      sessionStorage.setItem("galeria-sw-reloaded-at", String(Date.now()));
     } catch (e) {}
     location.reload();
+  };
+  const tryReload = () => {
+    if (document.hidden || !swUserBusy()) { clearInterval(waitTimer); waitTimer = null; reloadNow(); }
+  };
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadController) { hadController = true; return; } // primeira instalação: sem recarga
+    if (waitTimer) return;
+    if (!swUserBusy()) { reloadNow(); return; }
+    try { snackbar("Nova versão do app pronta 🌻 Atualiza assim que você terminar.", 5000); } catch (e) {}
+    waitTimer = setInterval(tryReload, 3000);
+    document.addEventListener("visibilitychange", tryReload);
   });
   navigator.serviceWorker.register(path, { updateViaCache: "none" })
-    .then((reg) => { if (reg.update) reg.update().catch(() => {}); })
+    .then((reg) => {
+      if (reg.update) reg.update().catch(() => {});
+      /* PWA do iPhone/Android fica dias aberto: procura versão nova ao
+         voltar para o app (no máximo a cada 30 min). */
+      let lastCheck = Date.now();
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden || Date.now() - lastCheck < 1800000) return;
+        lastCheck = Date.now();
+        if (navigator.onLine !== false && reg.update) reg.update().catch(() => {});
+      });
+    })
     .catch(() => {});
 }
 /* Botão “Atualizar app (corrige tela antiga)”: limpa cache do service
@@ -2520,7 +3196,7 @@ async function updateApp() {
       await Promise.all(regs.map((r) => r.unregister()));
     }
   } catch (e) {}
-  try { sessionStorage.setItem("galeria-sw-reloaded", "1"); } catch (e) {}
+  try { sessionStorage.setItem("galeria-sw-reloaded-at", String(Date.now())); } catch (e) {}
   location.reload();
 }
 
@@ -2531,7 +3207,8 @@ function setupPullRefresh() {
   if (!box) return;
   let startY = null, pulling = false, dist = 0, refreshing = false;
   const THRESHOLD = 78;
-  const reset = () => { pulling = false; dist = 0; box.style.transform = ""; box.classList.remove("ready"); };
+  let lastReady = null;
+  const reset = () => { pulling = false; dist = 0; lastReady = null; box.style.transform = ""; flower.style.transform = ""; box.classList.remove("ready", "pulling"); };
   document.addEventListener("touchstart", (e) => {
     if (refreshing || !authorized || window.scrollY > 2) { startY = null; return; }
     if (!$("chatPanel").hidden || !$("lightbox").hidden || !$("storyViewer").hidden ||
@@ -2539,26 +3216,37 @@ function setupPullRefresh() {
         !$("notifPanel").hidden || !$("cropSheet").hidden) { startY = null; return; }
     startY = e.changedTouches[0].clientY; pulling = false; dist = 0;
   }, { passive: true });
+  /* v57: touchmove PASSIVO. Um listener não-passivo no document fazia toda
+     rolagem esperar a thread principal (jank no Android). O overscroll do
+     navegador já está desligado no CSS (html/body overscroll-behavior-y:none),
+     então não precisamos de preventDefault. */
   document.addEventListener("touchmove", (e) => {
     if (startY === null || refreshing) return;
     dist = e.changedTouches[0].clientY - startY;
     if (dist > 12 && window.scrollY <= 2) {
-      pulling = true;
+      if (!pulling) { pulling = true; box.classList.add("pulling"); }
       const shown = Math.min(96, dist * 0.55);
       box.style.transform = "translate(-50%," + shown + "px)";
       flower.style.transform = "rotate(" + (dist * 2.2) + "deg) scale(" + Math.min(1.25, 0.8 + dist / 220) + ")";
       const ready = dist >= THRESHOLD;
-      box.classList.toggle("ready", ready);
-      text.textContent = ready ? "Solte para atualizar 🌻" : "Puxe para atualizar";
-      if (e.cancelable) e.preventDefault();
-    } else if (dist < -8) { startY = null; reset(); }
-  }, { passive: false });
+      if (ready !== lastReady) {
+        lastReady = ready;
+        box.classList.toggle("ready", ready);
+        text.textContent = ready ? "Solte para atualizar 🌻" : "Puxe para atualizar";
+      }
+    } else if (dist < -8 || (pulling && window.scrollY > 2)) { startY = null; reset(); }
+  }, { passive: true });
+  document.addEventListener("touchcancel", () => {
+    if (startY === null || refreshing) return;
+    startY = null; reset();
+  }, { passive: true });
   document.addEventListener("touchend", async () => {
     if (startY === null) return;
     const should = pulling && dist >= THRESHOLD;
     startY = null;
     if (!should) { reset(); return; }
     refreshing = true;
+    box.classList.remove("pulling");
     box.classList.add("refreshing");
     box.style.transform = "translate(-50%,72px)";
     text.textContent = "Atualizando…";
@@ -2566,7 +3254,7 @@ function setupPullRefresh() {
     try {
       if ("serviceWorker" in navigator) {
         const reg = await navigator.serviceWorker.getRegistration();
-        if (reg && reg.update) await reg.update();
+        if (reg && reg.update && navigator.onLine !== false) reg.update().catch(() => {});
       }
       items = await idbAll();
       purgeExpiredStories();
@@ -2630,7 +3318,7 @@ syncStatus=function(text,seal){ _syncStatus(text,seal);
   else if(/enviando|publicando/i.test(text||"")) island("⬆️",text);
 };
 const _snackbar=snackbar;
-snackbar=function(msg){ _snackbar(msg);
+snackbar=function(msg,ms){ _snackbar(msg,ms); /* v57: repassa a duração (erros longos sumiam em 4 s) */
   if(/publicado|mensagem|curt|coment|story|atualizado/i.test(msg||"")) island("🌻",msg);
 };
 /* Som ambiente v31: faixas completas de bibliotecas públicas (CC BY), streaming, sem Spotify.
@@ -2744,16 +3432,23 @@ async function toggleGroupFlag(p, flag, value, extra) {
 function carouselEl(p) {
   const wrap = document.createElement("div"); wrap.className = "carousel";
   const track = document.createElement("div"); track.className = "carousel-track";
+  const burst = document.createElement("span"); burst.className = "like-burst"; burst.textContent = "🌻";
+  burst.setAttribute("aria-hidden", "true");
   const slides = p._slides;
   slides.forEach((sl) => {
     const d = document.createElement("div"); d.className = "carousel-slide";
     const img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async";
+    img.width = 1080; img.height = 1350;
     img.src = mediaSrc(sl); img.alt = sl.caption || "Foto de Vitor e Lenara";
     let lastTap = 0, timer = null;
     img.addEventListener("click", () => {
       const now = Date.now();
-      if (now - lastTap < 320) { clearTimeout(timer); lastTap = 0; vibrate(18); toggleLike(p, true); }
-      else { lastTap = now; timer = setTimeout(() => openLightbox(sl.id), 330); }
+      if (now - lastTap < 320) {
+        clearTimeout(timer); timer = null; lastTap = 0; vibrate(18);
+        burst.classList.remove("show"); void burst.offsetWidth; burst.classList.add("show");
+        toggleLike(p, true);
+      }
+      else { lastTap = now; clearTimeout(timer); timer = setTimeout(() => { timer = null; if (img.isConnected) openLightbox(sl.id); }, 330); }
     });
     d.appendChild(img); track.appendChild(d);
   });
@@ -2766,13 +3461,36 @@ function carouselEl(p) {
     if (carTick) return; carTick = true;
     requestAnimationFrame(() => { carTick = false;
       const i = Math.min(slides.length - 1, Math.max(0, Math.round(track.scrollLeft / Math.max(1, track.clientWidth))));
+      track._idx = i;
       if (i === carLast) return; carLast = i;
       count.textContent = (i + 1) + "/" + slides.length;
       dotEls.forEach((d, j) => d.classList.toggle("on", j === i));
     });
   }, { passive: true });
-  wrap.append(track, count, dots);
+  wrap.append(track, count, dots, burst);
+  track._idx = 0;
+  wrap.setAttribute("aria-roledescription", "carrossel");
+  wrap.setAttribute("aria-label", slides.length + " fotos");
+  carouselResizeHook();
   return wrap;
+}
+/* v57: ao girar/redimensionar, cada carrossel volta para o slide em que estava (scrollLeft em px ficava no meio) */
+var carouselResizeBound; // var sem valor inicial: carouselEl pode rodar antes desta linha
+function carouselResizeHook() {
+  if (carouselResizeBound) return; carouselResizeBound = true;
+  let t = null;
+  const fix = () => {
+    clearTimeout(t);
+    t = setTimeout(() => {
+      document.querySelectorAll(".carousel-track").forEach((tr) => {
+        const w = tr.clientWidth; if (!w) return;
+        const want = (tr._idx || 0) * w;
+        if (Math.abs(tr.scrollLeft - want) > 2) tr.scrollLeft = want;
+      });
+    }, 120);
+  };
+  window.addEventListener("resize", fix, { passive: true });
+  window.addEventListener("orientationchange", fix, { passive: true });
 }
 /* ---- Perfil IG: bio, destaques, botões ---- */
 function profileItem(author) { return items.find((i) => i.id === "profile-" + author && !i.deleted); }
@@ -2841,9 +3559,12 @@ function openPostMenu(p) {
     b.addEventListener("click", async () => { closePostMenu(); await fn(); });
     list.appendChild(b);
   };
-  row("🔖", p.favorite ? "Remover dos salvos" : "Salvar", async () => {
-    await toggleGroupFlag(p, "favorite", !p.favorite);
-    snackbar(p.favorite ? "Removido dos salvos" : "Salvo 🔖");
+  /* v57: estado capturado ANTES de alternar — em post único, p é o
+     próprio item e a mensagem saía invertida ("Removido" ao salvar) */
+  const wasFav = !!p.favorite, wasArch = !!p.archived, wasPin = !!p.pinned;
+  row("🔖", wasFav ? "Remover dos salvos" : "Salvar", async () => {
+    await toggleGroupFlag(p, "favorite", !wasFav);
+    snackbar(wasFav ? "Removido dos salvos" : "Salvo 🔖");
   });
   row("↗", "Compartilhar", async () => {
     const text = (p.caption || "Vitor & Lenara 🌻") + (p.place ? " · " + p.place : "");
@@ -2853,9 +3574,9 @@ function openPostMenu(p) {
     } catch (e) {}
   });
   if (own) {
-    row("🗄️", p.archived ? "Desarquivar" : "Arquivar", async () => {
-      await toggleGroupFlag(p, "archived", !p.archived);
-      snackbar(p.archived ? "De volta ao feed 🌻" : "Arquivado 🗄️ (Configurações → Arquivados)");
+    row("🗄️", wasArch ? "Desarquivar" : "Arquivar", async () => {
+      await toggleGroupFlag(p, "archived", !wasArch);
+      snackbar(wasArch ? "De volta ao feed 🌻" : "Arquivado 🗄️ (Configurações → Arquivados)");
     });
     row("🙈", p.hideLikes ? "Reexibir número de curtidas" : "Ocultar número de curtidas", async () => {
       await toggleGroupFlag(p, "hideLikes", !p.hideLikes);
@@ -2882,12 +3603,12 @@ function openPostMenu(p) {
       render(); if (window.GaleriaSync) GaleriaSync.flush();
       snackbar(nome ? "Lugar atualizado 📍" : "Lugar removido 📍");
     });
-    row("📌", p.pinned ? "Desafixar do topo" : "Fixar no topo", async () => {
-      if (!p.pinned && groupCarousel(items.filter((i) => i.author === profile.role && i.pinned && !i.deleted && !i.archived)).length >= 3) {
+    row("📌", wasPin ? "Desafixar do topo" : "Fixar no topo", async () => {
+      if (!wasPin && groupCarousel(items.filter((i) => i.author === profile.role && i.pinned && !i.deleted && !i.archived)).length >= 3) {
         snackbar("Máximo de 3 fixados 📌 Desafixe um antes."); return;
       }
-      await toggleGroupFlag(p, "pinned", !p.pinned, { pinnedAt: !p.pinned ? Date.now() : 0 });
-      snackbar(p.pinned ? "Desafixado" : "Fixado no topo 📌");
+      await toggleGroupFlag(p, "pinned", !wasPin, { pinnedAt: !wasPin ? Date.now() : 0 });
+      snackbar(wasPin ? "Desafixado" : "Fixado no topo 📌");
     });
     row("🗑️", "Excluir", async () => {
       if (!confirm("Excluir esta publicação" + (groupOf(p).length > 1 ? " (carrossel inteiro)" : "") + "?")) return;
@@ -2907,7 +3628,7 @@ function closePostMenu(fromPop) {
   $("postMenuSheet").hidden = true;
   if ($("publishSheet").hidden && $("profileSheet").hidden && $("cropSheet").hidden)
     $("sheetBackdrop").hidden = true;
-  if (!fromPop && history.state && history.state.postMenu) history.back();
+  if (!fromPop && history.state && history.state.postMenu) { overlayPopSkip++; history.back(); }
 }
 /* ---- Configurações e atividade ---- */
 function openCfg() {
@@ -2923,7 +3644,7 @@ function openCfg() {
 }
 function closeCfg(fromPop) {
   $("cfgPanel").hidden = true;
-  if (!fromPop && history.state && history.state.cfg) history.back();
+  if (!fromPop && history.state && history.state.cfg) { overlayPopSkip++; history.back(); }
 }
 function renderActivity() {
   const box = $("cfgActivity"); box.innerHTML = "";
@@ -3056,39 +3777,55 @@ document.addEventListener("DOMContentLoaded", () => {
         if (e.isIntersecting) { e.target.classList.add("fx-in"); io.unobserve(e.target); }
       });
     }, { threshold: 0.08, rootMargin: "0px 0px -6% 0px" });
+    /* v57: le todas as posicoes ANTES de escrever classes (antes era
+       ler/escrever alternado = 1 layout forcado por card a cada render). */
     const watch = function (root) {
+      const fresh = [];
       root.querySelectorAll(".post-card,.month-title,.poesia-card,.profile-head")
-        .forEach(function (el) {
-          if (el.classList.contains("fx-reveal")) return;
-          el.classList.add("fx-reveal");
-          /* Anti-flicker: card ja visivel (re-render de like/sync) entra sem animar */
-          if (el.getBoundingClientRect().top < window.innerHeight * 0.94) {
-            el.classList.add("fx-in", "fx-noanim");
-          } else io.observe(el);
-        });
+        .forEach(function (el) { if (!el.classList.contains("fx-reveal")) fresh.push(el); });
+      if (!fresh.length) return;
+      const limit = window.innerHeight * 0.94;
+      const tops = fresh.map(function (el) { return el.getBoundingClientRect().top; });
+      fresh.forEach(function (el, i) {
+        el.classList.add("fx-reveal");
+        /* Anti-flicker: card ja visivel (re-render de like/sync) entra sem animar */
+        if (tops[i] < limit) el.classList.add("fx-in", "fx-noanim");
+        else io.observe(el);
+      });
     };
     watch(document);
     const gallery = document.getElementById("gallery");
     if (gallery && "MutationObserver" in window) {
-      new MutationObserver(function () { watch(gallery); })
-        .observe(gallery, { childList: true, subtree: true });
+      /* subtree: contagem de like etc. dispara muito; junta tudo em 1 rAF */
+      let watchQueued = false;
+      new MutationObserver(function () {
+        if (watchQueued) return; watchQueued = true;
+        requestAnimationFrame(function () { watchQueued = false; watch(gallery); });
+      }).observe(gallery, { childList: true, subtree: true });
     }
   }
 
   /* Parallax: capa e ceu deslizam mais devagar que a rolagem */
-  const layers = [
+  /* v57: no celular (toque) o .sky-art nao tem will-change (v47, memoria
+     de GPU), entao mexer nele a cada frame repinta o fundo de tela cheia.
+     O ceu ja se move pelo .sky-svg (v49, camada propria). So desktop. */
+  const layers = fine ? [
     { el: document.querySelector(".sky-art"), k: 0.03, max: 18, s: 1.08 },
     { el: document.querySelector(".auth-gate-art"), k: 0.04, max: 20, s: 1.1 }
-  ].filter(function (l) { return l.el; });
-  FxSched.add(function (ev) {
-    layers.forEach(function (l) {
-      if (l.el.offsetParent === null && getComputedStyle(l.el).position !== "fixed") return;
-      const d = Math.max(-l.max, Math.min(l.max, ev.y * l.k));
-      if (l._lastD === d) return; l._lastD = d;
-      l.el.style.transform = "scale(" + l.s + ") translateY(" + d + "px)";
+  ].filter(function (l) { return l.el; }) : [];
+  if (layers.length) {
+    FxSched.add(function (ev) {
+      /* leituras primeiro (offsetParent), escritas depois: sem thrash */
+      const vis = layers.map(function (l) { return l.el.offsetParent !== null; });
+      layers.forEach(function (l, i) {
+        if (!vis[i]) return;
+        const d = Math.round(Math.max(-l.max, Math.min(l.max, ev.y * l.k)) * 10) / 10;
+        if (l._lastD === d) return; l._lastD = d;
+        l.el.style.transform = "scale(" + l.s + ") translateY(" + d + "px)";
+      });
     });
-  });
-  FxSched.wake();
+    FxSched.wake();
+  }
 
   if (!fine) return; /* tilt e glow: so desktop com mouse */
 
@@ -3825,7 +4562,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.svg",badge:"../icons/icon-192.svg",tag:"galeria-"+n.id,data:{url:"./"}}); });
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=57",tag:"galeria-"+n.id,data:{url:location.href.split("#")[0]}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();
@@ -3860,7 +4597,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     var sky = document.querySelector(".sky-svg");
-    var docH = 1, lastY = window.scrollY || 0, accDown = 0, accUp = 0, tick = false;
+    var docH = 1, lastY = window.scrollY || 0, accDown = 0, accUp = 0, tick = false, lastSky = "";
     var measure = function () {
       docH = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
     };
@@ -3876,8 +4613,9 @@ document.addEventListener("DOMContentLoaded", () => {
       topBtn.classList.toggle("on", y > 900);
       if (y > 900) flower.style.transform = "rotate(" + (p * 540).toFixed(1) + "deg)";
       if (sky) {
-        sky.style.transform = "translate3d(0," + (-p * 34).toFixed(1) +
+        var skyT = "translate3d(0," + (-p * 34).toFixed(1) +
           "px,0) rotate(" + (p * 5 - 2.5).toFixed(2) + "deg) scale(1.06)";
+        if (skyT !== lastSky) { lastSky = skyT; sky.style.transform = skyT; }
       }
       /* chrome encolhe descendo, volta subindo (com folga anti-tremida) */
       var dy = y - lastY; lastY = y;

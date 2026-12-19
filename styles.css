@@ -119,7 +119,7 @@ main{max-width:980px;margin:0 auto;padding:14px 14px 8px}
 /* ---------- Folha inferior (publicar) ---------- */
 .backdrop{position:fixed;inset:0;background:rgba(5,10,28,.55);z-index:40}
 .sheet{
-  position:fixed;left:0;right:0;bottom:0;z-index:41;max-height:92dvh;overflow:auto;
+  position:fixed;left:0;right:0;bottom:0;z-index:41;max-height:92vh;overflow:auto;
   background:var(--cream);border-radius:26px 26px 0 0;padding:10px 20px calc(20px + env(safe-area-inset-bottom));
   box-shadow:0 -10px 34px rgba(0,0,0,.4);animation:slideUp .24s ease-out;
   max-width:640px;margin:0 auto;
@@ -476,7 +476,7 @@ main{max-width:470px;margin:0 auto;padding:0}
 .auth-gate{background:transparent}
 .auth-gate-art{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0;filter:saturate(1.1);z-index:-2}
 .auth-gate::after{content:"";position:fixed;inset:0;background:linear-gradient(180deg,rgba(20,38,118,.25),rgba(8,16,38,.78));z-index:-1}
-.auth-card{width:min(92vw,400px);max-height:92dvh;overflow-y:auto;display:flex;flex-direction:column;align-items:center;gap:13px;padding:30px 24px;border-radius:32px;background:linear-gradient(150deg,rgba(255,248,230,.20),rgba(20,38,76,.38));backdrop-filter:blur(26px) saturate(190%);-webkit-backdrop-filter:blur(26px) saturate(190%);border:1px solid rgba(255,248,230,.38);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 24px 60px rgba(0,0,0,.45)}
+.auth-card{width:min(92vw,400px);max-height:92vh;overflow-y:auto;display:flex;flex-direction:column;align-items:center;gap:13px;padding:30px 24px;border-radius:32px;background:linear-gradient(150deg,rgba(255,248,230,.20),rgba(20,38,76,.38));backdrop-filter:blur(26px) saturate(190%);-webkit-backdrop-filter:blur(26px) saturate(190%);border:1px solid rgba(255,248,230,.38);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 24px 60px rgba(0,0,0,.45)}
 .auth-logo{font-size:64px;margin:0}
 .auth-card h2{font-family:'Grand Hotel',cursive;font-weight:400;font-size:38px}
 @media (prefers-reduced-transparency:reduce){.glass,.bottom-nav,.sheet,.auth-card,.post{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(20,38,76,.97)!important}}
@@ -1831,7 +1831,7 @@ body{overscroll-behavior-y:none}
 .showcase:not(.sc-live) *{animation-play-state:paused!important}
 .sky-art,.auth-gate-art,.hero-art img{will-change:auto}
 .topbar,.bottom-nav,.sheet,.chat-head,.chat-form{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
-#searchInput,.comment-input,.cfg-search input{font-size:16px}
+#searchInput,.comment-form input,.cfg-search input{font-size:16px}
 .showcase-progress-bar{transform-origin:left;will-change:transform}
 @media (pointer:coarse){.story-ring{animation:none}.showcase-flower{filter:none}}
 
@@ -2053,7 +2053,7 @@ html[data-theme="dark"] .pm-danger{color:#ffcf3f;background:transparent}
 }
 /* v56: botoes de escolha novos como <button> (reset sem mudar rotulos;
    cores claro/escuro seguem as regras v55, mais especificas) */
-button.choice-card{width:100%;font:inherit;color:inherit;-webkit-text-fill-color:currentColor;
+button.choice-card{width:100%;font:inherit;font-weight:800;color:inherit;-webkit-text-fill-color:currentColor;
   text-align:center;-webkit-appearance:none;appearance:none;-webkit-tap-highlight-color:transparent}
 button.choice-card:focus-visible{outline:3px solid #f5b921;outline-offset:2px}
 
@@ -2061,3 +2061,156 @@ button.choice-card:focus-visible{outline:3px solid #f5b921;outline-offset:2px}
 .choice-card-retro{border-color:#f5b921!important;box-shadow:0 0 0 1px #f5b921 inset}
 .choice-card-retro small{display:block;font-size:12px;font-weight:700;opacity:.75}
 .chat-attach-menu button.chat-attach-retro{flex:1;text-align:center;padding:12px 6px;border-radius:14px;background:linear-gradient(145deg,#f7d154,#f5b921);color:#3d2c00;-webkit-text-fill-color:#3d2c00;font:inherit;font-weight:800;cursor:pointer;min-height:44px;border:1px solid #f5b921}
+
+/* ===== v57 subagente 03 ===== */
+/* v57 (subagente 03): duplo toque para curtir não vira zoom/atraso no
+   iOS Safari; rolagem horizontal do carrossel e pinça continuam. */
+.post-media, .carousel-slide img { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.like-burst { z-index: 2; }
+
+/* ===== v57 subagente 04 ===== */
+/* ===== v57 (sub 04): rolagem/efeitos — fluidez iOS/Android ===== */
+/* Barra de progresso do showcase: o JS anima transform:scaleX(p), mas a
+   largura vinha de calc(var(--progress)*100%) com --progress:0 fixo =
+   barra com 0px (invisível) e, sem origem, cresceria do centro. */
+#showcaseBar{width:100%;transform-origin:0 50%;transform:scaleX(0);will-change:auto}
+.showcase.sc-live #showcaseBar{will-change:transform}
+/* Pseudo-elementos não casam com "*": as animações infinitas em ::before/
+   ::after (brilho, halo, sombra, glow do palco) seguiam rodando com o
+   showcase fora da tela, gastando quadro e bateria durante o feed. */
+.showcase:not(.sc-live) *::before,
+.showcase:not(.sc-live) *::after{animation-play-state:paused!important}
+/* will-change só enquanto a cena está perto da viewport (memória de GPU
+   no iOS: camadas de tela cheia presas durante todo o feed). */
+.showcase:not(.sc-live) .showcase-bg,
+.showcase:not(.sc-live) .showcase-word,
+.showcase:not(.sc-live) .showcase-flower,
+.showcase:not(.sc-live) .showcase-flower .sunfx-in,
+.showcase:not(.sc-live) .showcase-act{will-change:auto}
+/* Botão voltar-ao-topo: camada só quando visível */
+.fx49-top .fx49-flower{will-change:auto}
+.fx49-top.on .fx49-flower{will-change:transform}
+/* Pull-to-refresh segue o dedo (sem transition atrasando) */
+.pull-refresh.pulling{transition:none}
+/* Celular: o brilho da flor anima background-position com
+   mix-blend-mode:screen = repintura + mistura a cada quadro. */
+@media (hover:none) and (pointer:coarse){
+  .showcase-flower .sunfx-in::after{animation:none;mix-blend-mode:normal;opacity:0}
+}
+@media (prefers-reduced-motion:reduce){
+  .pull-refresh #pullFlower{transform:none!important}
+}
+
+/* ===== v57 subagente 05 ===== */
+/* ===== v57 · subagente 05 · carrossel, lightbox e stories ===== */
+/* trava a rolagem da página por trás do lightbox/story (iOS rolava o feed ao arrastar) */
+html.lb-lock,html.lb-lock body,html.story-lock,html.story-lock body{overflow:hidden}
+/* lightbox: em telas baixas/paisagem os botões ficavam cortados e inalcançáveis (flex centralizado sem rolagem) */
+.lightbox{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;justify-content:flex-start}
+.lightbox>.lb-figure{margin-top:auto}
+.lightbox>.lb-actions{margin-bottom:auto;padding-bottom:env(safe-area-inset-bottom)}
+.lightbox>.lb-close{position:fixed;z-index:2}
+.lb-figure img{-webkit-user-drag:none}
+/* story: zonas de toque cobriam metade do ✕ em iPhone com notch; respeita a área segura */
+.story-viewer{overscroll-behavior:contain;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.story-zone{top:calc(90px + env(safe-area-inset-top));bottom:calc(90px + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
+/* segurar para pausar não abre o menu "Salvar imagem" do iOS */
+.story-media img,.story-media video{-webkit-touch-callout:none;-webkit-user-drag:none;pointer-events:none}
+.story-ring video{pointer-events:none}
+.carousel-slide img{-webkit-user-drag:none}
+@media (prefers-reduced-motion:reduce){.lb-figure img{transition:none}}
+
+/* ===== v57 subagente 06 ===== */
+/* ===== v57 · Chat (subagente 06) ===== */
+/* Painel segue o visualViewport (JS define --chat-vh/--chat-top); sem JS = 100dvh */
+#chatPanel{top:var(--chat-top,0px);bottom:auto;height:var(--chat-vh,100dvh);max-height:var(--chat-vh,100dvh)}
+@supports not (height:100dvh){#chatPanel{height:var(--chat-vh,100vh);max-height:var(--chat-vh,100vh)}}
+#chatPanel .chat-messages{min-height:0;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+/* teclado aberto no iPhone: a faixa do home indicator fica sob o teclado */
+#chatPanel.kb-open .chat-form,#chatPanel.kb-open .chat-record-bar{padding-bottom:10px}
+#chatPanel .chat-form input{font-size:16px} /* < 16px faz o iOS dar zoom ao focar */
+.chat-new-btn{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:3;padding:9px 16px;min-height:40px;border-radius:999px;border:1px solid rgba(61,44,0,.35);background:linear-gradient(145deg,#ffcf3f,#f5b921);color:#3d2c00;font:inherit;font-weight:800;font-size:14px;box-shadow:0 6px 18px rgba(0,0,0,.35);cursor:pointer}
+#chatPanel.kb-open .chat-new-btn{bottom:84px}
+.chat-new-btn[hidden]{display:none!important}
+.chat-new-btn:focus-visible{outline:2px solid #fff8e6;outline-offset:2px}
+.chat-voice-dl{border:0;background:none;color:inherit;font:inherit;font-weight:800;text-decoration:underline;cursor:pointer;padding:6px 4px;min-height:32px}
+
+/* ===== v57 subagente 07 ===== */
+/* 07 — câmera retrô v57: filtros + controles dentro da barra inferior,
+   botões de texto sem estourar o círculo de 48px, aviso de erro com ação. */
+.dazz-bottom .dazz-filters{width:100%;justify-content:flex-start}
+.dazz-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;max-width:420px}
+.dazz-cam .dazz-date-toggle{width:auto;min-width:72px;border-radius:999px}
+.dazz-cam .dazz-switch,.dazz-cam .dazz-torch{font-size:22px}
+.dazz-error{position:absolute;z-index:7;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(360px,calc(100% - 32px));padding:18px 16px;border-radius:20px;text-align:center;
+  background:rgba(20,38,76,.96);border:1.5px solid rgba(245,185,33,.7);color:#fff8e6;
+  box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.dazz-error-text{margin:0 0 14px;font-size:15px;font-weight:700;line-height:1.4}
+.dazz-error-actions{display:flex;flex-direction:column;gap:10px}
+.dazz-cam .dazz-error-actions .dazz-btn{width:100%;height:auto;min-height:48px;padding:10px 16px;border-radius:999px;
+  font-size:15px;font-weight:800}
+.dazz-cam .dazz-error-native{background:linear-gradient(145deg,#ffcf3f,#f5b921);border-color:#ffcf3f;
+  color:#3d2c00;-webkit-text-fill-color:#3d2c00}
+
+/* ===== v57 subagente 09 ===== */
+/* v57 (subagente 09): com status bar "black-translucent" no PWA do iPhone,
+   a tela de entrada não fica sob o relógio/notch. */
+.auth-gate{padding-top:max(28px,calc(env(safe-area-inset-top) + 14px));padding-bottom:max(28px,calc(env(safe-area-inset-bottom) + 14px))}
+
+/* ===== v57 subagente 10 ===== */
+/* v57 (subagente 10): contraste, tema escuro, toque, foco e iOS.
+   So cores/tamanhos; nada de animacao. Vem por ultimo de proposito. */
+
+/* iOS: ao girar para paisagem o Safari aumentava o texto sozinho */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+
+/* Rodape fica sobre o ceu escuro nos dois temas: --muted (#6b5d4f) dava 2,3:1 */
+.foot .local-note{color:#cfe0ff}
+
+/* Painel de configuracoes e sempre "noite": links de credito herdavam
+   o azul #2e5aa8 do tema claro (1,7:1) */
+.cfg-panel a{color:#ffe08a}
+
+/* Snackbar: vidro translucido ficava ilegivel sobre o perfil/folhas
+   claras e sumia atras do mapa (z 66), menu do post (65) e recorte (70) */
+.snackbar{background:#14264c!important;color:#fff8e6;border:1px solid rgba(245,185,33,.6);
+  backdrop-filter:none;-webkit-backdrop-filter:none;z-index:80}
+
+/* Tema escuro: folha translucida sem blur no celular deixava o feed
+   aparecer por tras do formulario e do botao Publicar */
+html[data-theme="dark"] .sheet{background:linear-gradient(180deg,#132a57,#0a1730)!important}
+
+/* Containers de abas herdavam o "vidro" (caixa branca/escura com sombra
+   atras de Foto/Texto/Story e Vitor/Lenara) */
+.type-tabs,.profile-switch,.profile-tabs,
+html[data-theme="dark"] .type-tabs,html[data-theme="dark"] .profile-switch,html[data-theme="dark"] .profile-tabs{background:transparent!important}
+.type-tabs,.profile-switch{border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.profile-tabs{border:0;border-top:1.5px solid #e7dcc0;border-radius:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+html[data-theme="dark"] .profile-tabs{border-top-color:rgba(255,248,230,.2)}
+
+/* Botoes-chip dentro das folhas (mapa: Buscar / Usar pin; publicar:
+   Escolher no mapa / Minha localizacao): creme sobre creme no claro (1,2:1)
+   e 36px de altura */
+.sheet .chip-btn{min-height:44px}
+html:not([data-theme="dark"]) .sheet .chip-btn{background:#fff3cf!important;color:#14264c;-webkit-text-fill-color:#14264c;
+  border:1.5px solid #f5b921;box-shadow:none}
+html[data-theme="dark"] .sheet .chip-btn{color:#fff8e6;-webkit-text-fill-color:#fff8e6}
+
+/* "Sair da conta" na folha clara: rosa #ffd7d7 sobre creme (1,2:1) */
+html:not([data-theme="dark"]) .logout-btn{background:#fdecea;color:#8c1d18;border-color:rgba(179,38,30,.45)}
+
+/* Alvos de toque >= 44px */
+.ig-music{min-height:44px}
+
+/* Foco visivel (teclado/leitor de tela, teclado Bluetooth no iPad) */
+:where(button,a[href],summary,[role="tab"],input[type="checkbox"],input[type="range"]):focus-visible{outline:3px solid #f5b921;outline-offset:2px}
+.search-box:focus-within,.cfg-search:focus-within{box-shadow:0 0 0 3px rgba(245,185,33,.9)!important}
+
+/* v57: selo do cartão de texto não cobre mais o título */
+.search-grid>.text-tile{padding-top:28px}
+.search-grid>.text-tile .thumb-badge{top:4px;right:4px;font-size:11px;padding:1px 6px}
+@media(max-width:559px){.search-grid>.text-tile:not(.text-tile-open) .text-tile-body{-webkit-line-clamp:5;line-clamp:5}}
+
+/* v57 quality: dvh sem duplicar propriedade (Biome noDuplicateProperties) */
+@supports (height:1dvh){.sheet,.auth-card{max-height:92dvh}}
