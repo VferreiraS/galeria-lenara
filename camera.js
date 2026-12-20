@@ -1178,6 +1178,7 @@ window.GaleriaCamera = (() => {
         state.previewUrl = URL.createObjectURL(blob);
         state.els.previewImg.src = state.previewUrl;
         state.inPreview = true;
+        stopTracks(); /* v59: câmera desliga na prévia; Refazer religa */
         state.els.preview.style.display = "";
         state.els.root.classList.add("is-preview");
         state.els.filterBtns.forEach((btn) => {

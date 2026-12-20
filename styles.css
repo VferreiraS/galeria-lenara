@@ -268,7 +268,7 @@ main{max-width:980px;margin:0 auto;padding:14px 14px 8px}
 }
 
 /* Entrada obrigatória (só Vitor e Lenara) */
-body.locked .topbar,body.locked #main,body.locked .bottom-nav{display:none!important}
+body.locked .topbar,body.locked #main,body.locked .bottom-nav,body.locked .chat-panel,body.locked .lightbox,body.locked .story-viewer,body.locked .cfg-panel,body.locked .sheet,body.locked .backdrop{display:none!important}
 .auth-gate{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:28px;text-align:center;background:linear-gradient(180deg,#14264c,#0d1a36);color:#fff8e6}
 body:not(.locked) .auth-gate{display:none}
 .auth-gate-art{width:min(72vw,320px);border-radius:20px;box-shadow:0 18px 50px rgba(0,0,0,.45)}

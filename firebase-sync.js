@@ -171,7 +171,9 @@
     if (item.mediaSynced && !item.deleted && (item.kind === "audio" || item.mediaType === "file" || item.mediaType === "image") && item.type === "chat") {
       delete data.dataUrl; delete data.thumb;
     } else if (item.deleted) {
-      data.dataUrl = ""; data.thumb = "";
+      /* v59: exclusão não deixa legenda/texto/lugar na nuvem. */
+      data.dataUrl = ""; data.thumb = ""; data.caption = ""; data.text = "";
+      data.place = ""; data.lat = null; data.lng = null; data.replyText = ""; data.bio = "";
     } else if (data.dataUrl && item.kind !== "audio" && item.mediaType !== "file") {
       data.dataUrl = await compressDataUrl(data.dataUrl);
     }
@@ -245,7 +247,7 @@
           var col = item.type === "chat" ? "chat" : "photos";
           var ver = item.updatedAt;
           var data = await prepareForRemote(item);
-          if (item.type === "chat") data.authorEmail = user.email;
+          if (item.type === "chat" && !item.authorEmail) data.authorEmail = user.email;
           await db.collection(col).doc(item.id).set(data, { merge: true });
           if (item.type === "chat" && item.dataUrl && data.dataUrl) item.mediaSynced = true;
           item.syncAttempts = 0; item.syncLastErrorCode = ""; item.syncNextRetryAt = 0; item.syncState = "";
@@ -405,21 +407,30 @@
           user = null; // bloqueado: sem listen/flush, mas mantém a sessão para Trocar/Sair funcionar
           unsub.forEach(function (fn) { fn(); }); unsub = [];
           notifyAuth(u.email, false);
-          status("⛔ Você entrou com " + u.email + ", que não é autorizado. Toque em “Trocar de conta / Entrar com outro e-mail” e escolha o e-mail certo do Vitor ou da Lenara.", "⛔ E-mail não autorizado");
+          status("⛔ Essa conta não é autorizada. Toque em “Trocar de conta / Entrar com outro e-mail” e escolha o e-mail certo do Vitor ou da Lenara.", "⛔ E-mail não autorizado");
           return;
         }
         if (u.emailVerified === false) {
           user = null;
           unsub.forEach(function (fn) { fn(); }); unsub = [];
           notifyAuth(u.email, false);
-          status("⚠️ O e-mail " + u.email + " ainda não está verificado na conta Google. Verifique o e-mail na conta Google e toque em Trocar de conta.", "⚠️ E-mail não verificado");
+          status("⚠️ Esse e-mail ainda não está verificado na conta Google. Verifique o e-mail na conta Google e toque em Trocar de conta.", "⚠️ E-mail não verificado");
           return;
         }
-        notifyAuth(u.email, true);
-        status("☁️ Sincronizando entre vocês", "☁️ Sincronizando");
-        /* Força token novo: sessão antiga pode não trazer
-           email_verified/provedor atualizados para as regras. */
-        u.getIdToken(true).then(function () { listen(); flush(); }, function () { listen(); flush(); });
+        /* v59: provedor conferido também no cliente (regras já conferem). */
+        u.getIdTokenResult().then(function (r) {
+          var prov = r && r.claims && r.claims.firebase && r.claims.firebase.sign_in_provider;
+          if (prov !== "google.com" && prov !== "password") {
+            user = null;
+            unsub.forEach(function (fn) { fn(); }); unsub = [];
+            notifyAuth(u.email, false);
+            status("⛔ Essa forma de entrar não é autorizada. Use Google ou o link no e-mail.", "⛔ Entrada não autorizada");
+            return;
+          }
+          notifyAuth(u.email, true);
+          status("☁️ Sincronizando entre vocês", "☁️ Sincronizando");
+          u.getIdToken(true).then(function () { listen(); flush(); }, function () { listen(); flush(); });
+        }, function () { notifyAuth(u.email, false); });
       });
       window.addEventListener("online", function () { filaPausada = false; flush(); });
       document.addEventListener("visibilitychange", function () {

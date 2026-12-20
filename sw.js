@@ -6,17 +6,17 @@
      versão; "?v" diferente = arquivo novo buscado na rede.
    - Arquivos sem "?v" (art.js, imagens): cache-first, renovados a cada versão.
    Suba a versão (CACHE e todos os "?v=") a cada publicação. */
-const CACHE = "galeria-lenara-v58";
+const CACHE = "galeria-lenara-v59";
 const ASSETS = [
-  "./", "./index.html", "./landing.css?v=58", "./landing.js?v=58",
+  "./", "./index.html", "./landing.css?v=59", "./landing.js?v=59",
   "./app/", "./app/index.html",
-  "./styles.css?v=58", "./app.js?v=58", "./art.js",
-  "./camera.js?v=58", "./camera-fx.js?v=58",
-  "./firebase-config.js?v=58", "./firebase-sync.js?v=58",
-  "./manifest.webmanifest?v=58",
-  "./icons/icon-192.png?v=58", "./icons/icon-512.png?v=58",
-  "./icons/icon-maskable-512.png?v=58", "./icons/apple-touch-icon.png?v=58",
-  "./icons/icon.svg?v=58",
+  "./styles.css?v=59", "./app.js?v=59", "./art.js",
+  "./camera.js?v=59", "./camera-fx.js?v=59",
+  "./firebase-config.js?v=59", "./firebase-sync.js?v=59",
+  "./manifest.webmanifest?v=59",
+  "./icons/icon-192.png?v=59", "./icons/icon-512.png?v=59",
+  "./icons/icon-maskable-512.png?v=59", "./icons/apple-touch-icon.png?v=59",
+  "./icons/icon.svg?v=59",
 ];
 const NAV_TIMEOUT = 3000;
 
@@ -134,8 +134,13 @@ function networkFirst(event) {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const raw = (event.notification.data && event.notification.data.url) || "./app/";
-  const url = new URL(raw, self.registration.scope).href;
-  event.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+  /* v59: notificação só navega dentro do escopo da galeria. */
+  const scope = new URL(self.registration.scope);
+  let parsed; try { parsed = new URL(raw, scope); } catch (e) { parsed = new URL("./app/", scope); }
+  if (parsed.origin !== scope.origin || !parsed.pathname.startsWith(scope.pathname)) parsed = new URL("./app/", scope);
+  const url = parsed.href;
+  event.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then((all) => {
+    const list = all.filter((c) => c.url.startsWith(scope.href));
     const inApp = list.find((c) => c.url.indexOf("/app/") !== -1);
     if (inApp && "focus" in inApp) return inApp.focus();
     const any = list[0];

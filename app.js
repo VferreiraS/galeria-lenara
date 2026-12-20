@@ -151,7 +151,11 @@ function snackbar(msg, ms) {
   clearTimeout(snackTimer);
   snackTimer = setTimeout(() => { el.hidden = true; }, ms || 4200);
 }
-function esc(s) { const d = document.createElement("div"); d.textContent = s || ""; return d.innerHTML; }
+function esc(s) { const d = document.createElement("div"); d.textContent = s || ""; return d.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
+/* v59 segurança: mídia sincronizada só data: validado (sem tracker externo) */
+const SAFE_IMG_RE = /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+const safeImgUrl = (v) => (typeof v === "string" && SAFE_IMG_RE.test(v)) ? v : "";
+function safeSpotifyUrl(u) { try { const x = new URL(u); return x.protocol === "https:" && x.hostname === "open.spotify.com" ? x.href : ""; } catch (e) { return ""; } }
 
 /* ---------------- Imagem (fundo creme p/ PNG transparente) ----------------
    v42: uma decodificação só por foto (createImageBitmap com orientação,
@@ -261,9 +265,9 @@ function mensagemErroPublicar(e, idx, total, file) {
   return msg + " (código: " + code + ")";
 }
 function mediaSrc(item) {
-  if (item.dataUrl) return item.dataUrl;
+  const d = safeImgUrl(item.dataUrl); if (d) return d;
   if (item.blob) { if (!item._objUrl) item._objUrl = URL.createObjectURL(item.blob); return item._objUrl; }
-  return item.srcUrl || item.thumb || "";
+  return safeImgUrl(item.thumb);
 }
 
 /* ---------------- Datas / filtros ---------------- */
@@ -308,7 +312,7 @@ const commentsFor = (id) => items.filter((i) => i.type === "comment" && i.target
   .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
 const myLike = (id) => likesFor(id).find((i) => i.author === profile.role);
 async function toggleLike(post, onlyAdd) {
-  if (!profile.role) return;
+  if (!authorized || !profile.role) return;
   const existing = myLike(post.id);
   if (existing && !onlyAdd) { existing.deleted = true; await touchItem(existing); return; }
   if (existing) return;
@@ -318,6 +322,7 @@ async function toggleLike(post, onlyAdd) {
   notifyPartnerEmail("like");
 }
 async function addComment(post, text) {
+  if (!authorized || !profile.role) return;
   const item = { ...baseItem("comment"), targetId: post.id, text, author: profile.role };
   items.push(item); await idbPut(item); render();
   if (window.GaleriaSync) GaleriaSync.flush();
@@ -325,7 +330,7 @@ async function addComment(post, text) {
 }
 function profilePhoto(author) {
   const it = items.find((i) => i.type === "profile" && i.author === author && !i.deleted);
-  return it ? (it.dataUrl || it.thumb || "") : "";
+  return it ? (safeImgUrl(it.dataUrl) || safeImgUrl(it.thumb)) : "";
 }
 function fillAvatar(el, author) {
   const src = profilePhoto(author);
@@ -458,7 +463,7 @@ let poesiasPromise = null;
 function loadPoesias() {
   if (window.POESIAS_365) return Promise.resolve(window.POESIAS_365);
   if (!poesiasPromise) poesiasPromise = new Promise((resolve) => {
-    const s = document.createElement("script"); s.src = "../poesias.js?v=58";
+    const s = document.createElement("script"); s.src = "../poesias.js?v=59";
     s.onload = () => resolve(window.POESIAS_365 || null);
     s.onerror = () => { poesiasPromise = null; resolve(null); };
     document.head.appendChild(s);
@@ -1080,6 +1085,7 @@ function baseItem(type) {
 }
 let publishing = false;
 async function publish() {
+  if (!authorized) return;
   const type = publishType;
   if (publishing) return;
   if (!profile.role) { openProfile(true); return; }
@@ -1441,6 +1447,7 @@ function fmtSize(bytes) {
   return (bytes / (1024 * 1024)).toFixed(1).replace(".", ",") + " MB";
 }
 async function exportCopy() {
+  if (!authorized) return;
   const list = exportableItems().map((i) => ({
     id: i.id, type: i.type || "photo", caption: i.caption || "", text: i.text || "",
     place: i.place || "", lat: (typeof i.lat === "number" ? i.lat : null),
@@ -1488,6 +1495,7 @@ function importImg(v) {
 function importStr(v, max) { return (typeof v === "string" || typeof v === "number") ? String(v).slice(0, max) : ""; }
 function importNum(v, lim) { return typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= lim ? v : null; }
 async function importCopy(input) {
+  if (!authorized) { input.value = ""; return; }
   const f = (input.files || [])[0];
   input.value = "";
   if (!f) return;
@@ -1689,10 +1697,17 @@ function openChatPhoto(m) {
 }
 const chatIsIOS = /iP(hone|ad|od)/.test(navigator.userAgent || "") ||
   (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const CHAT_FILE_TYPES = { pdf:"application/pdf", txt:"text/plain", md:"text/markdown", csv:"text/csv", doc:"application/msword", docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document", xls:"application/vnd.ms-excel", xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ppt:"application/vnd.ms-powerpoint", pptx:"application/vnd.openxmlformats-officedocument.presentationml.presentation", zip:"application/zip", mp3:"audio/mpeg", m4a:"audio/mp4", ogg:"audio/ogg" };
 function downloadChatFile(m) {
-  const name = String(m.fileName || "arquivo").replace(/[\\/?%*:|"<>]/g, "_").slice(0, 120) || "arquivo";
+  /* v59: nome/MIME do documento não são confiáveis — mapa fechado ext→MIME,
+     extensão fora da lista vira .txt octet-stream (nunca text/html same-origin). */
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: remover controles/bidi do nome é o objetivo
+  let name = String(m.fileName || "arquivo").replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\\/?%*:|"<>]/g, "_").replace(/^\.+/, "").slice(0, 120) || "arquivo";
+  const ext = name.includes(".") ? name.split(".").pop().toLowerCase() : "";
+  const mime = CHAT_FILE_TYPES[ext] || "application/octet-stream";
+  if (!CHAT_FILE_TYPES[ext]) name += ".txt";
   let blob = null;
-  try { blob = chatDataUrlToBlob(m.dataUrl, String(m.mime || "").split(";")[0] || ""); } catch (e) { blob = null; }
+  try { blob = chatDataUrlToBlob(m.dataUrl, mime); } catch (e) { blob = null; }
   if (!blob || !blob.size) { snackbar("Não consegui baixar o arquivo."); return; }
   const saveViaLink = () => {
     try {
@@ -1934,6 +1949,7 @@ async function pushChatItem(item) {
   notifyPartnerEmail("chat");
 }
 async function sendChat(text) {
+  if (!authorized) return;
   if (!profile.role) { $("chatInput").value = text; openProfile(true); return; }
   const item = { ...baseItem("chat"), text, author: profile.role, ...replyFields() };
   await pushChatItem(item);
@@ -1942,6 +1958,7 @@ async function sendChat(text) {
 const MAX_CHAT_FILE = 650 * 1024;
 const CHAT_FILE_EXTS = ["pdf","txt","md","csv","doc","docx","xls","xlsx","ppt","pptx","zip","mp3","m4a","ogg"];
 async function sendChatPhotos(files) {
+  if (!authorized) return;
   if (!profile.role) { openProfile(true); return; }
   const list = [...files].slice(0, 10);
   if (files.length > 10) snackbar("Enviei as 10 primeiras fotos 🌻");
@@ -1960,6 +1977,7 @@ async function sendChatPhotos(files) {
   }
 }
 async function sendChatFile(f) {
+  if (!authorized) return;
   if (!profile.role) { openProfile(true); return; }
   if (!f || !f.size) { snackbar("Esse arquivo está vazio."); return; }
   if ((f.type || "").startsWith("image/")) { await sendChatPhotos([f]); return; }
@@ -2166,14 +2184,17 @@ function onAuth(email, ok) {
   } else {
     /* Limpa só o perfil errado; fotos/textos locais NÃO são apagados. */
     clearTimeout(authBackupTimer);
+    /* v59: gate não é só CSS — conteúdo sai do DOM ao travar. */
+    ["gallery","chatMessages","notifList","profileContent","storiesRow","searchGrid"].forEach((id) => { const el = $(id); if (el) el.innerHTML = ""; });
+    ["chatPanel","lightbox","storyViewer","notifPanel","profileSheet","publishSheet","postMenuSheet"].forEach((id) => { const el = $(id); if (el) el.hidden = true; });
     if (profile.role) { profile.role = null; saveProfile().catch(() => {}); }
     try { localStorage.removeItem("galeria-perfil"); } catch (e) {}
     const pc = $("profileCurrent");
     if (pc) pc.textContent = email
-      ? "Conta atual: " + email + " (não autorizada). Toque em Trocar de conta."
+      ? "Conta atual não autorizada. Toque em Trocar de conta."
       : "Nenhuma conta autorizada neste aparelho.";
     if (gateMsg) gateMsg.textContent = email
-      ? "⛔ Você entrou com " + email + ", que não está autorizado. Toque em “Trocar de conta / Entrar com outro e-mail”."
+      ? "⛔ Essa conta não está autorizada. Toque em “Trocar de conta / Entrar com outro e-mail”."
       : "Entre com o Google usando o e-mail autorizado de vocês.";
   }
 }
@@ -2191,6 +2212,14 @@ function syncStatus(text, seal) {
 }
 async function applyRemoteCore(remote) {
   if (!remote || !remote.id) return false;
+  /* v59: documento remoto não injeta URL externa nem link forjado. */
+  remote = { ...remote };
+  delete remote.srcUrl; delete remote.remoteUrl;
+  remote.thumb = safeImgUrl(remote.thumb);
+  if (remote.kind === "audio") remote.dataUrl = /^data:audio\//.test(remote.dataUrl || "") ? remote.dataUrl : "";
+  else if (remote.mediaType === "file") remote.dataUrl = /^data:(application\/|text\/|audio\/|image\/(jpeg|png|webp|gif))/.test(remote.dataUrl || "") ? remote.dataUrl : "";
+  else remote.dataUrl = safeImgUrl(remote.dataUrl);
+  if (remote.spotifyUrl) remote.spotifyUrl = safeSpotifyUrl(remote.spotifyUrl);
   const local = items.find((i) => i.id === remote.id);
   if (local && (local.updatedAt || 0) > (remote.updatedAt || 0)) return false;
   /* v57: mesmo item, mesma versão e nada novo → não regrava no IndexedDB
@@ -3200,13 +3229,13 @@ async function updateApp() {
   try {
     if ("caches" in window) {
       const keys = await caches.keys();
-      await Promise.all(keys.map((k) => caches.delete(k)));
+      await Promise.all(keys.filter((k) => k.startsWith("galeria-lenara-")).map((k) => caches.delete(k)));
     }
   } catch (e) {}
   try {
     if ("serviceWorker" in navigator) {
       const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.map((r) => r.unregister()));
+      await Promise.all(regs.filter((r) => r.scope === location.origin + "/galeria-lenara/").map((r) => r.unregister()));
     }
   } catch (e) {}
   try { sessionStorage.setItem("galeria-sw-reloaded-at", String(Date.now())); } catch (e) {}
@@ -3372,7 +3401,7 @@ document.addEventListener("DOMContentLoaded",()=>{
   const b=$("soundBtn"); if(b) b.addEventListener("click",ambToggle);
   const au=ambEl("ambAudio"); if(!au) return;
   try{ au.volume=(parseInt(localStorage.getItem("galeria-amb-vol")||"70",10)||70)/100; ambEl("ambVolume").value=au.volume*100; }catch(e){}
-  ambEl("ambCredits").innerHTML=AMBIENT_TRACKS.map(tr=>`<p>“${tr.t}” — ${tr.a} · <a href="${tr.fonte}" target="_blank" rel="noopener">fonte</a> · <a href="${tr.licUrl}" target="_blank" rel="noopener">${tr.lic}</a></p>`).join("")+"<p>Músicas completas em streaming das bibliotecas públicas Internet Archive e Free Music Archive. Sem Spotify.</p>";
+  ambEl("ambCredits").innerHTML=AMBIENT_TRACKS.map(tr=>`<p>“${tr.t}” — ${tr.a} · <a href="${tr.fonte}" target="_blank" rel="noopener noreferrer">fonte</a> · <a href="${tr.licUrl}" target="_blank" rel="noopener">${tr.lic}</a></p>`).join("")+"<p>Músicas completas em streaming das bibliotecas públicas Internet Archive e Free Music Archive. Sem Spotify.</p>";
   ambLoad(ambIdx,false);
   ambEl("ambPlay").addEventListener("click",()=>{ ambStarted=true; if(au.paused) au.play().catch(()=>island("🎵","Toque ▶ para ouvir")); else au.pause(); });
   ambEl("ambNext").addEventListener("click",()=>ambLoad(ambIdx+1,true));
@@ -3714,7 +3743,7 @@ document.addEventListener("DOMContentLoaded", () => {
     /* Sem embed (decisão CEO v51): cartão de link. Só aceita open.spotify.com. */
     const who = profileWho || profile.role;
     const it = profileItem(who);
-    const url = it && it.spotifyUrl;
+    const url = safeSpotifyUrl(it && it.spotifyUrl);
     if (url && who !== profile.role) { window.open(url, "_blank", "noopener"); return; }
     if (url && !confirm("Abrir nossa música no Spotify?\n(Cancelar = trocar o link)")) {
       /* cai para editar abaixo */
@@ -4570,13 +4599,13 @@ document.addEventListener("DOMContentLoaded", () => {
   var lastNotified=0; try{lastNotified=Number(localStorage.getItem("galeria-notif-aparelho")||0);}catch(e){}
   setInterval(function(){
     try{
-      if(!("Notification" in window)||Notification.permission!=="granted"||!document.hidden||!profile.role) return;
+      if(!authorized||!("Notification" in window)||Notification.permission!=="granted"||!document.hidden||!profile.role) return;
       var list=notifications().filter(function(n){return (n.createdAt||0)>lastNotified;});
       if(!list.length) return;
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=58",tag:"galeria-"+n.id,data:{url:location.href.split("#")[0]}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=59",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();
