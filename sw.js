@@ -1,11 +1,11 @@
-/* Service worker v62 — landing em / e app em /app/.
+/* Service worker v63 — landing em / e app em /app/.
    - Navegação (HTML): NETWORK-FIRST com limite de 3 s; sem rede usa a cópia
      guardada; sem cópia mostra uma página offline simples (nunca tela branca).
    - JS/CSS/manifest/ícones com "?v=NN": CACHE-FIRST pela URL EXATA (cada
      versão é imutável). Assim o HTML novo nunca recebe um JS antigo de outra
      versão; "?v" diferente = arquivo novo buscado na rede.
    - Arquivos sem "?v" (imagens): cache-first, renovados a cada versão.
-   - v61: SDK Firebase local em vendor/ entra no precache (?v=62, cache-first);
+   - v61: SDK Firebase local em vendor/ entra no precache (?v=63, cache-first);
      art.js (~788 KB) SAI do precache e da carga inicial — sob demanda continua
      cache-first no fetch abaixo, guardado na primeira visita com rede.
    - REGRA DO PRECACHE (v62, ataque controlado P1): o cache novo NUNCA é
@@ -17,20 +17,20 @@
      chave nova envenenaria o cache-first: uma correção de segurança ficaria
      fora do aparelho até o próximo bump, sem nenhum sinal visível.
    Suba a versão (CACHE e todos os "?v=") a cada publicação. */
-const CACHE = "galeria-lenara-v62";
+const CACHE = "galeria-lenara-v63";
 const ASSETS = [
-  "./", "./index.html", "./landing.css?v=62", "./landing.js?v=62",
+  "./", "./index.html", "./landing.css?v=63", "./landing.js?v=63",
   "./app/", "./app/index.html",
-  "./styles.css?v=62", "./app.js?v=62",
-  "./vendor/firebase-app-compat.js?v=62",
-  "./vendor/firebase-auth-compat.js?v=62",
-  "./vendor/firebase-firestore-compat.js?v=62",
-  "./camera.js?v=62", "./camera-fx.js?v=62",
-  "./firebase-config.js?v=62", "./firebase-sync.js?v=62",
-  "./manifest.webmanifest?v=62",
-  "./icons/icon-192.png?v=62", "./icons/icon-512.png?v=62",
-  "./icons/icon-maskable-512.png?v=62", "./icons/apple-touch-icon.png?v=62",
-  "./icons/icon.svg?v=62",
+  "./styles.css?v=63", "./app.js?v=63",
+  "./vendor/firebase-app-compat.js?v=63",
+  "./vendor/firebase-auth-compat.js?v=63",
+  "./vendor/firebase-firestore-compat.js?v=63",
+  "./camera.js?v=63", "./camera-fx.js?v=63",
+  "./firebase-config.js?v=63", "./firebase-sync.js?v=63",
+  "./manifest.webmanifest?v=63",
+  "./icons/icon-192.png?v=63", "./icons/icon-512.png?v=63",
+  "./icons/icon-maskable-512.png?v=63", "./icons/apple-touch-icon.png?v=63",
+  "./icons/icon.svg?v=63",
 ];
 const NAV_TIMEOUT = 3000;
 

@@ -1057,6 +1057,80 @@ function patchCard(el, p, sigs) {
    viram um só. renderNow() é síncrono (troca de aba dentro da
    View Transition precisa do DOM novo na hora). */
 let renderQueued = false;
+
+/* v63: boas-vindas com as fotos postadas pelos DOIS (Vitor e Lenara).
+   So depois do login autorizado: deslogado, nenhuma foto do casal entra
+   no DOM da abertura. Sem foto postada acessivel, fica a arte atual.
+   Usa miniatura/acervo local ja sincronizado (offline ok). */
+let showcaseFotos = [], showcaseFotoIdx = 0, showcaseTimer = null, showcaseChave = "";
+function fotosBoasVindas() {
+  if (!authorized) return [];
+  const porAutor = { Vitor: [], Lenara: [] };
+  items.filter((i) => i && !i.deleted && i.type === "photo" &&
+      (i.author === "Vitor" || i.author === "Lenara") && mediaThumbSrc(i))
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    .forEach((i) => porAutor[i.author].push(i));
+  const lista = [];
+  for (let n = 0; lista.length < 8 && (porAutor.Vitor[n] || porAutor.Lenara[n]); n++) {
+    if (porAutor.Vitor[n]) lista.push(porAutor.Vitor[n]);
+    if (porAutor.Lenara[n] && lista.length < 8) lista.push(porAutor.Lenara[n]);
+  }
+  return lista;
+}
+function aplicarFotoBoasVindas() {
+  const a = $("showcaseBgA"), b = $("showcaseBgB"), credito = $("showcaseCredit");
+  const host = $("showcaseFlower");
+  if (!a || !showcaseFotos.length) return;
+  const foto = showcaseFotos[showcaseFotoIdx % showcaseFotos.length];
+  const src = mediaThumbSrc(foto);
+  const frente = showcaseFotoIdx % 2 === 0 ? a : b;
+  const tras = frente === a ? b : a;
+  if (frente && frente.getAttribute("src") !== src) frente.src = src;
+  if (frente) { frente.style.opacity = "1"; frente.alt = "Foto postada por " + foto.author + " na galeria de vocês"; }
+  if (tras) tras.style.opacity = "0";
+  if (host) {
+    let img = host.querySelector(".showcase-photo");
+    if (!img) {
+      host.innerHTML = "";
+      img = document.createElement("img");
+      img.className = "showcase-photo"; img.alt = ""; img.decoding = "async";
+      host.appendChild(img);
+    }
+    if (img.getAttribute("src") !== src) img.src = src;
+  }
+  if (credito) credito.textContent = "📷 Foto de " + foto.author + " 🌻 Vitor & Lenara";
+  const stage = document.querySelector(".showcase-stage");
+  if (stage) stage.classList.add("sc-fotos");
+}
+function renderShowcaseFotos() {
+  if (!authorized || view !== "home") return;
+  showcaseFotos = fotosBoasVindas();
+  const chave = showcaseFotos.map((i) => i.id).join(",");
+  if (!showcaseFotos.length) { clearInterval(showcaseTimer); showcaseTimer = null; return; }
+  if (chave !== showcaseChave) { showcaseChave = chave; showcaseFotoIdx = 0; aplicarFotoBoasVindas(); }
+  if (!showcaseTimer && showcaseFotos.length > 1 &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    showcaseTimer = setInterval(() => {
+      if (!authorized || document.hidden) return;
+      showcaseFotoIdx++;
+      aplicarFotoBoasVindas();
+    }, 4000);
+  }
+}
+function limparShowcaseFotos() {
+  clearInterval(showcaseTimer); showcaseTimer = null;
+  showcaseFotos = []; showcaseChave = ""; showcaseFotoIdx = 0;
+  ["showcaseBgA", "showcaseBgB"].forEach((id) => {
+    const el = $(id);
+    if (el) { el.removeAttribute("src"); el.style.opacity = id === "showcaseBgA" ? "1" : "0"; }
+  });
+  const host = $("showcaseFlower");
+  if (host) host.innerHTML = "";
+  const credito = $("showcaseCredit");
+  if (credito) credito.textContent = "Girassóis · Vincent van Gogh 🌻 para LENARA";
+  const stage = document.querySelector(".showcase-stage");
+  if (stage) stage.classList.remove("sc-fotos");
+}
 function render() {
   if (renderQueued) return;
   renderQueued = true;
@@ -1068,7 +1142,7 @@ const nativeScrollAnchor = !!(window.CSS && CSS.supports && CSS.supports("overfl
 function renderNow() {
   renderQueued = false;
   if (!authorized) { openReactionFor = null; commentReplyTo = null; return; } /* v60: sair da conta limpa o estado de resposta/reação */
-  renderStories(); renderProfile(); updateChatBadge(); updateNotifBadge(); renderPoesia();
+  renderStories(); renderProfile(); updateChatBadge(); updateNotifBadge(); renderPoesia(); renderShowcaseFotos();
   const isProfile = view === "profile";
   $("profileView").hidden = !isProfile;
   $("gallery").hidden = isProfile;
@@ -2663,6 +2737,7 @@ function onAuth(email, ok) {
     /* Limpa só o perfil errado; fotos/textos locais NÃO são apagados. */
     clearTimeout(authBackupTimer);
     /* v59: gate não é só CSS — conteúdo sai do DOM ao travar. */
+    limparShowcaseFotos();
     ["gallery","chatMessages","notifList","profileContent","storiesRow","searchGrid"].forEach((id) => { const el = $(id); if (el) el.innerHTML = ""; });
     ["chatPanel","lightbox","storyViewer","notifPanel","profileSheet","publishSheet","postMenuSheet"].forEach((id) => { const el = $(id); if (el) el.hidden = true; });
     if (profile.role) { profile.role = null; saveProfile().catch(() => {}); }
@@ -5190,7 +5265,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=62",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=63",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

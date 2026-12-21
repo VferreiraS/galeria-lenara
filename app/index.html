@@ -17,10 +17,10 @@
 <script>try{var _p=JSON.parse(localStorage.getItem("galeria-prefs")||"{}");if(_p.dark){document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#050b1d";}}catch(e){}</script>
 <meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
 <title>Vitor &amp; Lenara — Galeria 🌻</title>
-<link rel="manifest" href="../manifest.webmanifest?v=62">
-<link rel="icon" href="../icons/icon.svg?v=62" type="image/svg+xml">
-<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=62">
-<link rel="stylesheet" href="../styles.css?v=62">
+<link rel="manifest" href="../manifest.webmanifest?v=63">
+<link rel="icon" href="../icons/icon.svg?v=63" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=63">
+<link rel="stylesheet" href="../styles.css?v=63">
 </head>
 <body class="locked">
 
@@ -47,7 +47,7 @@
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v62</p></div>
+  <p class="app-version">versão v63</p></div>
 </section>
 
 <div class="sky" aria-hidden="true">
@@ -87,7 +87,8 @@
 <main id="main">
 <section class="showcase" id="showcase" aria-label="Apresentação da galeria de Vitor e Lenara">
   <div class="showcase-stage">
-    <img class="showcase-bg" data-art="capa" alt="Girassóis, pintura de Vincent van Gogh" loading="lazy" decoding="async">
+    <img class="showcase-bg" id="showcaseBgA" data-art="capa" alt="" loading="lazy" decoding="async">
+    <img class="showcase-bg showcase-bg-b" id="showcaseBgB" alt="" loading="lazy" decoding="async" aria-hidden="true">
     <div class="showcase-shade" aria-hidden="true"></div>
     <h2 class="showcase-word back" aria-hidden="true">LENARA</h2>
     <div id="showcaseFlower" class="showcase-flower" aria-hidden="true"></div>
@@ -116,7 +117,7 @@
     </div>
     <button id="showcaseSkip" class="showcase-skip" type="button" aria-label="Pular apresentação e ir para a galeria">Pular</button>
     <div class="showcase-progress" aria-hidden="true"><span id="showcaseBar"></span></div>
-    <p class="showcase-credit">Girassóis · Vincent van Gogh 🌻 para LENARA</p>
+    <p class="showcase-credit" id="showcaseCredit">Girassóis · Vincent van Gogh 🌻 para LENARA</p>
   </div>
 </section>
   <!-- Stories -->
@@ -287,7 +288,7 @@
     <button class="cfg-row" type="button" data-cfg="switch" data-search="trocar conta outro email"><span class="cfg-ico" aria-hidden="true">⇄</span><span class="cfg-label">Trocar de conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico" aria-hidden="true">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico" aria-hidden="true">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
-    <p class="cfg-version">V&amp;L · versão v62 🌻</p>
+    <p class="cfg-version">V&amp;L · versão v63 🌻</p>
   </div>
 </section>
 
@@ -501,13 +502,13 @@
 
 <div id="snackbar" class="snackbar" role="status" hidden></div>
 
-<script src="../vendor/firebase-app-compat.js?v=62"></script>
-<script src="../vendor/firebase-auth-compat.js?v=62"></script>
-<script src="../vendor/firebase-firestore-compat.js?v=62"></script>
-<script src="../firebase-config.js?v=62"></script>
-<script src="../firebase-sync.js?v=62"></script>
-<script src="../camera-fx.js?v=62"></script>
-<script src="../camera.js?v=62"></script>
-<script src="../app.js?v=62"></script>
+<script src="../vendor/firebase-app-compat.js?v=63"></script>
+<script src="../vendor/firebase-auth-compat.js?v=63"></script>
+<script src="../vendor/firebase-firestore-compat.js?v=63"></script>
+<script src="../firebase-config.js?v=63"></script>
+<script src="../firebase-sync.js?v=63"></script>
+<script src="../camera-fx.js?v=63"></script>
+<script src="../camera.js?v=63"></script>
+<script src="../app.js?v=63"></script>
 </body>
 </html>
