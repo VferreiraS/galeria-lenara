@@ -135,6 +135,10 @@ let pendingFiles = [], storyFile = null, pendingCarouselId = "";
 let pendingLocation = null; // {lat,lng} opcional, só com permissão
 let profile = { role: null }; // "Vitor" | "Lenara" (vem do e-mail do login)
 let authorized = false; // só abre com login Google de e-mail autorizado
+/* v60: alvo de "Responder" (um só no app inteiro; mora fora do DOM para
+   sobreviver a render/patch) e fileira de reações aberta (idem). */
+let commentReplyTo = null; // { postId, parentId, replyToId, replyAuthor }
+let openReactionFor = null; // id do comentário com a fileira de reações aberta
 async function saveProfile() { await metaPut("perfil", profile); }
 
 
@@ -283,7 +287,7 @@ function semAcento(t) {
 }
 function timelineItems() {
   return items
-    .filter((i) => !i.deleted && !i.archived && !isStory(i) && !["chat","like","comment","profile"].includes(i.type))
+    .filter((i) => !i.deleted && !i.archived && !isStory(i) && !["chat","like","comment","profile","reaction"].includes(i.type))
     .filter((i) => {
       /* v57: a busca só filtra a aba Buscar (antes o feed da Home
          continuava filtrado depois de voltar) e ignora acentos */
@@ -308,8 +312,77 @@ function timeAgo(ts, date) {
   return fmtDate(date) || ("há " + Math.round(mins / 1440) + "d");
 }
 const likesFor = (id) => items.filter((i) => i.type === "like" && i.targetId === id && !i.deleted);
+/* v60: desempate por id → dois aparelhos ordenam igual no mesmo milissegundo. */
 const commentsFor = (id) => items.filter((i) => i.type === "comment" && i.targetId === id && !i.deleted)
-  .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || String(a.id).localeCompare(String(b.id)));
+/* v60: reações a comentários. Lista fechada e fonte única (seletor e validador). */
+const REACTION_EMOJIS = ["\u2764\uFE0F", "\u{1F33B}", "\u{1F602}", "\u{1F62E}", "\u{1F622}", "\u{1F44F}"];
+const REACTION_LABELS = {
+  "\u2764\uFE0F": "coração", "\u{1F33B}": "girassol", "\u{1F602}": "risada",
+  "\u{1F62E}": "surpresa", "\u{1F622}": "tristeza", "\u{1F44F}": "palmas",
+};
+const PAIR_ROLES = ["Vitor", "Lenara"];
+const ID_RE = /^[A-Za-z0-9_.-]{1,128}$/;
+/* ❤ sem seletor de variação (U+FE0F) vira ❤️: única divergência plausível de teclado. */
+const normEmoji = (e) => (e === "\u2764" ? "\u2764\uFE0F" : e);
+/* Id do comentário-pai válido (formato de id e diferente do próprio); senão "". */
+const parentOf = (c) => (typeof c.parentId === "string" && ID_RE.test(c.parentId) && c.parentId !== c.id ? c.parentId : "");
+/* Autor da resposta mostrado como "@Autor" discreto; só nomes do casal. */
+const replyAuthorOk = (c) => PAIR_ROLES.includes(c.replyAuthor) && c.replyAuthor !== c.author;
+/* Thread de um nível, derivada a cada render sem mutar itens.
+   Dedupe por id; raiz com teto de saltos e guarda de ciclo (ciclo ou pai
+   ausente → o próprio comentário vira topo); respostas herdam a raiz. */
+function commentThreads(comments) {
+  const byId = new Map();
+  for (const c of comments || []) if (c && !byId.has(c.id)) byId.set(c.id, c);
+  const rootOf = (c) => {
+    let cur = c; const visited = new Set();
+    for (let n = 0; n < 10; n++) {
+      visited.add(cur.id);
+      const pid = parentOf(cur);
+      if (!pid || !byId.has(pid)) return cur;
+      if (visited.has(pid)) return c;
+      cur = byId.get(pid);
+    }
+    return c;
+  };
+  const tops = [], repliesOf = new Map();
+  for (const c of byId.values()) {
+    const root = rootOf(c);
+    if (root.id === c.id) tops.push({ top: c, replies: [] });
+    else if (repliesOf.has(root.id)) repliesOf.get(root.id).push(c);
+    else repliesOf.set(root.id, [c]);
+  }
+  tops.forEach((t) => { t.replies = repliesOf.get(t.top.id) || []; });
+  return tops;
+}
+/* Entre as reações de um comentário, vale uma por autor: a de maior
+   updatedAt (empate → maior id), apagadas inclusive, para que uma duplicata
+   antiga nunca volte depois que a nova foi removida. */
+const pickCanon = (a, b) => {
+  if (!a) return b;
+  const ua = a.updatedAt || 0, ub = b.updatedAt || 0;
+  if (ub !== ua) return ub > ua ? b : a;
+  return String(b.id) > String(a.id) ? b : a;
+};
+/* Mapa comentário → (autor → reação vencedora), uma passada em items. */
+function reactionMap() {
+  const m = new Map();
+  for (const i of items) {
+    if (i.type !== "reaction" || !PAIR_ROLES.includes(i.author) || typeof i.targetId !== "string") continue;
+    let byAuthor = m.get(i.targetId);
+    if (!byAuthor) { byAuthor = new Map(); m.set(i.targetId, byAuthor); }
+    byAuthor.set(i.author, pickCanon(byAuthor.get(i.author), i));
+  }
+  return m;
+}
+/* Reações visíveis de um comentário: vencedoras vivas com emoji da lista. */
+function liveReactions(map, commentId) {
+  const byAuthor = map.get(commentId);
+  if (!byAuthor) return [];
+  return [...byAuthor.values()].filter((r) => !r.deleted && REACTION_EMOJIS.includes(normEmoji(r.emoji)))
+    .map((r) => ({ ...r, emoji: normEmoji(r.emoji) }));
+}
 const myLike = (id) => likesFor(id).find((i) => i.author === profile.role);
 async function toggleLike(post, onlyAdd) {
   if (!authorized || !profile.role) return;
@@ -321,12 +394,61 @@ async function toggleLike(post, onlyAdd) {
   if (window.GaleriaSync) GaleriaSync.flush();
   notifyPartnerEmail("like");
 }
-async function addComment(post, text) {
+/* v60: comentário (topo) ou resposta (reply = {parentId, replyAuthor}).
+   Um nível só: responder a uma resposta grava a raiz em parentId. */
+async function addComment(post, text, reply) {
   if (!authorized || !profile.role) return;
-  const item = { ...baseItem("comment"), targetId: post.id, text, author: profile.role };
+  if (!post || post.deleted || post.commentsOff) return;
+  const body = String(text || "").trim().slice(0, 300);
+  if (!body) return;
+  let parentId = "", replyAuthor = "";
+  if (reply && typeof reply.parentId === "string" && reply.parentId) {
+    const thread = commentThreads(commentsFor(post.id));
+    let root = thread.find((t) => t.top.id === reply.parentId);
+    if (!root) root = thread.find((t) => t.replies.some((r) => r.id === reply.parentId));
+    if (root) {
+      parentId = root.top.id;
+      replyAuthor = PAIR_ROLES.includes(reply.replyAuthor) ? reply.replyAuthor
+        : (items.find((i) => i.id === reply.parentId) || {}).author || "";
+    } else {
+      snackbar("O comentário original saiu — enviei como comentário 🌻");
+    }
+  }
+  const item = { ...baseItem("comment"), targetId: post.id, text: body, author: profile.role,
+    parentId, replyAuthor: parentId && PAIR_ROLES.includes(replyAuthor) ? replyAuthor : "" };
   items.push(item); await idbPut(item); render();
   if (window.GaleriaSync) GaleriaSync.flush();
   notifyPartnerEmail("comment");
+}
+/* Reação: uma por pessoa por comentário. Mesmo emoji remove (deleted, emoji
+   vazio); outro emoji troca; reagir de novo revive o MESMO documento (id
+   determinístico), mantendo createdAt. Sem notificação (decisão v60). */
+async function toggleReaction(comentario, emojiRaw) {
+  if (!authorized || !profile.role) return;
+  const emoji = normEmoji(emojiRaw);
+  if (!REACTION_EMOJIS.includes(emoji)) return;
+  if (!comentario || comentario.type !== "comment" || comentario.deleted) return;
+  openReactionFor = null; vibrate(10);
+  const mine = items.filter((i) => i.type === "reaction" && i.targetId === comentario.id && i.author === profile.role);
+  const canon = mine.reduce((a, b) => pickCanon(a, b), null);
+  if (canon && !canon.deleted && normEmoji(canon.emoji) === emoji) {
+    canon.deleted = true; canon.emoji = "";
+    await touchItem(canon);
+  } else if (canon) {
+    canon.deleted = false; canon.emoji = emoji;
+    await touchItem(canon);
+  } else {
+    const rid = ID_RE.test(comentario.id) ? "reaction-" + comentario.id + "-" + profile.role : uid();
+    const item = { ...baseItem("reaction"), id: rid, targetId: comentario.id, emoji, author: profile.role };
+    items.push(item);
+    await touchItem(item);
+  }
+  /* duplicatas só minhas: tombstone, nunca mexe no que é da outra pessoa */
+  for (const extra of mine) {
+    if (extra === canon || extra.deleted) continue;
+    extra.deleted = true; extra.emoji = "";
+    await touchItem(extra);
+  }
 }
 function profilePhoto(author) {
   const it = items.find((i) => i.type === "profile" && i.author === author && !i.deleted);
@@ -409,33 +531,47 @@ function postActions(p) {
     wrap.appendChild(l);
   }
   if (p.commentsOff) {
+    /* v60: comentários desligados também desarmam resposta e fileira deste post */
+    if (commentReplyTo && commentReplyTo.postId === p.id) commentReplyTo = null;
+    if (comments.some((c) => c.id === openReactionFor)) openReactionFor = null;
     const off = document.createElement("p"); off.className = "post-likes";
     off.textContent = "Comentários desativados 🌻"; wrap.appendChild(off);
     return wrap;
   }
-  const list = document.createElement("div"); list.className = "comment-list";
-  comments.forEach((c) => {
-    const row = document.createElement("p"); row.className = "comment";
-    const b = document.createElement("strong"); b.textContent = (c.author || "") + " ";
-    if (c.author === "Vitor" || c.author === "Lenara") {
-      b.className = "clickable-name";
-      b.addEventListener("click", () => openProfileOf(c.author));
+  const reacts = reactionMap();
+  const list = document.createElement("ul"); list.className = "comment-list";
+  commentThreads(comments).forEach(({ top, replies }) => {
+    list.appendChild(commentRow(p, top, top.id, false, reacts));
+    if (replies.length) {
+      const sub = document.createElement("ul"); sub.className = "comment-replies";
+      replies.forEach((r) => sub.appendChild(commentRow(p, r, top.id, true, reacts)));
+      list.lastChild.appendChild(sub);
     }
-    row.append(b, document.createTextNode(c.text || ""));
-    const t = document.createElement("small"); t.textContent = " · " + timeAgo(c.createdAt, c.date);
-    row.appendChild(t); list.appendChild(row);
   });
   wrap.appendChild(list);
   const form = document.createElement("form"); form.className = "comment-form";
   const input = document.createElement("input");
-  input.placeholder = "Comentar como " + (profile.role || "") + "…"; input.maxLength = 300;
+  input.maxLength = 300; input.enterKeyHint = "send";
   const send = document.createElement("button"); send.type = "submit"; send.textContent = "Enviar";
-  input.setAttribute("aria-label", "Escrever comentário"); input.enterKeyHint = "send";
   form._post = p;
   form.append(input, send);
+  syncReplyChip(form, p);
   form.addEventListener("submit", async (e) => {
-    e.preventDefault(); const text = input.value.trim(); if (!text) return;
-    input.value = ""; await addComment(form._post || p, text);
+    e.preventDefault();
+    const post = form._post || p;
+    const text = input.value.trim(); if (!text) return; /* alvo de resposta fica se o envio for vazio */
+    /* snapshot síncrono: duplo toque não anexa duas vezes */
+    const reply = commentReplyTo && commentReplyTo.postId === post.id
+      ? { parentId: commentReplyTo.parentId, replyAuthor: commentReplyTo.replyAuthor } : null;
+    commentReplyTo = null; input.value = "";
+    syncReplyChip(form, post);
+    await addComment(post, text, reply);
+  });
+  input.addEventListener("keydown", (e) => {
+    const f = input.form;
+    if (e.key === "Escape" && f && f._post && commentReplyTo && commentReplyTo.postId === f._post.id) {
+      e.preventDefault(); cancelCommentReply(input);
+    }
   });
   /* patchActions pode manter o <form> antigo: foca o que está no DOM */
   comBtn.addEventListener("click", () => {
@@ -444,6 +580,150 @@ function postActions(p) {
   });
   wrap.appendChild(form);
   return wrap;
+}
+/* Placeholder/aria do input seguem o alvo de resposta do post (estado global). */
+function applyReplyInput(form, p) {
+  const input = form.querySelector("input");
+  if (!input || !p) return;
+  const armed = commentReplyTo && commentReplyTo.postId === p.id ? commentReplyTo : null;
+  input.placeholder = armed ? "Responder a " + armed.replyAuthor + "…" : "Comentar como " + (profile.role || "") + "…";
+  input.setAttribute("aria-label", armed ? "Responder ao comentário de " + armed.replyAuthor : "Escrever comentário");
+}
+/* Chip "Respondendo a <autor>" + ✕, DENTRO do form preservado pelo patch.
+   Idempotente: chamado ao criar, ao trocar o alvo e ao cancelar/enviar. */
+function syncReplyChip(form, p) {
+  const armed = commentReplyTo && p && commentReplyTo.postId === p.id ? commentReplyTo : null;
+  let chip = form.querySelector(":scope > .comment-reply-chip");
+  if (!armed) { if (chip) chip.remove(); applyReplyInput(form, p || form._post); return; }
+  if (!chip) {
+    chip = document.createElement("div"); chip.className = "comment-reply-chip";
+    const who = document.createElement("span"); who.className = "comment-reply-who"; who.setAttribute("role", "status");
+    const x = document.createElement("button"); x.type = "button"; x.className = "comment-reply-cancel";
+    x.textContent = "✕"; x.dataset.focusKey = "cancel";
+    x.addEventListener("click", () => {
+      const f = x.closest("form");
+      cancelCommentReply(f ? f.querySelector("input") : null);
+    });
+    chip.append(who, x); form.insertBefore(chip, form.firstChild);
+  }
+  chip.querySelector(".comment-reply-who").textContent = "↩ Respondendo a " + armed.replyAuthor;
+  chip.querySelector(".comment-reply-cancel").setAttribute("aria-label", "Cancelar resposta a " + armed.replyAuthor);
+  applyReplyInput(form, p);
+}
+/* Iniciar: handler síncrono no gesto (teclado do iPhone). Rascunho intacto. */
+function startCommentReply(btn, p, c, rootId) {
+  if (!authorized || !profile.role || !p || p.deleted || p.commentsOff) return;
+  commentReplyTo = { postId: p.id, parentId: rootId, replyToId: c.id, replyAuthor: c.author };
+  openReactionFor = null; vibrate(10);
+  const wrap = btn.closest(".post-actions-wrap");
+  const form = wrap && wrap.querySelector(":scope > .comment-form");
+  if (form) { syncReplyChip(form, p); const i = form.querySelector("input"); if (i) i.focus(); }
+  renderNow();
+}
+/* Cancelar (✕ ou Escape): só o alvo sai; o texto digitado fica no campo. */
+function cancelCommentReply(input) {
+  const form = input && input.form;
+  commentReplyTo = null;
+  if (form) syncReplyChip(form, form._post);
+  if (input) input.focus();
+  renderNow();
+}
+/* Uma linha de comentário ou resposta. Mesmo miolo para topo, resposta e órfã. */
+function commentRow(p, c, rootId, isReply, reacts) {
+  const li = document.createElement("li");
+  li.className = "comment" + (isReply ? " comment-reply" : "");
+  li.dataset.id = c.id;
+  const text = document.createElement("p"); text.className = "comment-text";
+  const b = document.createElement("strong"); b.textContent = (c.author || "") + " ";
+  if (c.author === "Vitor" || c.author === "Lenara") {
+    b.className = "clickable-name";
+    b.addEventListener("click", () => openProfileOf(c.author));
+  }
+  text.appendChild(b);
+  if (replyAuthorOk(c)) {
+    const m = document.createElement("span"); m.className = "comment-mention";
+    m.textContent = "@" + c.replyAuthor; text.append(m, document.createTextNode(" "));
+  }
+  text.appendChild(document.createTextNode(c.text || ""));
+  const t = document.createElement("small"); t.textContent = " · " + timeAgo(c.createdAt, c.date);
+  text.appendChild(t);
+  li.appendChild(text);
+  const meta = document.createElement("div"); meta.className = "comment-meta";
+  if (profile.role) {
+    const rb = document.createElement("button"); rb.type = "button";
+    rb.className = "comment-act comment-reply-btn"; rb.textContent = "Responder";
+    rb.setAttribute("aria-label", (isReply ? "Responder à resposta de " : "Responder ao comentário de ") + (c.author || ""));
+    rb.dataset.focusKey = "reply|" + c.id;
+    rb.addEventListener("click", (e) => startCommentReply(e.currentTarget, p, c, rootId));
+    meta.appendChild(rb);
+  }
+  const mine = reacts ? liveReactions(reacts, c.id) : [];
+  const myR = mine.find((r) => r.author === profile.role);
+  REACTION_EMOJIS.forEach((emoji) => {
+    const who = mine.filter((r) => r.emoji === emoji).map((r) => r.author);
+    if (!who.length) return;
+    const otherNames = who.filter((a) => a !== profile.role);
+    const iAm = who.includes(profile.role);
+    const names = [...(iAm ? ["Você"] : []), ...otherNames];
+    const chip = document.createElement("button"); chip.type = "button";
+    chip.className = "reaction-chip" + (iAm ? " mine" : "");
+    chip.textContent = emoji + " " + names.join(" e ");
+    chip.setAttribute("aria-pressed", iAm ? "true" : "false");
+    const lab = REACTION_LABELS[emoji];
+    let al;
+    if (iAm && otherNames.length) al = "Você e " + otherNames[0] + " reagiram com " + lab + ". Tocar para remover a sua reação.";
+    else if (iAm) al = "Você reagiu com " + lab + ". Tocar para remover a reação.";
+    else al = otherNames[0] + " reagiu com " + lab + ". Tocar para reagir com " + lab + " também.";
+    chip.setAttribute("aria-label", al);
+    chip.dataset.focusKey = "chip|" + c.id + "|" + emoji;
+    chip.addEventListener("click", () => { toggleReaction(c, emoji); });
+    meta.appendChild(chip);
+  });
+  if (profile.role) {
+    const open = openReactionFor === c.id;
+    const pickerId = "picker-" + String(c.id).replace(/[^A-Za-z0-9_-]/g, "_");
+    const rx = document.createElement("button"); rx.type = "button";
+    rx.className = "comment-act react-btn"; rx.textContent = "Reagir";
+    rx.setAttribute("aria-label", "Reagir ao comentário de " + (c.author || ""));
+    rx.setAttribute("aria-expanded", open ? "true" : "false");
+    rx.setAttribute("aria-controls", pickerId);
+    rx.dataset.cid = c.id; rx.dataset.focusKey = "react|" + c.id;
+    rx.addEventListener("click", () => {
+      openReactionFor = openReactionFor === c.id ? null : c.id;
+      renderNow();
+      if (openReactionFor) focusAfterRender("pick|" + c.id + "|" + (myR ? myR.emoji : REACTION_EMOJIS[0]));
+      else focusAfterRender("react|" + c.id);
+    });
+    meta.appendChild(rx);
+    li.appendChild(meta);
+    if (open) {
+      const pk = document.createElement("div"); pk.className = "reaction-picker"; pk.id = pickerId;
+      pk.setAttribute("role", "group");
+      pk.setAttribute("aria-label", "Escolher reação para o comentário de " + (c.author || ""));
+      REACTION_EMOJIS.forEach((emoji) => {
+        const eb = document.createElement("button"); eb.type = "button";
+        eb.textContent = emoji; eb.dataset.emoji = emoji;
+        const sel = !!myR && myR.emoji === emoji;
+        eb.setAttribute("aria-label", "Reagir com " + REACTION_LABELS[emoji]);
+        eb.setAttribute("aria-pressed", sel ? "true" : "false");
+        if (sel) eb.classList.add("selected");
+        eb.dataset.focusKey = "pick|" + c.id + "|" + emoji;
+        eb.addEventListener("click", () => { toggleReaction(c, emoji); });
+        pk.appendChild(eb);
+      });
+      li.appendChild(pk);
+    }
+    return li;
+  }
+  li.appendChild(meta);
+  return li;
+}
+/* Foco depois do próximo render (o botão é recriado no patch). */
+function focusAfterRender(key) {
+  requestAnimationFrame(() => {
+    const el = [...document.querySelectorAll("[data-focus-key]")].find((e) => e.dataset.focusKey === key);
+    if (el) el.focus();
+  });
 }
 
 /* ---------------- Poesias 365 dias para Lenara (v32) ----------------
@@ -463,7 +743,7 @@ let poesiasPromise = null;
 function loadPoesias() {
   if (window.POESIAS_365) return Promise.resolve(window.POESIAS_365);
   if (!poesiasPromise) poesiasPromise = new Promise((resolve) => {
-    const s = document.createElement("script"); s.src = "../poesias.js?v=59";
+    const s = document.createElement("script"); s.src = "../poesias.js?v=60";
     s.onload = () => resolve(window.POESIAS_365 || null);
     s.onerror = () => { poesiasPromise = null; resolve(null); };
     document.head.appendChild(s);
@@ -587,15 +867,34 @@ function renderPoesia() {
   }
 }
 function feedIndex() {
-  const likes = new Map(), comments = new Map(), photos = new Map();
+  const likes = new Map(), comments = new Map(), photos = new Map(), reactions = new Map();
+  const postOf = new Map(), canon = new Map(); // comentário → post; comentário → (autor → reação vencedora)
   const push = (m, k, v) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]); };
   for (const i of items) {
+    if (i.type === "reaction") continue; // reações (inclusive apagadas) entram no mapa canônico abaixo
     if (i.deleted) continue;
     if (i.type === "like") push(likes, i.targetId, i.id + i.author);
-    else if (i.type === "comment") push(comments, i.targetId, i.id + ":" + (i.updatedAt || 0));
-    else if (i.type === "profile") photos.set(i.author, (i.updatedAt || 0) + ":" + (i.dataUrl || i.thumb || "").length);
+    else if (i.type === "comment") {
+      /* v60: vínculo da resposta entra na assinatura: reparentar redesenha mesmo com updatedAt igual */
+      push(comments, i.targetId, i.id + ":" + (i.updatedAt || 0) + ":" + (i.parentId || "") + ":" + (i.replyAuthor || ""));
+      postOf.set(i.id, i.targetId);
+    } else if (i.type === "profile") photos.set(i.author, (i.updatedAt || 0) + ":" + (i.dataUrl || i.thumb || "").length);
   }
-  return { likes, comments, photos };
+  for (const i of items) {
+    if (i.type !== "reaction" || !PAIR_ROLES.includes(i.author) || typeof i.targetId !== "string") continue;
+    let byAuthor = canon.get(i.targetId);
+    if (!byAuthor) { byAuthor = new Map(); canon.set(i.targetId, byAuthor); }
+    byAuthor.set(i.author, pickCanon(byAuthor.get(i.author), i));
+  }
+  for (const [cid, byAuthor] of canon) {
+    const post = postOf.get(cid);
+    if (!post) continue; // comentário apagado/ausente: reação não desenha
+    for (const r of byAuthor.values()) {
+      if (r.deleted) continue;
+      push(reactions, post, cid + ":" + r.author + ":" + normEmoji(r.emoji) + ":" + (r.updatedAt || 0));
+    }
+  }
+  return { likes, comments, photos, reactions, postOf };
 }
 /* v57: assinaturas separadas por parte do card. Curtida/comentário
    trocam só o bloco de ações; "há X min", fixar e lugar trocam só o
@@ -614,7 +913,12 @@ function postSigs(p, thumb, idx) {
       p.caption, timeAgo(p.createdAt, p.date), idx.photos.get(p.author) || "", slides.map((s) => s.id).join(",")].join("|"),
     a: ["a", profile.role, p.id, p.favorite, p.hideLikes, p.commentsOff,
       (idx.likes.get(p.id) || []).slice().sort().join(","),
-      (idx.comments.get(p.id) || []).slice().sort().join(",")].join("|"),
+      (idx.comments.get(p.id) || []).slice().sort().join(","),
+      /* v60: reações do post, fileira aberta e alvo de resposta só mudam este card */
+      (idx.reactions.get(p.id) || []).slice().sort().join(","),
+      openReactionFor && idx.postOf.get(openReactionFor) === p.id ? "o:" + openReactionFor : "",
+      commentReplyTo && commentReplyTo.postId === p.id
+        ? "r:" + commentReplyTo.parentId + ":" + commentReplyTo.replyToId + ":" + commentReplyTo.replyAuthor : ""].join("|"),
   };
 }
 function postSig(p, thumb, idx) { const s = postSigs(p, thumb, idx); return s.b + "#" + s.h + "#" + s.a; }
@@ -638,11 +942,21 @@ function preserveCardState(oldEl, newEl) {
 function patchActions(oldWrap, newWrap) {
   const of = oldWrap.querySelector(":scope > .comment-form"), nf = newWrap.querySelector(":scope > .comment-form");
   if (!of || !nf) { keepCommentDraft(oldWrap, newWrap); oldWrap.replaceWith(newWrap); return; }
+  /* v60: foco dentro da lista de reações/respostas sobrevive ao patch (teclado e leitor de tela) */
+  const active = document.activeElement;
+  const focusKey = active && oldWrap.contains(active) && active !== of.querySelector("input") && active.dataset
+    ? active.dataset.focusKey || "" : "";
   [...oldWrap.children].forEach((c) => { if (c !== of) c.remove(); });
   [...newWrap.children].forEach((c) => { if (c !== nf) oldWrap.insertBefore(c, of); });
   of._post = nf._post;
   const oi = of.querySelector("input"), ni = nf.querySelector("input");
-  if (oi && ni) oi.placeholder = ni.placeholder;
+  /* chip e placeholder/aria vêm do alvo de resposta do post (estado global, não do DOM antigo) */
+  if (of._post) syncReplyChip(of, of._post);
+  if (oi && ni) { oi.placeholder = ni.placeholder; oi.setAttribute("aria-label", ni.getAttribute("aria-label") || ""); }
+  if (focusKey) {
+    const el = [...oldWrap.querySelectorAll("[data-focus-key]")].find((e) => e.dataset.focusKey === focusKey);
+    if (el) el.focus();
+  }
 }
 function patchCard(el, p, sigs) {
   if (el._sigH !== sigs.h) {
@@ -671,7 +985,7 @@ function render() {
 const nativeScrollAnchor = !!(window.CSS && CSS.supports && CSS.supports("overflow-anchor", "auto"));
 function renderNow() {
   renderQueued = false;
-  if (!authorized) return;
+  if (!authorized) { openReactionFor = null; commentReplyTo = null; return; } /* v60: sair da conta limpa o estado de resposta/reação */
   renderStories(); renderProfile(); updateChatBadge(); updateNotifBadge(); renderPoesia(); publicarPoesiaDoDia();
   const isProfile = view === "profile";
   $("profileView").hidden = !isProfile;
@@ -879,7 +1193,7 @@ function renderProfile() {
   $("viewLenara").classList.toggle("active", who === "Lenara");
   $("viewVitor").setAttribute("aria-selected", String(who === "Vitor"));
   $("viewLenara").setAttribute("aria-selected", String(who === "Lenara"));
-  const mineAll = items.filter((i) => !i.deleted && i.author === who && !["chat","like","comment","story","profile"].includes(i.type));
+  const mineAll = items.filter((i) => !i.deleted && i.author === who && !["chat","like","comment","story","profile","reaction"].includes(i.type));
   const mine = mineAll.filter((i) => !i.archived);
   $("countPosts").textContent = groupCarousel(mine).length;
   $("countTexts").textContent = mine.filter((i) => i.type === "text").length;
@@ -1432,7 +1746,7 @@ async function chooseProfile(role) {
 
 /* ---------------- Exportar / importar cópia ---------------- */
 function exportableItems() {
-  return items.filter((i) => !i.deleted && !isStory(i) && !["chat","like","comment","profile"].includes(i.type));
+  return items.filter((i) => !i.deleted && !isStory(i) && !["chat","like","comment","profile","reaction"].includes(i.type));
 }
 function copySummary() {
   const list = exportableItems();
@@ -2220,6 +2534,11 @@ async function applyRemoteCore(remote) {
   else if (remote.mediaType === "file") remote.dataUrl = /^data:(application\/|text\/|audio\/|image\/(jpeg|png|webp|gif))/.test(remote.dataUrl || "") ? remote.dataUrl : "";
   else remote.dataUrl = safeImgUrl(remote.dataUrl);
   if (remote.spotifyUrl) remote.spotifyUrl = safeSpotifyUrl(remote.spotifyUrl);
+  /* v60: vínculo e reação vindos da nuvem só com valores conhecidos (texto nunca vira HTML) */
+  if ("parentId" in remote) remote.parentId = (typeof remote.parentId === "string" && ID_RE.test(remote.parentId) && remote.parentId !== remote.id) ? remote.parentId : "";
+  if ("replyAuthor" in remote) remote.replyAuthor = PAIR_ROLES.includes(remote.replyAuthor) ? remote.replyAuthor : "";
+  if ("emoji" in remote) remote.emoji = REACTION_EMOJIS.includes(normEmoji(remote.emoji)) ? normEmoji(remote.emoji) : "";
+  if (remote.deleted) { remote.emoji = ""; remote.parentId = ""; remote.replyAuthor = ""; }
   const local = items.find((i) => i.id === remote.id);
   if (local && (local.updatedAt || 0) > (remote.updatedAt || 0)) return false;
   /* v57: mesmo item, mesma versão e nada novo → não regrava no IndexedDB
@@ -3148,7 +3467,7 @@ function bind() {
 }
 function setView(v) {
   const apply = () => {
-    view = v;
+    view = v; openReactionFor = null;
     $("tabHome").classList.toggle("active", v === "home");
     $("tabSearch").classList.toggle("active", v === "search");
     $("tabProfile").classList.toggle("active", v === "profile");
@@ -3160,6 +3479,22 @@ function setView(v) {
 }
 
 
+/* v60: fileira de reações fecha ao tocar fora. Fecha no clique (não no pointerdown)
+   e redesenha depois do clique: trocar o DOM antes perderia o alvo do toque
+   (curtir, por exemplo). Sem preventDefault: o toque segue o curso normal. */
+document.addEventListener("click", (e) => {
+  if (openReactionFor === null) return;
+  const t = e.target;
+  if (t && t.closest && t.closest(".reaction-picker, .react-btn")) return;
+  openReactionFor = null;
+  setTimeout(renderNow, 0);
+}, true);
+/* v60: Esc fecha a fileira e devolve o foco ao botão Reagir daquele comentário */
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || openReactionFor === null) return;
+  const id = openReactionFor; openReactionFor = null;
+  renderNow(); focusAfterRender("react|" + id);
+});
 /* v18/v57: versão nova do service worker recarrega a página de forma
    controlada: espera o usuário terminar (publicando, câmera, chat com texto,
    digitando) e nunca entra em loop (trava com horário em sessionStorage, que
@@ -4605,7 +4940,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=59",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=60",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

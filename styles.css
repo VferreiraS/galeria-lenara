@@ -444,6 +444,31 @@ main{max-width:470px;margin:0 auto;padding:0}
 .comment-form{padding:8px 16px 0}
 .comment-form input{min-height:40px;font-size:14px}
 .comment-form button{min-height:40px}
+/* v60: responder e reagir a comentários. Feed é noturno nos dois temas:
+   mesma paleta serve claro e escuro (contraste bem acima de 4,5:1). Botões
+   com cor explícita e -webkit-text-fill-color (sem o azul padrão do iPhone). */
+.comment-list{list-style:none;margin:0;display:flex;flex-direction:column}
+.comment{list-style:none}
+.comment-text{margin:0;font-size:14px;line-height:18px;overflow-wrap:anywhere}
+.comment-replies{list-style:none;margin:2px 0 0 28px;padding:0 0 0 10px;border-left:2px solid rgba(245,185,33,.35);display:flex;flex-direction:column;gap:2px}
+.comment-mention{color:#ffcf3f;font-weight:700}
+.comment-meta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 4px;margin:-6px 0}
+.comment-act{appearance:none;-webkit-appearance:none;border:0;background:none;min-width:40px;min-height:40px;padding:0 10px;border-radius:999px;cursor:pointer;font:inherit;font-size:12.5px;font-weight:700;line-height:1;color:#cfe0ff;-webkit-text-fill-color:currentColor}
+.comment-act:active{color:#ffcf3f;-webkit-text-fill-color:#ffcf3f}
+.reaction-chip{appearance:none;-webkit-appearance:none;cursor:pointer;min-height:40px;padding:0 12px;border-radius:999px;font:inherit;font-size:13px;font-weight:700;line-height:1;color:#fff8e6;-webkit-text-fill-color:currentColor;background:rgba(255,248,230,.10);border:1.5px solid rgba(255,248,230,.28)}
+.reaction-chip.mine{background:rgba(245,185,33,.22);border-color:#f5b921;font-weight:800}
+.comment-act:focus-visible,.reaction-chip:focus-visible,.reaction-picker button:focus-visible,.comment-reply-cancel:focus-visible,.comment-form .comment-reply-cancel:focus-visible{outline:3px solid #f5b921;outline-offset:2px}
+.reaction-picker{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 6px;padding:6px;border-radius:16px;background:#1d3a73;border:1.5px solid rgba(245,185,33,.45);animation:reactIn .16s ease-out}
+html[data-theme="dark"] .reaction-picker{background:#0a1730}
+.reaction-picker button{appearance:none;-webkit-appearance:none;margin:0;padding:0;border:1.5px solid transparent;background:none;width:44px;height:44px;border-radius:50%;cursor:pointer;font-size:22px;line-height:1;color:#fff8e6;-webkit-text-fill-color:currentColor}
+.reaction-picker button[aria-pressed="true"],.reaction-picker button.selected{background:rgba(245,185,33,.22);border-color:#f5b921}
+@keyframes reactIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+/* chip de resposta: dentro do form, que o patchActions preserva */
+.comment-form{flex-wrap:wrap}
+.comment-form .comment-reply-chip{flex:1 1 100%;order:-1;display:flex;align-items:center;gap:8px;min-height:40px;padding:0 6px 0 14px;border-radius:12px;background:rgba(245,185,33,.14);border-left:3px solid #f5b921;color:#fff8e6;font-size:13px;animation:reactIn .16s ease-out}
+.comment-reply-who{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.comment-form .comment-reply-cancel{appearance:none;-webkit-appearance:none;border:0;background:none;box-shadow:none;width:40px;height:40px;min-height:40px;padding:0;flex:none;border-radius:50%;cursor:pointer;font-size:16px;color:#ffcf3f;-webkit-text-fill-color:currentColor}
+@media (prefers-reduced-motion:reduce){.reaction-picker,.comment-reply-chip{animation:none}}
 .search-grid{gap:2px}
 .profile-view{margin:12px;border-radius:16px}
 .empty{margin:16px}

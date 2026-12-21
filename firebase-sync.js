@@ -123,7 +123,9 @@
     var out = {};
     ["id","type","caption","text","place","date","author","favorite",
      "deleted","mediaType","lat","lng","expiresAt","createdAt","updatedAt","thumb","targetId","readBy","seenAt",
-     "dataUrl","mime","bio","spotifyUrl","spotifyTitle","musicIdx","archived","hideLikes","commentsOff","pinned","pinnedAt","carouselId","carouselIndex","replyTo","replyText","replyAuthor","kind","durationMs","fileName","fileSize"].forEach(function (k) {
+     "dataUrl","mime","bio","spotifyUrl","spotifyTitle","musicIdx","archived","hideLikes","commentsOff","pinned","pinnedAt","carouselId","carouselIndex","replyTo","replyText","replyAuthor","kind","durationMs","fileName","fileSize",
+     /* v60: vínculo da resposta e emoji da reação (sem eles o outro aparelho recebe um comentário solto ou uma reação vazia) */
+     "parentId","emoji"].forEach(function (k) {
        if (item[k] !== undefined) out[k] = item[k];
      });
     return out;
@@ -174,6 +176,8 @@
       /* v59: exclusão não deixa legenda/texto/lugar na nuvem. */
       data.dataUrl = ""; data.thumb = ""; data.caption = ""; data.text = "";
       data.place = ""; data.lat = null; data.lng = null; data.replyText = ""; data.bio = "";
+      /* v60: tombstone de resposta/reação não guarda emoji nem vínculo na nuvem */
+      data.emoji = ""; data.parentId = ""; data.replyAuthor = "";
     } else if (data.dataUrl && item.kind !== "audio" && item.mediaType !== "file") {
       data.dataUrl = await compressDataUrl(data.dataUrl);
     }
