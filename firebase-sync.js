@@ -3,7 +3,11 @@
    tempo real e fila offline (pendingSync) que reenvia sozinha ao voltar
    a conexão. SEM Storage (exigiria Blaze): fotos e stories de foto vão
    comprimidos (até ~900 KB) dentro do documento do Firestore; story de
-   vídeo fica só neste aparelho. */
+   vídeo fica só neste aparelho.
+   v61 (frente sync): item recusado não trava a fila (fica "blocked" e os
+   próximos seguem); exclusão (tombstone) vence edição offline; listener
+   photos paginado (limit 300 + loadOlderPhotos); token sem rede abre o
+   acervo local com aviso honesto; SDK vendor local primeiro, CDN depois. */
 "use strict";
 (function () {
   var cfg = window.GALERIA_FIREBASE || {};
@@ -80,19 +84,52 @@
   function isMobileOrInstalled() {
     return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "") || isStandalone();
   }
+  /* v61: cada script do SDK tem prazo (8s). Sem prazo, um CDN/vendor que
+     trava sem dar erro deixava o app esperando para sempre (A3-003). */
+  var SDK_TIMEOUT_MS = 8000;
   function loadScript(src) {
     return new Promise(function (resolve, reject) {
       var s = document.createElement("script");
-      s.src = src; s.onload = resolve; s.onerror = reject;
+      var timer = setTimeout(function () {
+        s.onload = s.onerror = null;
+        if (s.parentNode) s.parentNode.removeChild(s);
+        var err = new Error("tempo esgotado carregando " + src);
+        err.code = "local/sdk-timeout"; reject(err);
+      }, SDK_TIMEOUT_MS);
+      s.src = src;
+      s.onload = function () { clearTimeout(timer); resolve(); };
+      s.onerror = function () {
+        clearTimeout(timer);
+        var err = new Error("falha carregando " + src);
+        err.code = "local/sdk-load"; reject(err);
+      };
       document.head.appendChild(s);
     });
   }
+  /* v61: contrato com a frente do HTML/SW — SDK compat 10.12.2 vendor
+     local em ../vendor/ primeiro (mesmo ?v=61 do precache), CDN gstatic
+     só como reserva se o arquivo local faltar/falhar. ATENÇÃO: se a CSP
+     da página não listar www.gstatic.com em script-src, o navegador
+     bloqueia a reserva CDN e só o vendor funciona (ver relatório). */
+  async function loadSdkPart(file, pronto) {
+    if (pronto()) return;
+    try {
+      await loadScript("../vendor/" + file + "?v=61");
+      if (pronto()) return;
+      throw { code: "local/sdk-missing" };
+    } catch (eVendor) {
+      await loadScript("https://www.gstatic.com/firebasejs/10.12.2/" + file);
+      if (!pronto()) {
+        var err = new Error("SDK carregou sem expor " + file);
+        err.code = "local/sdk-missing"; throw err;
+      }
+    }
+  }
   async function loadSdk() {
-    var base = "https://www.gstatic.com/firebasejs/10.12.2/";
     /* v57: não recarrega o que já veio (recarregar o app-compat zera o firebase global) */
-    if (!window.firebase) await loadScript(base + "firebase-app-compat.js");
-    if (!window.firebase.auth) await loadScript(base + "firebase-auth-compat.js");
-    if (!window.firebase.firestore) await loadScript(base + "firebase-firestore-compat.js");
+    await loadSdkPart("firebase-app-compat.js", function () { return !!window.firebase; });
+    await loadSdkPart("firebase-auth-compat.js", function () { return !!(window.firebase && window.firebase.auth); });
+    await loadSdkPart("firebase-firestore-compat.js", function () { return !!(window.firebase && window.firebase.firestore); });
   }
   function coupleOk(email) {
     var list = (cfg.coupleEmails || []).map(function (e) {
@@ -119,6 +156,13 @@
   function notifyAuth(email, authorized) {
     if (hooks && hooks.onAuth) hooks.onAuth(email || "", !!authorized);
   }
+  /* v61 (P0): gravador de áudio guarda mime com parâmetros
+     ("audio/webm;codecs=opus", "audio/mp4;codecs=...") e a regra do
+     Firestore recusava — um áudio recusado travava a fila inteira.
+     Para a nuvem vai só o tipo base; o item local não é alterado. */
+  function normalizeMime(mime) {
+    return String(mime || "").split(";")[0].trim().toLowerCase();
+  }
   function cleanForRemote(item) {
     var out = {};
     ["id","type","caption","text","place","date","author","favorite",
@@ -128,6 +172,7 @@
      "parentId","emoji"].forEach(function (k) {
        if (item[k] !== undefined) out[k] = item[k];
      });
+    if (out.mime !== undefined) out.mime = normalizeMime(out.mime);
     return out;
   }
   /* Comprime a foto para caber no documento do Firestore (limite 1 MiB):
@@ -168,6 +213,8 @@
   }
   async function prepareForRemote(item) {
     var data = cleanForRemote(item);
+    /* v61: cinto e suspensório do P0 — mime sem ";codecs=..." também aqui */
+    if (data.mime !== undefined) data.mime = normalizeMime(data.mime);
     /* Áudio/arquivo NUNCA passam pelo compressor de imagem (apagaria o conteúdo).
        Mídia já sincronizada não re-sobe no "visto" (readBy): só os campos leves. */
     if (item.mediaSynced && !item.deleted && (item.kind === "audio" || item.mediaType === "file" || item.mediaType === "image") && item.type === "chat") {
@@ -195,7 +242,7 @@
     }
     return data;
   }
-  var retryTimer = null, filaPausada = false, blockedRetried = false;
+  var retryTimer = null, blockedRetried = false;
   function ehTemporario(code) {
     return ["unavailable","deadline-exceeded","aborted","internal","resource-exhausted","cancelled"].indexOf(code) !== -1;
   }
@@ -203,10 +250,10 @@
     if (retryTimer) return;
     retryTimer = setTimeout(function () { retryTimer = null; flush(); }, ms);
   }
-  function mensagemSync(code, fila) {
+  function mensagemSync(code, fila, bloqueados, enviados) {
     var map = {
-      "permission-denied": "Guardado neste aparelho, mas a nuvem recusou por permissão. Confira se entrou com a conta autorizada do casal.",
-      "unauthenticated": "Sua sessão expirou. Entre de novo para enviar o que está guardado neste aparelho.",
+      "permission-denied": "A nuvem recusou um item por permissão e ele ficou bloqueado neste aparelho — os outros itens da fila seguiram normalmente. Confira se entrou com a conta autorizada do casal.",
+      "unauthenticated": "Sua sessão expirou para um ou mais itens: eles ficaram bloqueados neste aparelho e os demais seguiram. Entre de novo para enviar o que está guardado.",
       "unavailable": "Sem conexão com a nuvem agora — envia sozinho ao reconectar.",
       "deadline-exceeded": "A conexão demorou demais — tento de novo sozinho.",
       "resource-exhausted": "A nuvem pediu uma pausa (limite temporário) — tento de novo em alguns minutos.",
@@ -214,8 +261,58 @@
       "local/too-large": "Um item ficou grande demais para sincronizar (limite de ~1 MB) e está guardado neste aparelho.",
       "local/decode": "Não consegui ler uma foto guardada neste aparelho para sincronizar."
     };
+    var detalhe = " " + fila + " item(ns) na fila";
+    if (bloqueados) detalhe += ", " + bloqueados + " bloqueado(s) aguardando correção ou novo login (tenta de novo ao reabrir o app, reconectar ou editar o item)";
+    if (enviados) detalhe += ", " + enviados + " enviado(s) nesta rodada";
     return "⚠️ " + (map[code] || "Não consegui sincronizar agora; fica guardado neste aparelho.") +
-      " " + fila + " item(ns) na fila. (código: " + code + ")";
+      detalhe + ". (código: " + code + ")";
+  }
+  /* v61: exclusão vence edição offline (A5-004). Antes de gravar item NÃO
+     deletado que pode já existir na nuvem, conferimos o documento remoto:
+     se lá está deleted=true com updatedAt >= o da edição local, a edição
+     NÃO ressuscita o item. Critério da leitura extra (correção > cota,
+     mas sem ler à toa): pula só item comprovadamente recém-criado NESTE
+     aparelho (createdAt≈updatedAt, menos de 2 min, sem tentativa anterior,
+     sem mídia sincronizada, id aleatório — não pode existir tombstone
+     dele na nuvem). Todo o resto lê: 1 leitura por item pendente (não por
+     coleção), custo pequeno perto da cota gratuita. Perfil sempre lê
+     (id determinístico pode já existir no outro aparelho). */
+  function precisaConferirRemoto(item) {
+    if (item.type === "profile") return true;
+    if (item.mediaSynced || item.syncAttempts || item.syncState === "blocked" || item.syncBlockedVer) return true;
+    var criado = item.createdAt || 0, atualizado = item.updatedAt || 0;
+    if (!criado || !atualizado) return true;
+    var idade = Date.now() - criado;
+    var recemCriadoAqui = Math.abs(atualizado - criado) <= 2000 && idade >= -120000 && idade < 120000;
+    return !recemCriadoAqui;
+  }
+  /* Grava conferindo o tombstone. Transação do compat SDK (get+set
+     atômicos, sem janela para o outro aparelho excluir entre a leitura e
+     a gravação); sem runTransaction, cai para get+set simples. Devolve
+     {exclusaoVenceu, remotoUpdatedAt}. */
+  async function enviarConferindoTombstone(ref, item, data) {
+    function tombstoneVence(snap) {
+      if (!snap || !snap.exists) return null;
+      var remoto = snap.data() || {};
+      if (remoto.deleted && (remoto.updatedAt || 0) >= (item.updatedAt || 0))
+        return remoto.updatedAt || 0;
+      return null;
+    }
+    if (db && typeof db.runTransaction === "function") {
+      return db.runTransaction(function (tx) {
+        return tx.get(ref).then(function (snap) {
+          var venceu = tombstoneVence(snap);
+          if (venceu !== null) return { exclusaoVenceu: true, remotoUpdatedAt: venceu };
+          tx.set(ref, data, { merge: true });
+          return { exclusaoVenceu: false, remotoUpdatedAt: 0 };
+        });
+      });
+    }
+    var snap = await ref.get();
+    var venceu = tombstoneVence(snap);
+    if (venceu !== null) return { exclusaoVenceu: true, remotoUpdatedAt: venceu };
+    await ref.set(data, { merge: true });
+    return { exclusaoVenceu: false, remotoUpdatedAt: 0 };
   }
   async function flush() {
     if (!configured || !hooks || flushing) return;
@@ -230,9 +327,10 @@
       return;
     }
     flushing = true;
-    var primeiroErro = null;
+    var primeiroErro = null, enviados = 0, exclusoesRespeitadas = 0;
     /* v57: item bloqueado volta a tentar se foi editado depois do bloqueio,
-       e todos os bloqueados tentam uma vez por abertura do app. */
+       e todos os bloqueados tentam uma vez por abertura do app (v61:
+       também uma vez por reconexão e por novo login). */
     var retryBlocked = !blockedRetried; blockedRetried = true;
     try {
       var agora = Date.now();
@@ -252,24 +350,56 @@
           var ver = item.updatedAt;
           var data = await prepareForRemote(item);
           if (item.type === "chat" && !item.authorEmail) data.authorEmail = user.email;
-          await db.collection(col).doc(item.id).set(data, { merge: true });
+          var ref = db.collection(col).doc(item.id);
+          if (item.deleted) {
+            /* v61: tombstone vence mesmo se o remoto foi editado depois:
+               grava deleted=true (prepareForRemote já limpa o conteúdo) e
+               carimba updatedAt de agora, para o outro aparelho também
+               aceitar a exclusão em vez de ignorá-la como "mais velha". */
+            data.updatedAt = Math.max(item.updatedAt || 0, Date.now());
+            await ref.set(data, { merge: true });
+            if (item.updatedAt === ver) item.updatedAt = data.updatedAt;
+          } else if (precisaConferirRemoto(item)) {
+            var resultado = await enviarConferindoTombstone(ref, item, data);
+            if (resultado.exclusaoVenceu) {
+              /* Excluído no outro aparelho: não ressuscita. Marca a
+                 exclusão aqui, limpa o conteúdo local e sai da fila. */
+              item.deleted = true; item.pendingSync = false;
+              item.updatedAt = Math.max(item.updatedAt || 0, resultado.remotoUpdatedAt || 0);
+              item.dataUrl = ""; item.thumb = ""; item.caption = ""; item.text = "";
+              item.place = ""; item.lat = null; item.lng = null; item.replyText = ""; item.bio = "";
+              item.emoji = ""; item.parentId = ""; item.replyAuthor = "";
+              item.syncAttempts = 0; item.syncLastErrorCode = ""; item.syncNextRetryAt = 0;
+              item.syncState = ""; item.syncBlockedVer = 0;
+              exclusoesRespeitadas++;
+              await hooks.saveItem(item);
+              continue;
+            }
+          } else {
+            await ref.set(data, { merge: true });
+          }
+          enviados++;
           if (item.type === "chat" && item.dataUrl && data.dataUrl) item.mediaSynced = true;
-          item.syncAttempts = 0; item.syncLastErrorCode = ""; item.syncNextRetryAt = 0; item.syncState = "";
+          item.syncAttempts = 0; item.syncLastErrorCode = ""; item.syncNextRetryAt = 0; item.syncState = ""; item.syncBlockedVer = 0;
           /* v57: editado enquanto enviava (ex.: curtir durante o upload da foto)?
-             continua na fila para mandar a versão nova, em vez de perder a edição. */
-          if (item.updatedAt === ver) item.pendingSync = false;
+             continua na fila para mandar a versão nova, em vez de perder a edição.
+             v61: tombstone carimbado agora também conta como "sem edição". */
+          if (item.updatedAt === ver || (item.deleted && item.updatedAt === data.updatedAt)) item.pendingSync = false;
           await hooks.saveItem(item);
         } catch (e) {
           var code = String((e && (e.code || e.name)) || "desconhecido");
           primeiroErro = primeiroErro || code;
           item.syncAttempts = (item.syncAttempts || 0) + 1;
           item.syncLastErrorCode = code;
-          if (code === "permission-denied" || code === "unauthenticated") {
-            filaPausada = true;
-            await hooks.saveItem(item);
-            break;
+          /* v61 (P0): permission-denied/unauthenticated em UM item não
+             trava a fila inteira (antes era break e nada mais subia).
+             O item fica "blocked" com o código do erro e os próximos
+             seguem; bloqueado tenta de novo ao reabrir o app, reconectar,
+             logar de novo ou ser editado. Mesmo com a sessão morta, cada
+             item é marcado e o status final diz para entrar de novo. */
+          if (code === "permission-denied" || code === "unauthenticated" || !ehTemporario(code)) {
+            item.syncState = "blocked"; item.syncBlockedVer = item.updatedAt || 0; item.syncNextRetryAt = 0;
           }
-          if (!ehTemporario(code)) { item.syncState = "blocked"; item.syncBlockedVer = item.updatedAt || 0; }
           else item.syncNextRetryAt = Date.now() +
             Math.min(300000, 2000 * Math.pow(2, item.syncAttempts - 1)) + Math.random() * 1000;
           await hooks.saveItem(item);
@@ -278,27 +408,39 @@
     } finally { flushing = false; }
     var restantes = hooks.getItems().filter(function (i) { return i.pendingSync; });
     if (!restantes.length) {
-      filaPausada = false;
-      status("☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado");
+      status(exclusoesRespeitadas
+        ? "☁️ Sincronizado entre os aparelhos (exclusão feita no outro aparelho foi respeitada aqui)"
+        : "☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado");
       return;
     }
     var comErro = restantes.filter(function (i) { return i.syncLastErrorCode; });
+    var bloqueados = restantes.filter(function (i) { return i.syncState === "blocked"; }).length;
     var codeFinal = primeiroErro || (comErro[0] && comErro[0].syncLastErrorCode) || "";
     /* v57: item que só entrou na fila durante o envio não é erro */
     if (!codeFinal) status("⏳ Enviando " + restantes.length + " item(ns) para a nuvem…", "⏳ " + restantes.length + " enviando");
-    else status(mensagemSync(codeFinal, restantes.length), "⚠️ " + restantes.length + " na fila");
-    if (!filaPausada) {
-      var esperas = restantes
-        .filter(function (i) { return i.syncState !== "blocked"; })
-        .map(function (i) { return Math.max(1000, (i.syncNextRetryAt || 0) - Date.now()); });
-      if (esperas.length) agendarRetry(Math.min.apply(null, esperas));
-    }
+    else status(mensagemSync(codeFinal, restantes.length, bloqueados, enviados), "⚠️ " + restantes.length + " na fila");
+    /* v61: bloqueado não agenda retry sozinho (espera reabrir/reconectar/
+       logar/editar); temporário e item novo na fila agendam normalmente. */
+    var esperas = restantes
+      .filter(function (i) { return i.syncState !== "blocked"; })
+      .map(function (i) { return Math.max(1000, (i.syncNextRetryAt || 0) - Date.now()); });
+    if (esperas.length) agendarRetry(Math.min.apply(null, esperas));
   }
   var chatCursor = null, chatHasMore = true, chatLoadingOlder = false;
+  /* v61: photos também paginado (antes listener sem limit lia a coleção
+     inteira a cada abertura — cota do Spark). Janela inicial de 300, bem
+     maior que a do chat (100), porque feed/comentários/reações/stories/
+     perfil dividem a coleção photos: 300 itens recentes cobrem os
+     comentários e reações dos posts recentes sem esconder nada no uso
+     normal; o que for mais antigo vem por loadOlderPhotos() ao rolar
+     (app.js chama). Item fora da janela NÃO é apagado localmente:
+     deliverBatch ignora docChanges "removed". */
+  var PHOTOS_LIMIT = 300, PHOTOS_PAGE = 100;
+  var photosCursor = null, photosHasMore = true, photosLoadingOlder = false;
   function deliverBatch(snap) {
     var batch = [];
     snap.docChanges().forEach(function (ch) {
-      if (ch.type === "removed") return; // fora da janela != apagado
+      if (ch.type === "removed") return; // fora da janela (limit) != apagado: nunca apaga o local
       batch.push(ch.doc.data());
     });
     if (!batch.length || !hooks) return;
@@ -336,6 +478,26 @@
       return batch.length > 0;
     } catch (e) { return false; } finally { chatLoadingOlder = false; }
   }
+  /* v61: página seguinte de photos (posts/comentários/reações antigos),
+     mesmo padrão do chat. app.js chama ao rolar o feed até o fim;
+     devolve true se veio algo, false se acabou ou falhou (sem quebrar). */
+  async function loadOlderPhotos() {
+    if (!db || !hooks || !photosCursor || !photosHasMore || photosLoadingOlder) return false;
+    photosLoadingOlder = true;
+    try {
+      var snap = await db.collection("photos").orderBy("createdAt", "desc")
+        .startAfter(photosCursor).limit(PHOTOS_PAGE).get();
+      if (snap.docs.length) photosCursor = snap.docs[snap.docs.length - 1];
+      photosHasMore = snap.docs.length === PHOTOS_PAGE;
+      var batch = snap.docs.map(function (d) { return d.data(); });
+      if (batch.length && hooks.applyRemoteBatch) {
+        var job = applyChain.then(function () { return hooks.applyRemoteBatch(batch); });
+        applyChain = job.catch(function () {});
+        await job;
+      }
+      return batch.length > 0;
+    } catch (e) { return false; } finally { photosLoadingOlder = false; }
+  }
   function listen() {
     unsub.forEach(function (u) { u(); }); unsub = [];
     /* v57: sem conta autorizada não escuta (evita reabrir listeners depois de
@@ -344,15 +506,32 @@
     var gen = ++listenGen;
     listenDead = false;
     ["photos", "chat"].forEach(function (col) {
+      /* v61: photos com limit(300) como o chat tem limit(100) — ver
+         comentário de PHOTOS_LIMIT. Documento antigo sem createdAt não
+         entra em query orderBy; itens do app sempre gravam createdAt. */
       var query = col === "chat"
         ? db.collection(col).orderBy("createdAt", "desc").limit(100)
-        : db.collection(col);
+        : db.collection(col).orderBy("createdAt", "desc").limit(PHOTOS_LIMIT);
       unsub.push(query.onSnapshot(function (snap) {
         retriedCol[col] = false;
         if (col === "chat" && snap.docs.length) {
           var last = snap.docs[snap.docs.length - 1];
           if (!chatCursor || (last.data().createdAt || 0) < (chatCursor.data().createdAt || 0)) chatCursor = last;
           if (snap.docs.length < 100) chatHasMore = false;
+        }
+        if (col === "photos" && !snap.docs.length) photosHasMore = false;
+        if (col === "photos" && snap.docs.length) {
+          var lastPhoto = snap.docs[snap.docs.length - 1];
+          if (!photosCursor || (lastPhoto.data().createdAt || 0) < (photosCursor.data().createdAt || 0)) photosCursor = lastPhoto;
+          /* Janela cheia = pode haver mais antigo fora dela (inclusive
+             importado depois com data velha), então reabre a paginação;
+             no pior caso loadOlderPhotos faz uma consulta a mais e
+             confirma o fim. Janela parcial com cursor ainda dentro dela
+             = coleção inteira já veio, acabou. Se o cursor já passou da
+             janela (páginas antigas carregadas), quem manda no fim é
+             loadOlderPhotos, não este snapshot. */
+          if (snap.docs.length >= PHOTOS_LIMIT) photosHasMore = true;
+          else if ((photosCursor.data().createdAt || 0) >= (lastPhoto.data().createdAt || 0)) photosHasMore = false;
         }
         if (!hooks.getItems().some(function (i) { return i.pendingSync; }))
           status("☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado");
@@ -433,10 +612,39 @@
           }
           notifyAuth(u.email, true);
           status("☁️ Sincronizando entre vocês", "☁️ Sincronizando");
-          u.getIdToken(true).then(function () { listen(); flush(); }, function () { listen(); flush(); });
-        }, function () { notifyAuth(u.email, false); });
+          blockedRetried = false; // v61: novo login dá nova chance aos bloqueados
+          u.getIdToken(true).then(function () { listen(); flush(); }, function () {
+            if (navigator.onLine === false)
+              status("📴 Sem internet agora: seu acervo guardado neste aparelho está aberto. A sincronização volta sozinha ao reconectar.", "📴 Sem internet · acervo local");
+            listen(); flush();
+          });
+        }, function (e) {
+          /* v61 (offline honesto, A3-002): token não confirmado por falta
+             de rede NÃO é "conta não autorizada". E-mail do casal já
+             conferido acima (coupleOk + emailVerified) com sessão local
+             existente abre o acervo do aparelho; listen/flush tentam e
+             falham suave, e as regras do Firestore continuam barrando
+             qualquer provedor errado no servidor. Conta fora do casal
+             continua bloqueada no ramo anterior, sem exceção. */
+          var code = (e && e.code) || "";
+          var semRede = code === "auth/network-request-failed" || navigator.onLine === false;
+          if (semRede && coupleOk(u.email)) {
+            notifyAuth(u.email, true);
+            status("📴 Sem internet agora: abri seu acervo guardado neste aparelho. A sincronização volta sozinha ao reconectar.", "📴 Sem internet · acervo local");
+            listen(); flush();
+            return;
+          }
+          user = null;
+          unsub.forEach(function (fn) { fn(); }); unsub = [];
+          notifyAuth(u.email, false);
+          status("⚠️ Não consegui confirmar sua sessão" + (code ? " (código: " + code + ")" : "") + ". Toque em Trocar de conta e entre de novo para abrir a galeria.", "⚠️ Sessão não confirmada");
+        });
       });
-      window.addEventListener("online", function () { filaPausada = false; flush(); });
+      window.addEventListener("online", function () {
+        blockedRetried = false; // v61: reconectou, bloqueados tentam uma vez
+        if (listenDead && user) { retriedCol = {}; listen(); }
+        flush();
+      });
       document.addEventListener("visibilitychange", function () {
         if (document.hidden) return;
         if (listenDead && user) { retriedCol = {}; listen(); }
@@ -447,7 +655,9 @@
          (antes ficava sem sync até recarregar a página). */
       initPromise = null;
       window.addEventListener("online", function () { init(); }, { once: true });
-      status("⚠️ Não consegui carregar o Firebase. Confira a internet e recarregue a página.", "⚠️ Sync indisponível");
+      var sdkCode = (e && e.code) || "";
+      status("⚠️ Não consegui carregar o Firebase" + (sdkCode ? " (código: " + sdkCode + ")" : "") +
+        ". Confira a internet e recarregue a página; o que está guardado neste aparelho não foi apagado.", "⚠️ Sync indisponível");
     }
   }
   function clearWrongAccountState() {
@@ -682,6 +892,9 @@
     switchAccount: switchAccount, logout: logout,
     emailLink: emailLink, clearOldSession: clearOldSession,
     loadOlderChat: loadOlderChat, chatHasMore: function () { return chatHasMore; },
+    /* v61: app.js chama loadOlderPhotos() ao rolar o feed até o fim
+       (e pode usar photosHasMore() para mostrar/esconder "carregar mais") */
+    loadOlderPhotos: loadOlderPhotos, photosHasMore: function () { return photosHasMore; },
     userEmail: function () { return auth && auth.currentUser ? auth.currentUser.email : ""; },
     getIdToken: function () {
       return (auth && auth.currentUser) ? auth.currentUser.getIdToken() : Promise.reject(new Error("sem login"));

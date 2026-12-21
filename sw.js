@@ -1,22 +1,28 @@
-/* Service worker v60 — landing em / e app em /app/.
+/* Service worker v61 — landing em / e app em /app/.
    - Navegação (HTML): NETWORK-FIRST com limite de 3 s; sem rede usa a cópia
      guardada; sem cópia mostra uma página offline simples (nunca tela branca).
    - JS/CSS/manifest/ícones com "?v=NN": CACHE-FIRST pela URL EXATA (cada
      versão é imutável). Assim o HTML novo nunca recebe um JS antigo de outra
      versão; "?v" diferente = arquivo novo buscado na rede.
-   - Arquivos sem "?v" (art.js, imagens): cache-first, renovados a cada versão.
+   - Arquivos sem "?v" (imagens): cache-first, renovados a cada versão.
+   - v61: SDK Firebase local em vendor/ entra no precache (?v=61, cache-first);
+     art.js (~788 KB) SAI do precache e da carga inicial — sob demanda continua
+     cache-first no fetch abaixo, guardado na primeira visita com rede.
    Suba a versão (CACHE e todos os "?v=") a cada publicação. */
-const CACHE = "galeria-lenara-v60";
+const CACHE = "galeria-lenara-v61";
 const ASSETS = [
-  "./", "./index.html", "./landing.css?v=60", "./landing.js?v=60",
+  "./", "./index.html", "./landing.css?v=61", "./landing.js?v=61",
   "./app/", "./app/index.html",
-  "./styles.css?v=60", "./app.js?v=60", "./art.js",
-  "./camera.js?v=60", "./camera-fx.js?v=60",
-  "./firebase-config.js?v=60", "./firebase-sync.js?v=60",
-  "./manifest.webmanifest?v=60",
-  "./icons/icon-192.png?v=60", "./icons/icon-512.png?v=60",
-  "./icons/icon-maskable-512.png?v=60", "./icons/apple-touch-icon.png?v=60",
-  "./icons/icon.svg?v=60",
+  "./styles.css?v=61", "./app.js?v=61",
+  "./vendor/firebase-app-compat.js?v=61",
+  "./vendor/firebase-auth-compat.js?v=61",
+  "./vendor/firebase-firestore-compat.js?v=61",
+  "./camera.js?v=61", "./camera-fx.js?v=61",
+  "./firebase-config.js?v=61", "./firebase-sync.js?v=61",
+  "./manifest.webmanifest?v=61",
+  "./icons/icon-192.png?v=61", "./icons/icon-512.png?v=61",
+  "./icons/icon-maskable-512.png?v=61", "./icons/apple-touch-icon.png?v=61",
+  "./icons/icon.svg?v=61",
 ];
 const NAV_TIMEOUT = 3000;
 
@@ -156,7 +162,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   if (req.headers.has("range")) return; // áudio/vídeo parcial: rede direta
   const url = new URL(req.url);
-  if (url.origin !== location.origin) return; // Firebase/CDN: rede direta, sem cache
+  if (url.origin !== location.origin) return; // Firebase (API/auth): rede direta, sem cache
   if (req.mode === "navigate") {
     const isApp = url.pathname.includes("/app/");
     event.respondWith(navigate(event, isApp ? "./app/index.html" : "./index.html"));

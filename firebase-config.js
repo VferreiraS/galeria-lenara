@@ -12,7 +12,19 @@ window.GALERIA_FIREBASE = {
   messagingSenderId: "496861216442",
   appId: "1:496861216442:web:b3f81dfb28717548880c83",
   /* E-mails do casal autorizados (os mesmos das regras publicadas).
-     Coleções do código: photos e chat (liberadas nas regras). */
+     Coleções do código: photos e chat (liberadas nas regras).
+     coupleEmails FICA por necessidade, não por descuido: coupleOk()
+     em firebase-sync.js compara o e-mail logado com esta lista em
+     texto puro — tirar/ofuscar aqui sem mudar coupleOk tranca os
+     dois fora do app. E não adiantaria sozinho: os mesmos e-mails
+     já estão em firestore.rules e apps-script/Code.gs.
+     Eles NÃO são a trava de segurança: quem barra terceiros são as
+     regras do Firestore + Firebase Auth; esta lista é só o portão
+     de tela do cliente. Para um dia sair do código público, precisa
+     mudar junto coupleOk (confiar nas regras/claim) e todos os
+     arquivos acima, numa versão só — decisão do Vitor.
+     apiKey e demais campos são identificadores públicos do app web
+     Firebase (normais no cliente); removê-los quebraria o login. */
   /* Notificação por e-mail ligada: URL pública do Web App do
      Apps Script (apps-script/Code.gs). Sem senha; o script valida
      o token do Firebase e só avisa a outra pessoa do casal. */

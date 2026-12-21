@@ -273,6 +273,82 @@ function mediaSrc(item) {
   if (item.blob) { if (!item._objUrl) item._objUrl = URL.createObjectURL(item.blob); return item._objUrl; }
   return safeImgUrl(item.thumb);
 }
+/* v61: feed/lista usa a miniatura primeiro; a foto cheia (mediaSrc) só
+   no lightbox/abrir. Sem miniatura, cai para a foto cheia. */
+function mediaThumbSrc(item) {
+  return safeImgUrl(item.thumb) || mediaSrc(item);
+}
+/* v61 (P0): mime gravado/sincronizado sem parâmetros — a regra do
+   Firestore só aceita tipo/subtipo, e "audio/webm;codecs=opus" era
+   recusado e travava a fila. Vale para o campo mime e para o
+   mediatype do dataUrl. */
+function cleanMime(m) { return String(m || "").split(";")[0].trim().toLowerCase(); }
+function cleanDataUrlMime(u) {
+  if (typeof u !== "string") return u;
+  return u.replace(/^data:([^;,]+);[^,]*;base64,/, "data:$1;base64,")
+    .replace(/^data:([^;,]+);codecs=[^,]*,/, "data:$1,");
+}
+/* v61: legenda até 1000 (limite da regra). Acima disso NÃO salva nem
+   corta em silêncio: avisa e mantém o texto para a pessoa encurtar. */
+const CAPTION_MAX = 1000;
+function captionOk(v) {
+  if (String(v || "").length <= CAPTION_MAX) return true;
+  snackbar("Legenda longa demais (máx. " + CAPTION_MAX + " caracteres) — encurte um pouco e tente de novo. Não salvei nada.", 7000);
+  return false;
+}
+/* maxlength + aviso ao bater no limite (sem truncar calado). */
+function bindCaptionLimit(id) {
+  const el = $(id);
+  if (!el || el.dataset.captionLimit) return;
+  el.dataset.captionLimit = "1";
+  el.maxLength = CAPTION_MAX;
+  let avisou = false;
+  el.addEventListener("input", () => {
+    if (el.value.length >= CAPTION_MAX) {
+      if (!avisou) { avisou = true; snackbar("Legenda no limite de " + CAPTION_MAX + " caracteres 🌻", 5000); }
+    } else avisou = false;
+  });
+}
+/* v61: erro por item da fila, visível onde o item aparece (feed, chat,
+   comentário). Tocar limpa o bloqueio e tenta enviar de novo. */
+function syncBlocked(item) {
+  return !!(item && item.pendingSync && (item.syncState === "blocked" || item.syncLastErrorCode));
+}
+async function retrySyncItems(list) {
+  const ids = new Set((list || []).map((i) => i && i.id).filter(Boolean));
+  let n = 0;
+  for (const item of items) {
+    if (!ids.has(item.id) || !item.pendingSync) continue;
+    item.syncState = ""; item.syncLastErrorCode = "";
+    item.syncNextRetryAt = 0; item.syncAttempts = 0; delete item.syncBlockedVer;
+    /* item antigo bloqueado pelo mime com codecs: normaliza antes de reenviar */
+    if (item.mime) item.mime = cleanMime(item.mime);
+    if (item.dataUrl) item.dataUrl = cleanDataUrlMime(item.dataUrl);
+    try { await idbPut(item); n++; } catch (e) { /* segue: flush tenta mesmo assim */ }
+  }
+  render(); renderChat();
+  if (window.GaleriaSync) GaleriaSync.flush();
+  snackbar(navigator.onLine === false
+    ? "Sem internet agora — tento enviar de novo ao reconectar 🌻"
+    : "Tentando enviar de novo… 🌻");
+  return n;
+}
+function syncRetryBadge(list) {
+  const blocked = (list || []).filter(syncBlocked);
+  if (!blocked.length) return null;
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "sync-retry-badge";
+  b.textContent = "⚠️ não enviou — tocar para tentar de novo";
+  b.setAttribute("aria-label", "Não enviou. Tocar para tentar de novo.");
+  b.style.cssText = "display:block;margin:6px 12px;padding:6px 10px;border:1px solid currentColor;" +
+    "border-radius:999px;background:transparent;color:inherit;font:inherit;font-size:.82em;cursor:pointer;text-align:left";
+  b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    b.disabled = true; b.textContent = "Tentando de novo…";
+    retrySyncItems(blocked);
+  });
+  return b;
+}
 
 /* ---------------- Datas / filtros ---------------- */
 const MONTHS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
@@ -525,6 +601,8 @@ function postActions(p) {
   favBtn.textContent = p.favorite ? "⭐" : "☆"; favBtn.setAttribute("aria-label", "Favoritar");
   favBtn.addEventListener("click", async () => { await toggleGroupFlag(p, "favorite", !p.favorite); });
   bar.append(likeBtn, comBtn, favBtn); wrap.appendChild(bar);
+  const seloLike = syncRetryBadge(likesFor(p.id).filter((i) => i.author === profile.role));
+  if (seloLike) wrap.appendChild(seloLike);
   if (likes && !p.hideLikes) {
     const l = document.createElement("p"); l.className = "post-likes";
     l.textContent = "🌻 " + likesFor(p.id).map((i) => i.author).join(" e ") + (likes === 1 ? " curtiu" : " curtiram");
@@ -648,6 +726,8 @@ function commentRow(p, c, rootId, isReply, reacts) {
   const t = document.createElement("small"); t.textContent = " · " + timeAgo(c.createdAt, c.date);
   text.appendChild(t);
   li.appendChild(text);
+  const seloComentario = syncRetryBadge([c]);
+  if (seloComentario) li.appendChild(seloComentario);
   const meta = document.createElement("div"); meta.className = "comment-meta";
   if (profile.role) {
     const rb = document.createElement("button"); rb.type = "button";
@@ -659,6 +739,8 @@ function commentRow(p, c, rootId, isReply, reacts) {
   }
   const mine = reacts ? liveReactions(reacts, c.id) : [];
   const myR = mine.find((r) => r.author === profile.role);
+  const seloReacao = syncRetryBadge(myR ? [myR] : []);
+  if (seloReacao) li.appendChild(seloReacao);
   REACTION_EMOJIS.forEach((emoji) => {
     const who = mine.filter((r) => r.emoji === emoji).map((r) => r.author);
     if (!who.length) return;
@@ -743,7 +825,7 @@ let poesiasPromise = null;
 function loadPoesias() {
   if (window.POESIAS_365) return Promise.resolve(window.POESIAS_365);
   if (!poesiasPromise) poesiasPromise = new Promise((resolve) => {
-    const s = document.createElement("script"); s.src = "../poesias.js?v=60";
+    const s = document.createElement("script"); s.src = "../poesias.js?v=61";
     s.onload = () => resolve(window.POESIAS_365 || null);
     s.onerror = () => { poesiasPromise = null; resolve(null); };
     document.head.appendChild(s);
@@ -873,10 +955,10 @@ function feedIndex() {
   for (const i of items) {
     if (i.type === "reaction") continue; // reações (inclusive apagadas) entram no mapa canônico abaixo
     if (i.deleted) continue;
-    if (i.type === "like") push(likes, i.targetId, i.id + i.author);
+    if (i.type === "like") push(likes, i.targetId, i.id + i.author + (syncBlocked(i) ? "!" : ""));
     else if (i.type === "comment") {
       /* v60: vínculo da resposta entra na assinatura: reparentar redesenha mesmo com updatedAt igual */
-      push(comments, i.targetId, i.id + ":" + (i.updatedAt || 0) + ":" + (i.parentId || "") + ":" + (i.replyAuthor || ""));
+      push(comments, i.targetId, i.id + ":" + (i.updatedAt || 0) + ":" + (i.parentId || "") + ":" + (i.replyAuthor || "") + (syncBlocked(i) ? ":!" : ""));
       postOf.set(i.id, i.targetId);
     } else if (i.type === "profile") photos.set(i.author, (i.updatedAt || 0) + ":" + (i.dataUrl || i.thumb || "").length);
   }
@@ -902,7 +984,7 @@ function feedIndex() {
    o texto ou a legenda mudam — sem redecodificar a imagem, sem
    salto de rolagem e sem matar o 🌻 do duplo toque. */
 function mediaSig(s) {
-  return s.id + ":" + (s.dataUrl ? s.dataUrl.length : s.blob ? "b" + (s.blob.size || 0) : (s.srcUrl || s.thumb || "").length) + ":" + (s.caption || "");
+  return s.id + ":" + (s.dataUrl ? s.dataUrl.length : s.blob ? "b" + (s.blob.size || 0) : (s.srcUrl || s.thumb || "").length) + ":" + (s.thumb || "").length + ":" + (syncBlocked(s) ? "!" : "") + ":" + (s.caption || "");
 }
 function postSigs(p, thumb, idx) {
   const slides = p._slides || [p];
@@ -1058,11 +1140,12 @@ function renderNow() {
     }
   }
   updateProfileBtn();
+  maybeLoadOlderPhotos(); // feed curto (sem rolagem) também completa
 }
 function searchThumb(p) {
   const b = document.createElement("button"); b.type = "button"; b.className = "search-thumb";
   const img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async"; img.width = 360; img.height = 360;
-  img.src = p.thumb || mediaSrc(p); img.alt = p.caption || "Foto de Vitor e Lenara";
+  img.src = mediaThumbSrc(p); img.alt = p.caption || "Foto de Vitor e Lenara";
   b.appendChild(img);
   if (p._slides && p._slides.length > 1) { const bd = document.createElement("span"); bd.className = "thumb-badge"; bd.textContent = "▦ " + p._slides.length; b.appendChild(bd); }
   b.addEventListener("click", () => openLightbox(p.id));
@@ -1110,7 +1193,7 @@ function postCard(p) {
     const img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async";
     img.width = 1080; img.height = 1350; // reserva 4:5; feedAspect ajusta para a proporção real (v58)
     feedAspect(media, img);
-    img.src = mediaSrc(p); img.alt = p.caption || "Foto de Vitor e Lenara";
+    img.src = mediaThumbSrc(p); img.alt = p.caption || "Foto de Vitor e Lenara";
     const burst = document.createElement("span"); burst.className = "like-burst"; burst.textContent = "🌻";
     burst.setAttribute("aria-hidden", "true");
     media.append(img, burst);
@@ -1129,6 +1212,8 @@ function postCard(p) {
     });
     card.appendChild(media);
   }
+  const seloSync = syncRetryBadge(p._slides || [p]);
+  if (seloSync) card.appendChild(seloSync);
   card.appendChild(postActions(p));
   if (p.type !== "text" && p.caption) {
     const cap = document.createElement("p"); cap.className = "post-caption";
@@ -1154,7 +1239,7 @@ function renderStories() {
       v.setAttribute("aria-hidden", "true"); v.src = mediaSrc(latest) + (mediaSrc(latest) ? "#t=0.1" : "");
       ring.appendChild(v);
     } else if (latest) {
-      const img = document.createElement("img"); img.src = latest.thumb || mediaSrc(latest); img.alt = "";
+      const img = document.createElement("img"); img.src = mediaThumbSrc(latest); img.alt = "";
       img.decoding = "async";
       ring.appendChild(img);
     } else if (profilePhoto(author)) {
@@ -1250,6 +1335,7 @@ function openSheet(type) {
   $("dateInput").value = todayLocal();
   $("textDateInput").value = todayLocal();
   $("publishAuthor").textContent = profile.role ? "Publicando como " + profile.role + " 🌻" : "";
+  bindCaptionLimit("captionInput"); bindCaptionLimit("storyCaptionInput");
   refreshPublishBtn();
   if (!jaAberta) history.pushState({ sheet: true }, ""); // sem entrada duplicada no histórico
 }
@@ -1404,6 +1490,9 @@ async function publish() {
   if (publishing) return;
   if (!profile.role) { openProfile(true); return; }
   const author = profile.role;
+  const legendaAtual = type === "photo" ? $("captionInput").value.trim()
+    : type === "story" ? $("storyCaptionInput").value.trim() : "";
+  if (!captionOk(legendaAtual)) return; // folha fica aberta com o texto
   let saved = 0;
   const falhas = [];
   const gen = sheetGen; // se a folha for fechada no meio, não reabre estado antigo
@@ -1467,7 +1556,7 @@ async function publish() {
         expiresAt: Date.now() + 24 * 60 * 60 * 1000 };
       try {
         if (f.type.startsWith("video/")) {
-          item.mediaType = "video"; item.blob = f; item.mime = f.type;
+          item.mediaType = "video"; item.blob = f; item.mime = cleanMime(f.type);
         } else {
           item.mediaType = "image";
           const urls = await photoToDataUrls(f);
@@ -1744,16 +1833,45 @@ async function chooseProfile(role) {
   snackbar(first ? "Pronto, " + role + " 🌻" : "Perfil trocado para " + role + " 🌻");
 }
 
-/* ---------------- Exportar / importar cópia ---------------- */
+/* ---------------- Exportar / importar cópia ----------------
+   v61: a cópia leva a galeria inteira — fotos, textos, chat,
+   comentários, curtidas, reações e perfis (foto + bio). Stories
+   ficam fora (duram 24h). A importação valida tipo, autor do casal,
+   emoji da lista fechada e mídia data: — texto sempre via
+   textContent na tela, nunca HTML. */
+const EXPORT_TYPES = ["photo", "text", "chat", "comment", "like", "reaction", "profile", "story"];
 function exportableItems() {
-  return items.filter((i) => !i.deleted && !isStory(i) && !["chat","like","comment","profile","reaction"].includes(i.type));
+  return items.filter((i) => !i.deleted && !isStory(i) && EXPORT_TYPES.includes(i.type || "photo"));
+}
+function exportItem(i) {
+  return {
+    id: i.id, type: i.type || "photo", caption: i.caption || "", text: i.text || "",
+    place: i.place || "", lat: (typeof i.lat === "number" ? i.lat : null),
+    lng: (typeof i.lng === "number" ? i.lng : null),
+    date: i.date || "", author: i.author || "",
+    favorite: !!i.favorite, archived: !!i.archived, hideLikes: !!i.hideLikes,
+    commentsOff: !!i.commentsOff, pinned: !!i.pinned, pinnedAt: i.pinnedAt || 0,
+    mediaType: i.mediaType || "", kind: i.kind || "", mime: cleanMime(i.mime),
+    dataUrl: cleanDataUrlMime(i.dataUrl || (i.type === "photo" || !i.type ? i.thumb || "" : "")),
+    thumb: i.thumb || "",
+    carouselId: i.carouselId || "", carouselIndex: i.carouselIndex || 0,
+    targetId: i.targetId || "", parentId: i.parentId || "", replyAuthor: i.replyAuthor || "",
+    emoji: i.emoji || "", bio: i.bio || "",
+    spotifyUrl: i.spotifyUrl || "", spotifyTitle: i.spotifyTitle || "",
+    fileName: i.fileName || "", fileSize: i.fileSize || 0, durationMs: i.durationMs || 0,
+    replyTo: i.replyTo || "", replyText: i.replyText || "",
+    readBy: Array.isArray(i.readBy) ? i.readBy.filter((r) => PAIR_ROLES.includes(r)) : [],
+    seenAt: i.seenAt || 0,
+    createdAt: i.createdAt || 0, updatedAt: i.updatedAt || 0,
+  };
 }
 function copySummary() {
   const list = exportableItems();
-  const fotos = list.filter((i) => i.type !== "text").length;
-  const textos = list.filter((i) => i.type === "text").length;
-  return "Neste aparelho: " + fotos + (fotos === 1 ? " foto" : " fotos") + " e " +
-    textos + (textos === 1 ? " texto" : " textos") + " para exportar. Stories não vão na cópia (duram 24h).";
+  const conta = (t) => list.filter((i) => (i.type || "photo") === t).length;
+  return "Neste aparelho: " + conta("photo") + " foto(s), " + conta("text") + " texto(s), " +
+    conta("chat") + " mensagem(ns) do chat, " + conta("comment") + " comentário(s), " +
+    conta("like") + " curtida(s), " + conta("reaction") + " reação(ões) e " +
+    conta("profile") + " perfil(is) para exportar. Stories não vão na cópia (duram 24h).";
 }
 function fmtSize(bytes) {
   if (bytes < 1024) return bytes + " B";
@@ -1762,25 +1880,17 @@ function fmtSize(bytes) {
 }
 async function exportCopy() {
   if (!authorized) return;
-  const list = exportableItems().map((i) => ({
-    id: i.id, type: i.type || "photo", caption: i.caption || "", text: i.text || "",
-    place: i.place || "", lat: (typeof i.lat === "number" ? i.lat : null),
-    lng: (typeof i.lng === "number" ? i.lng : null),
-    date: i.date || "", author: i.author || "",
-    favorite: !!i.favorite, mediaType: i.mediaType || "image",
-    dataUrl: i.dataUrl || i.thumb || "", thumb: i.thumb || "",
-    carouselId: i.carouselId || "", carouselIndex: i.carouselIndex || 0,
-    createdAt: i.createdAt || 0,
-  }));
+  const list = exportableItems().map(exportItem);
   if (!list.length) { snackbar("Nada para exportar ainda. Publique uma foto ou texto primeiro 🌻"); return; }
   const payload = {
-    app: "galeria-lenara", version: 3, exportedAt: new Date().toISOString(),
+    app: "galeria-lenara", version: 4, exportedAt: new Date().toISOString(),
     exportedBy: profile.role || "", items: list,
   };
   const json = JSON.stringify(payload);
   const size = new Blob([json]).size;
-  if (!confirm("Exportar cópia com " + list.length + (list.length === 1 ? " item" : " itens") +
-      " (" + fmtSize(size) + ")?\n\nMande o arquivo para o outro celular e importe lá.")) return;
+  if (!confirm("Exportar cópia completa com " + list.length + (list.length === 1 ? " item" : " itens") +
+      " (" + fmtSize(size) + ")?\n\nInclui fotos, textos, chat, comentários, curtidas, reações e perfis. " +
+      "Mande o arquivo para o outro celular e importe lá.")) return;
   const name = "galeria-lenara-" + todayLocal() + ".json";
   const file = new File([json], name, { type: "application/json" });
   try {
@@ -1797,17 +1907,49 @@ async function exportCopy() {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
   snackbar("Cópia exportada 🌻 (" + fmtSize(size) + ") — mande o arquivo para o outro celular.");
 }
-/* v57: importação validada — tamanho do arquivo, id seguro para o
-   Firestore (sem "/"), só imagem data:image, textos cortados no limite
-   da tela, data e autor válidos; item de foto sem foto é ignorado. */
+/* v57/v61: importação validada — tamanho do arquivo, id seguro para o
+   Firestore (sem "/"), autor só do casal, emoji só da lista fechada,
+   mídia só data: do tipo certo, textos cortados no limite da regra;
+   item sem conteúdo válido é ignorado. */
 const IMPORT_MAX_BYTES = 120 * 1024 * 1024;
 const IMPORT_ID_RE = /^[A-Za-z0-9_.-]{1,128}$/;
 const IMPORT_IMG_RE = /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+const IMPORT_AUDIO_RE = /^data:audio\/[A-Za-z0-9.+-]+;base64,[A-Za-z0-9+/=]+$/;
+const IMPORT_FILE_RE = /^data:(application|text|audio)\/[A-Za-z0-9.+-]+;base64,[A-Za-z0-9+/=]+$/;
 function importImg(v) {
   return typeof v === "string" && v.length < 1.5 * 1024 * 1024 && IMPORT_IMG_RE.test(v) ? v : "";
 }
+function importMedia(v, re) {
+  return typeof v === "string" && v.length < 1.5 * 1024 * 1024 && re.test(v) ? cleanDataUrlMime(v) : "";
+}
 function importStr(v, max) { return (typeof v === "string" || typeof v === "number") ? String(v).slice(0, max) : ""; }
 function importNum(v, lim) { return typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= lim ? v : null; }
+function importIdOk(v) {
+  const id = String(v || "");
+  return IMPORT_ID_RE.test(id) && !/^\.+$/.test(id) && !/^__.*__$/.test(id) ? id : "";
+}
+function importItemValido(i) {
+  if (!i || typeof i !== "object" || !importIdOk(i.id)) return false;
+  const type = i.type === undefined ? "photo" : i.type;
+  if (!EXPORT_TYPES.includes(type)) return false; // story e desconhecidos não entram
+  if (i.author && !PAIR_ROLES.includes(i.author)) return false;
+  if (type === "story") return (importNum(i.expiresAt, 1e14) || 0) > Date.now() &&
+    !!(importImg(i.dataUrl) || importImg(i.thumb));
+  if (type === "text") return !!importStr(i.text, 5000).trim();
+  if (type === "photo") return !!(importImg(i.dataUrl) || importImg(i.thumb));
+  if (type === "comment") return !!importIdOk(i.targetId) && !!importStr(i.text, 300).trim() && PAIR_ROLES.includes(i.author);
+  if (type === "like") return !!importIdOk(i.targetId) && PAIR_ROLES.includes(i.author);
+  if (type === "reaction") return !!importIdOk(i.targetId) && PAIR_ROLES.includes(i.author) &&
+    REACTION_EMOJIS.includes(normEmoji(i.emoji));
+  if (type === "profile") return PAIR_ROLES.includes(i.author) && String(i.id) === "profile-" + i.author &&
+    !!(importStr(i.bio, 500).trim() || importImg(i.dataUrl) || importImg(i.thumb) || safeSpotifyUrl(i.spotifyUrl || ""));
+  /* chat: texto, foto, áudio ou arquivo — sempre de um dos dois */
+  if (!PAIR_ROLES.includes(i.author)) return false;
+  if (i.kind === "audio") return !!importMedia(i.dataUrl, IMPORT_AUDIO_RE);
+  if (i.mediaType === "image") return !!(importImg(i.dataUrl) || importImg(i.thumb));
+  if (i.mediaType === "file") return !!(importMedia(i.dataUrl, IMPORT_FILE_RE) || importImg(i.dataUrl));
+  return !!importStr(i.text, 5000).trim();
+}
 async function importCopy(input) {
   if (!authorized) { input.value = ""; return; }
   const f = (input.files || [])[0];
@@ -1823,13 +1965,7 @@ async function importCopy(input) {
   }
   const known = new Set(items.map((i) => i.id));
   const vistos = new Set();
-  const validos = incoming.filter((i) => {
-    const id = String((i && i.id) || "");
-    if (typeof i !== "object" || !IMPORT_ID_RE.test(id) || /^\.+$/.test(id) || /^__.*__$/.test(id)) return false;
-    if (i.type !== "text" && i.type !== "photo" && i.type !== undefined) return false; // story/chat/like… não entram
-    if (i.type === "text" ? !importStr(i.text, 1000).trim() : !importImg(i.dataUrl) && !importImg(i.thumb)) return false;
-    return true;
-  });
+  const validos = incoming.filter(importItemValido);
   const novos = validos.filter((i) => {
     const id = String(i.id);
     if (known.has(id) || vistos.has(id)) return false;
@@ -1849,32 +1985,55 @@ async function importCopy(input) {
       (invalidos ? " (" + invalidos + " inválido(s) ignorado(s))" : "") + ".")) return;
   let added = 0, falhou = 0;
   for (const r of novos) {
-    const isText = r.type === "text";
+    const type = r.type === undefined ? "photo" : r.type;
     const date = importStr(r.date, 10);
     const lat = importNum(r.lat, 90), lng = importNum(r.lng, 180);
-    const autor = r.author === "Vitor" || r.author === "Lenara" ? r.author
-      : (payload.exportedBy === "Vitor" || payload.exportedBy === "Lenara" ? payload.exportedBy : (profile.role || "Vitor"));
+    const autor = PAIR_ROLES.includes(r.author) ? r.author
+      : (PAIR_ROLES.includes(payload.exportedBy) ? payload.exportedBy : (profile.role || "Vitor"));
+    const createdAt = importNum(r.createdAt, 1e14) || Date.now();
     const item = {
-      ...baseItem(isText ? "text" : "photo"),
+      ...baseItem(type),
       id: String(r.id),
-      caption: importStr(r.caption, 140), text: isText ? importStr(r.text, 1000) : "",
+      caption: importStr(r.caption, CAPTION_MAX),
+      text: importStr(r.text, type === "comment" ? 300 : 5000),
       place: importStr(r.place, 80),
       lat: lat !== null && lng !== null ? lat : null,
       lng: lat !== null && lng !== null ? lng : null,
       date: /^\d{4}-\d{2}-\d{2}$/.test(date) && parseDate(date) ? date : todayLocal(),
-      author: autor, favorite: !!r.favorite,
-      dataUrl: isText ? "" : (importImg(r.dataUrl) || importImg(r.thumb)),
-      thumb: isText ? "" : importImg(r.thumb),
-      mediaType: isText ? "" : "image",
-      carouselId: IMPORT_ID_RE.test(String(r.carouselId || "")) ? String(r.carouselId) : "",
+      author: autor, favorite: !!r.favorite, archived: !!r.archived,
+      hideLikes: !!r.hideLikes, commentsOff: !!r.commentsOff,
+      pinned: !!r.pinned, pinnedAt: importNum(r.pinnedAt, 1e14) || 0,
+      mediaType: ["image", "audio", "file"].includes(r.mediaType) ? r.mediaType : (type === "photo" ? "image" : ""),
+      kind: r.kind === "audio" ? "audio" : "",
+      mime: cleanMime(r.mime),
+      dataUrl: type === "text" || type === "like" || type === "reaction" || type === "comment" ? ""
+        : (importImg(r.dataUrl) || importMedia(r.dataUrl, IMPORT_AUDIO_RE) ||
+           importMedia(r.dataUrl, IMPORT_FILE_RE) || importImg(r.thumb)),
+      thumb: importImg(r.thumb),
+      carouselId: importIdOk(r.carouselId),
       carouselIndex: Number.isInteger(r.carouselIndex) && r.carouselIndex >= 0 && r.carouselIndex < 50 ? r.carouselIndex : 0,
-      createdAt: importNum(r.createdAt, 1e14) || Date.now(),
-      pendingSync: true, updatedAt: Date.now(),
+      targetId: importIdOk(r.targetId),
+      parentId: importIdOk(r.parentId) === String(r.id) ? "" : importIdOk(r.parentId),
+      replyAuthor: PAIR_ROLES.includes(r.replyAuthor) && r.replyAuthor !== autor ? r.replyAuthor : "",
+      emoji: type === "reaction" ? normEmoji(r.emoji) : "",
+      bio: importStr(r.bio, 500),
+      spotifyUrl: safeSpotifyUrl(r.spotifyUrl || ""), spotifyTitle: importStr(r.spotifyTitle, 200),
+      fileName: importStr(r.fileName, 255),
+      fileSize: Math.max(0, importNum(r.fileSize, 1e9) || 0),
+      durationMs: Math.min(3600000, Math.max(0, importNum(r.durationMs, 1e9) || 0)),
+      replyTo: importIdOk(r.replyTo), replyText: importStr(r.replyText, 1000),
+      readBy: Array.isArray(r.readBy) ? [...new Set(r.readBy.filter((x) => PAIR_ROLES.includes(x)))] : [],
+      seenAt: importNum(r.seenAt, 1e14) || 0,
+      createdAt,
+      pendingSync: true, updatedAt: importNum(r.updatedAt, 1e14) || createdAt,
     };
+    if (type === "profile" && !item.dataUrl) item.dataUrl = item.thumb;
+    if (type === "story") item.expiresAt = importNum(r.expiresAt, 1e14) || 0;
+    if (type === "chat" && item.kind === "audio") item.mediaType = "audio";
     try { await idbPut(item); items.push(item); added++; }
     catch (e) { console.error("importar", e); falhou++; if (e && e.name === "QuotaExceededError") break; }
   }
-  render(); vibrate(25);
+  render(); renderChat(); vibrate(25);
   $("copyInfo").textContent = copySummary();
   if (window.GaleriaSync) GaleriaSync.flush();
   snackbar(added + (added === 1 ? " item importado" : " itens importados") + " 🌻" +
@@ -2099,7 +2258,7 @@ function renderChat() {
   const list = chatMessages();
   const hasMore = !!(window.GaleriaSync && GaleriaSync.chatHasMore && GaleriaSync.chatHasMore());
   const key = profile.role + "|" + (hasMore ? 1 : 0) + "|" + list.map((m) => m.id + ":" + (m.updatedAt || 0) + ":" +
-    (m.pendingSync ? 1 : 0) + ":" + (m.readBy || []).join(",") + ":" + (m.dataUrl || m.thumb ? 1 : 0)).join(";");
+    (m.pendingSync ? 1 : 0) + ":" + (m.syncState || "") + ":" + (m.syncLastErrorCode || "") + ":" + (m.readBy || []).join(",") + ":" + (m.dataUrl || m.thumb ? 1 : 0)).join(";");
   if (key === chatRenderKey) return;
   chatRenderKey = key;
   const nearBottom = chatNearBottom(box, 160);
@@ -2216,6 +2375,8 @@ function renderChat() {
       (mine ? (m.pendingSync ? " ◷" : seen ? " ✓✓" : " ✓") : "");
     if (mine && seen) meta.className = "seen";
     el.appendChild(meta);
+    const seloChat = syncRetryBadge([m]);
+    if (seloChat) el.appendChild(seloChat);
     const rb = document.createElement("button");
     rb.type = "button"; rb.className = "chat-reply-btn"; rb.textContent = "↩";
     rb.setAttribute("aria-label", "Responder a " + replyAuthorLabel(m.author));
@@ -2313,9 +2474,9 @@ async function sendChatFile(f) {
   if (!dataUrl) { snackbar("Não consegui ler esse arquivo."); return; }
   const legenda = $("chatInput").value.trim(); $("chatInput").value = "";
   const item = { ...baseItem("chat"), text: legenda, author: profile.role,
-    mediaType: "file", mime: f.type || "application/octet-stream",
+    mediaType: "file", mime: cleanMime(f.type) || "application/octet-stream",
     fileName: String(f.name || "arquivo").slice(0, 120), fileSize: f.size,
-    dataUrl, thumb: "", ...replyFields() };
+    dataUrl: cleanDataUrlMime(dataUrl), thumb: "", ...replyFields() };
   await pushChatItem(item);
 }
 /* ---- Áudio do chat: gravar (máx. 60s), prévia, enviar, ouvir ---- */
@@ -2408,7 +2569,7 @@ async function finishRecording() {
   if (!rec) return; /* já finalizada (onerror + onstop) ou cancelada */
   const token = recToken;
   const durationMs = Date.now() - recStart;
-  const mime = (rec && rec.mimeType) || (recChunks[0] && recChunks[0].type) || "audio/mp4";
+  const mime = cleanMime((rec && rec.mimeType) || (recChunks[0] && recChunks[0].type)) || "audio/mp4";
   const blob = new Blob(recChunks, { type: mime });
   recCleanup();
   if (durationMs < 800 || !blob.size) { recPreview = null; recBar(false); snackbar("Áudio muito curto, descartado."); return; }
@@ -2421,7 +2582,7 @@ async function finishRecording() {
   if (token !== recToken) return; /* cancelou/fechou durante o preparo */
   const payload = raw.split(",")[1] || "";
   if (!payload) { recBar(false); snackbar("Não consegui preparar o áudio."); return; }
-  recPreview = { dataUrl: "data:" + mime.split(";")[0] + ";base64," + payload, mime, durationMs };
+  recPreview = { dataUrl: "data:" + mime + ";base64," + payload, mime, durationMs };
   $("chatRecDot").hidden = true; $("chatRecStop").hidden = true;
   $("chatRecPlay").hidden = false; $("chatRecSend").hidden = false;
   $("chatRecTime").textContent = "Prévia · " + fmtClock(durationMs);
@@ -2431,7 +2592,7 @@ async function sendChatAudio() {
   const p = recPreview; recPreview = null; recBar(false);
   if (voiceId === "preview") { voice.pause(); voiceId = null; }
   const item = { ...baseItem("chat"), kind: "audio", mediaType: "audio", text: "",
-    author: profile.role, dataUrl: p.dataUrl, mime: p.mime, durationMs: p.durationMs,
+    author: profile.role, dataUrl: cleanDataUrlMime(p.dataUrl), mime: cleanMime(p.mime) || "audio/mp4", durationMs: p.durationMs,
     ...replyFields() };
   await pushChatItem(item);
 }
@@ -2451,6 +2612,7 @@ function chatViewportFit() {
   if (stick && box) box.scrollTop = box.scrollHeight;
 }
 function openChat() {
+  if (window.loadArt) loadArt(); // arte do fundo do chat, sob demanda
   if (!$("chatPanel").hidden) { chatScrollBottom(); return; }
   $("chatPanel").hidden = false;
   if (window.visualViewport && !chatVVBound) {
@@ -2489,7 +2651,9 @@ function onAuth(email, ok) {
   if (se) se.textContent = email ? "Conectado como " + email : "Nenhuma conta conectada.";
   const gateMsg = $("gateMsg");
   if (authorized) {
-    profile.role = String(email || "").trim().toLowerCase() === "santoslenara71@gmail.com" ? "Lenara" : "Vitor";
+    /* v61: papel derivado da config (coupleEmails[1] = Lenara), sem e-mail
+       literal espalhado pelo app.js. */ 
+    profile.role = email === String(((window.GALERIA_FIREBASE || {}).coupleEmails || [])[1] || "").trim().toLowerCase() ? "Lenara" : "Vitor";
     saveProfile().catch(() => {}); // IndexedDB indisponível não pode travar a entrada
     if (gateMsg) gateMsg.textContent = "Bem-vindo(a), " + profile.role + " 🌻";
     render(); renderChat();
@@ -2507,11 +2671,43 @@ function onAuth(email, ok) {
     if (pc) pc.textContent = email
       ? "Conta atual não autorizada. Toque em Trocar de conta."
       : "Nenhuma conta autorizada neste aparelho.";
-    if (gateMsg) gateMsg.textContent = email
+    if (gateMsg) gateMsg.textContent = (email
       ? "⛔ Essa conta não está autorizada. Toque em “Trocar de conta / Entrar com outro e-mail”."
-      : "Entre com o Google usando o e-mail autorizado de vocês.";
+      : "Entre com o Google usando o e-mail autorizado de vocês.") +
+      (navigator.onLine === false
+        ? " Sem internet agora — o login precisa de conexão; tente de novo ao reconectar." : "");
+    if (window.loadArt) loadArt(); // arte da tela de entrada, sob demanda
   }
 }
+/* v61: ao rolar o feed até perto do fim, pede fotos mais antigas
+   (contrato frente 1: GaleriaSync.loadOlderPhotos() → Promise<boolean>,
+   false = acabou ou erro; sem a função, nada acontece). */
+let olderPhotosBusy = false, olderPhotosWaitUntil = 0;
+async function maybeLoadOlderPhotos() {
+  if (!authorized || view !== "home" || olderPhotosBusy || Date.now() < olderPhotosWaitUntil) return;
+  if (!window.GaleriaSync || typeof GaleriaSync.loadOlderPhotos !== "function") return;
+  const altura = document.documentElement.scrollHeight;
+  if (window.innerHeight + (window.scrollY || 0) < altura - 1200) return;
+  olderPhotosBusy = true;
+  const antes = items.length;
+  try {
+    const ok = await GaleriaSync.loadOlderPhotos();
+    if (ok === false || items.length === antes) olderPhotosWaitUntil = Date.now() + 30000;
+  } catch (e) { olderPhotosWaitUntil = Date.now() + 30000; }
+  finally { olderPhotosBusy = false; }
+}
+window.addEventListener("scroll", () => { maybeLoadOlderPhotos(); }, { passive: true });
+/* v61: offline/online ditos com clareza onde o app.js controla a tela */
+window.addEventListener("offline", () => {
+  const msg = "Sem internet agora — o que você fizer fica guardado neste aparelho e envia sozinho ao reconectar.";
+  syncStatus("⏳ " + msg, "⏳ Sem internet");
+  if (authorized) snackbar(msg, 7000);
+});
+window.addEventListener("online", () => {
+  if (authorized) snackbar("Internet de volta 🌻 sincronizando…");
+  if (window.GaleriaSync) GaleriaSync.flush();
+  maybeLoadOlderPhotos();
+});
 function syncStatus(text, seal) {
   const gateMsg = $("gateMsg");
   if (gateMsg && !authorized) gateMsg.textContent = text;
@@ -2523,6 +2719,8 @@ function syncStatus(text, seal) {
   const cs = $("chatStatus");
   if (cs) cs.textContent = window.GaleriaSync && GaleriaSync.configured
     ? "sincronizado entre vocês" : "aguardando configuração";
+  /* v61: fila mudou (erro/sucesso) → selo "não enviou" aparece/some já */
+  if (authorized) { render(); renderChat(); }
 }
 async function applyRemoteCore(remote) {
   if (!remote || !remote.id) return false;
@@ -2530,8 +2728,9 @@ async function applyRemoteCore(remote) {
   remote = { ...remote };
   delete remote.srcUrl; delete remote.remoteUrl;
   remote.thumb = safeImgUrl(remote.thumb);
-  if (remote.kind === "audio") remote.dataUrl = /^data:audio\//.test(remote.dataUrl || "") ? remote.dataUrl : "";
-  else if (remote.mediaType === "file") remote.dataUrl = /^data:(application\/|text\/|audio\/|image\/(jpeg|png|webp|gif))/.test(remote.dataUrl || "") ? remote.dataUrl : "";
+  if (remote.mime) remote.mime = cleanMime(remote.mime);
+  if (remote.kind === "audio") remote.dataUrl = /^data:audio\//.test(remote.dataUrl || "") ? cleanDataUrlMime(remote.dataUrl) : "";
+  else if (remote.mediaType === "file") remote.dataUrl = /^data:(application\/|text\/|audio\/|image\/(jpeg|png|webp|gif))/.test(remote.dataUrl || "") ? cleanDataUrlMime(remote.dataUrl) : "";
   else remote.dataUrl = safeImgUrl(remote.dataUrl);
   if (remote.spotifyUrl) remote.spotifyUrl = safeSpotifyUrl(remote.spotifyUrl);
   /* v60: vínculo e reação vindos da nuvem só com valores conhecidos (texto nunca vira HTML) */
@@ -2645,7 +2844,7 @@ function renderNotif() {
     body.append(line, when); row.appendChild(body);
     if ((n.thumb || n.dataUrl) && n.type !== "chat") {
       const img = document.createElement("img"); img.className = "notif-thumb";
-      img.src = n.thumb || n.dataUrl; img.alt = ""; row.appendChild(img);
+      img.src = mediaThumbSrc(n); img.alt = ""; row.appendChild(img);
     }
     row.addEventListener("click", () => {
       closeNotif();
@@ -2719,14 +2918,16 @@ function backupPayload(nivel) {
   const list = items.filter((i) => !i.deleted && (!isStory(i) || storyAlive(i)) && i.mediaType !== "video").map((i) => {
     const o = { ...i };
     delete o.blob; delete o._objUrl; delete o.srcUrl; delete o.localOnly; delete o.syncAttempts;
-    delete o.pendingSync; delete o.syncState;
+    delete o.pendingSync; delete o.syncState; delete o.syncBlockedVer;
     delete o.syncNextRetryAt; delete o.syncLastErrorCode; delete o.mediaSynced;
+    if (o.mime) o.mime = cleanMime(o.mime);
+    if (o.dataUrl) o.dataUrl = cleanDataUrlMime(o.dataUrl);
     if (nivel >= 1) delete o.dataUrl;
     if (nivel >= 2) delete o.thumb;
     return o;
   });
   return {
-    app: "galeria-lenara", version: 3, backup: true,
+    app: "galeria-lenara", version: 4, backup: true,
     exportedAt: new Date().toISOString(), exportedBy: profile.role || "",
     reduzido: nivel, items: list,
   };
@@ -2741,25 +2942,41 @@ async function backupAutomatico(email) {
   try {
     const url = (window.GALERIA_FIREBASE || {}).notifyEmailUrl || "";
     if (!url || !authorized || !window.GaleriaSync || !GaleriaSync.getIdToken) return;
-    if (navigator.onLine === false) return;
     try { if (sessionStorage.getItem(chave)) return; } catch (e) {}
+    if (navigator.onLine === false) {
+      snackbar("Backup por e-mail não enviado agora (sem internet) — tento de novo no próximo login.", 7000);
+      return;
+    }
     backupEmAndamento = true;
-    let json = "";
+    let json = "", nivelUsado = 0;
     for (let nivel = 0; nivel <= 2; nivel++) {
       json = JSON.stringify(backupPayload(nivel));
+      nivelUsado = nivel;
       if (new Blob([json]).size <= BACKUP_MAX_BYTES) break;
-      if (nivel === 2) return; // nem reduzido cabe: não manda nada parcial silencioso
+      if (nivel === 2) {
+        snackbar("⚠️ Backup por e-mail NÃO enviado: a cópia ficou grande demais mesmo reduzida. " +
+          "Exporte uma cópia manual em Configurações para guardar tudo.", 10000);
+        return; // sem marca de feito: tenta de novo no próximo login
+      }
     }
     const idToken = await comPrazo(GaleriaSync.getIdToken(), 15000);
-    if (!idToken) return;
+    if (!idToken) throw new Error("sem token");
+    /* no-cors: a resposta é opaca, NÃO dá para confirmar que o e-mail
+       saiu — a mensagem diz "solicitado", nunca sucesso garantido. */
     await fetchComPrazo(url, {
       method: "POST", mode: "no-cors",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify({ idToken, type: "backup", backup: json }),
     }, 90000);
     try { sessionStorage.setItem(chave, "1"); } catch (e) {}
-  } catch (e) { /* backup é extra: nunca quebra o login/app */ }
-  finally { backupEmAndamento = false; }
+    snackbar(nivelUsado === 0
+      ? "Backup por e-mail solicitado 🌻 confira o e-mail para confirmar se chegou."
+      : "Backup por e-mail solicitado, mas REDUZIDO por tamanho (" +
+        (nivelUsado === 1 ? "sem as fotos cheias, só miniaturas" : "sem fotos nem miniaturas") +
+        ") — confira o e-mail. A cópia completa sai em Configurações → Exportar.", 10000);
+  } catch (e) {
+    snackbar("⚠️ Não consegui solicitar o backup por e-mail (rede ou sessão). Tento de novo no próximo login.", 8000);
+  } finally { backupEmAndamento = false; }
 }
 
 /* ---------------- Foto de perfil: arrastar/zoom, 320px (v22) ---------------- */
@@ -3311,8 +3528,8 @@ function bind() {
   });
   $("lbEdit").addEventListener("click", async () => {
     const p = currentPhoto(); if (!p) return;
-    const novo = prompt("Nova legenda:", p.caption || "");
-    if (novo === null) return;
+    const novo = prompt("Nova legenda (máx. " + CAPTION_MAX + " caracteres):", p.caption || "");
+    if (novo === null || !captionOk(novo.trim())) return;
     p.caption = novo.trim();
     await touchItem(p); showLightbox();
     snackbar("Legenda atualizada 🌻");
@@ -3666,6 +3883,12 @@ function setupPullRefresh() {
     for (const k of ["pending", "localOnly", "authorName"]) {
       if (k in i) { delete i[k]; dirty = true; }
     }
+    if (i.pendingSync) { // v61: destrava áudio antigo recusado pelo ;codecs=
+      const m = cleanMime(i.mime);
+      if (i.mime && m !== i.mime) { i.mime = m; dirty = true; }
+      const d = cleanDataUrlMime(i.dataUrl);
+      if (i.dataUrl && d !== i.dataUrl) { i.dataUrl = d; dirty = true; }
+    }
     if (dirty) await idbPut(i);
   }
   purgeExpiredStories();
@@ -3817,7 +4040,7 @@ function carouselEl(p) {
     const img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async";
     img.width = 1080; img.height = 1350; // reserva 4:5; 1ª foto define --ar do carrossel (v58)
     if (slideIndex === 0) feedAspect(wrap, img);
-    img.src = mediaSrc(sl); img.alt = sl.caption || "Foto de Vitor e Lenara";
+    img.src = mediaThumbSrc(sl); img.alt = sl.caption || "Foto de Vitor e Lenara";
     let lastTap = 0, timer = null;
     img.addEventListener("click", () => {
       const now = Date.now();
@@ -3905,10 +4128,10 @@ function renderIgProfile(who, mine) {
   };
   if (own) addHl("Novo", "", "+", () => openSheet("story"));
   const stories = activeStories().filter((s) => s.author === who);
-  if (stories.length) addHl("hoje", stories[stories.length - 1].thumb || mediaSrc(stories[stories.length - 1]), "⭕",
+  if (stories.length) addHl("hoje", mediaThumbSrc(stories[stories.length - 1]), "⭕",
     () => openStory(0, stories));
   groupCarousel(mine.filter((i) => i.favorite && i.type !== "text")).slice(0, 8).forEach((p) =>
-    addHl(p.caption || fmtDate(p.date) || "favorita", p.thumb || mediaSrc(p), "⭐", () => openLightbox(p.id)));
+    addHl(p.caption || fmtDate(p.date) || "favorita", mediaThumbSrc(p), "⭐", () => openLightbox(p.id)));
 }
 async function saveBio() {
   if (!profile.role) return;
@@ -3963,8 +4186,8 @@ function openPostMenu(p) {
       await toggleGroupFlag(p, "commentsOff", !p.commentsOff);
     });
     row("✏️", "Editar legenda", async () => {
-      const novo = prompt("Nova legenda:", p.caption || "");
-      if (novo === null) return;
+      const novo = prompt("Nova legenda (máx. " + CAPTION_MAX + " caracteres):", p.caption || "");
+      if (novo === null || !captionOk(novo.trim())) return;
       for (const it of groupOf(p)) { it.caption = novo.trim(); it.updatedAt = Date.now(); it.pendingSync = true; await idbPut(it); }
       render(); if (window.GaleriaSync) GaleriaSync.flush();
       snackbar("Legenda atualizada 🌻");
@@ -4922,11 +5145,38 @@ document.addEventListener("DOMContentLoaded", () => {
 })();
 
 
-/* v47: arte fora do caminho crítico + notificação do aparelho */
+/* v47/v61: arte fora do caminho crítico + notificação do aparelho.
+   art.js (788 KB) NÃO carrega na abertura: só sob demanda, quando uma
+   imagem [data-art] está prestes a aparecer (gate/fundo/showcase/chat)
+   ou quando onAuth/openChat chamam loadArt(). Idempotente; se falhar,
+   as imagens ficam vazias (alt) e a próxima chamada tenta de novo.
+   CONTRATO outras frentes: app/index.html não tem <script> do art.js
+   (conferido na v61) e não deve ganhar um; a frente do SW deve tirar
+   "./art.js" do precache para ele sair da carga inicial de verdade. */
 (function(){
   function assignArt(){ var art=window.GALERIA_ART||{}; document.querySelectorAll("[data-art]").forEach(function(img){ var src=art[img.getAttribute("data-art")]; if(src&&!img.src) img.src=src; }); }
-  function loadArt(){ if(window.GALERIA_ART){assignArt();return;} var s=document.createElement("script"); s.src="../art.js"; s.onload=assignArt; document.head.appendChild(s); }
-  if("requestIdleCallback" in window) requestIdleCallback(loadArt,{timeout:1200}); else setTimeout(loadArt,350);
+  var artLoading=null;
+  function loadArt(){
+    if(window.GALERIA_ART){assignArt();return Promise.resolve(true);}
+    if(artLoading) return artLoading;
+    artLoading=new Promise(function(resolve){
+      var s=document.createElement("script"); s.src="../art.js";
+      s.onload=function(){assignArt();resolve(true);};
+      s.onerror=function(){artLoading=null;resolve(false);};
+      document.head.appendChild(s);
+    });
+    return artLoading;
+  }
+  window.loadArt=loadArt;
+  var artImgs=document.querySelectorAll("[data-art]");
+  if(artImgs.length&&"IntersectionObserver" in window){
+    var io=new IntersectionObserver(function(es){
+      if(es.some(function(e){return e.isIntersecting;})){io.disconnect();loadArt();}
+    },{rootMargin:"240px"});
+    artImgs.forEach(function(img){io.observe(img);});
+  } else if(artImgs.length){
+    if("requestIdleCallback" in window) requestIdleCallback(loadArt,{timeout:3000}); else setTimeout(loadArt,1200);
+  }
   var btn=document.getElementById("prefPushBtn"), state=document.getElementById("prefPushState");
   function pushState(){ if(!state) return; if(!("Notification" in window)) state.textContent="não suportado neste navegador"; else if(Notification.permission==="granted") state.textContent="ativadas neste aparelho ✓"; else if(Notification.permission==="denied") state.textContent="bloqueadas — libere nas configurações do app"; else state.textContent="toque para ativar no Android"; }
   pushState();
@@ -4940,7 +5190,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=60",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=61",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();
