@@ -7,7 +7,12 @@
    v61 (frente sync): item recusado não trava a fila (fica "blocked" e os
    próximos seguem); exclusão (tombstone) vence edição offline; listener
    photos paginado (limit 300 + loadOlderPhotos); token sem rede abre o
-   acervo local com aviso honesto; SDK vendor local primeiro, CDN depois. */
+   acervo local com aviso honesto; SDK vendor local primeiro, CDN depois.
+   v62 (frente gate/sessão): geração de auth invalida callback assíncrono
+   de sessão anterior (sair/trocar não reabre); token revogado/expirado
+   religa o gate sem listen/flush; logout trava localmente mesmo se o
+   signOut falhar na rede. Falta de rede com e-mail do casal verificado
+   continua abrindo o acervo local (comportamento v61 preservado). */
 "use strict";
 (function () {
   var cfg = window.GALERIA_FIREBASE || {};
@@ -21,6 +26,17 @@
      volta a funcionar e respostas da tentativa velha são ignoradas. */
   var loginSeq = 0, loginStartedAt = 0, LOGIN_STALE_MS = 10000;
   var lastLinkEmail = "", lastLinkAt = 0;
+  /* v62 (F2-01): geração da sessão. Cada onAuthStateChanged (entrar,
+     sair, trocar de conta) e cada trava local incrementam authGen e
+     trocam authUid. Callback assíncrono (getIdTokenResult, refresh de
+     token, listen, flush, backup via getIdToken) captura {gen, uid} ao
+     começar e só age se os dois continuarem os mesmos — resolução
+     atrasada da sessão anterior é ignorada e nunca reabre o gate. */
+  var authGen = 0, authUid = "";
+  /* v62: enquanto sai/limpa sessão, onAuthStateChanged atrasado (ex.:
+     init registrando o listener no meio do logout) não reabre o gate.
+     Entrar de novo (login/trocar/link) limpa a flag. */
+  var saindo = false;
 
   function diag() {
     var u = auth && auth.currentUser;
@@ -107,14 +123,14 @@
     });
   }
   /* v61: contrato com a frente do HTML/SW — SDK compat 10.12.2 vendor
-     local em ../vendor/ primeiro (mesmo ?v=61 do precache), CDN gstatic
+     local em ../vendor/ primeiro (mesmo ?v=62 do precache), CDN gstatic
      só como reserva se o arquivo local faltar/falhar. ATENÇÃO: se a CSP
      da página não listar www.gstatic.com em script-src, o navegador
      bloqueia a reserva CDN e só o vendor funciona (ver relatório). */
   async function loadSdkPart(file, pronto) {
     if (pronto()) return;
     try {
-      await loadScript("../vendor/" + file + "?v=61");
+      await loadScript("../vendor/" + file + "?v=62");
       if (pronto()) return;
       throw { code: "local/sdk-missing" };
     } catch (eVendor) {
@@ -156,6 +172,77 @@
   function notifyAuth(email, authorized) {
     if (hooks && hooks.onAuth) hooks.onAuth(email || "", !!authorized);
   }
+  /* v62: derruba listeners e invalida snapshot/paginação da sessão que
+     acabou (listenGen novo faz callback atrasado cair no guard). Os
+     cursores de paginação também zeram: página da conta anterior não
+     pode ser aplicada na conta seguinte (F2-09). */
+  function pararListeners() {
+    listenGen++;
+    listenDead = false;
+    unsub.forEach(function (fn) { try { fn(); } catch (e) {} });
+    unsub = [];
+    chatCursor = null; chatHasMore = true;
+    photosCursor = null; photosHasMore = true;
+    retriedCol = {};
+  }
+  /* Nova sessão (ou nenhuma): invalida tudo que estava pendente. */
+  function novaGeracaoAuth(uid) {
+    authGen++;
+    authUid = uid || "";
+    return authGen;
+  }
+  /* O callback ainda pertence à sessão atual? Exige geração E uid E o
+     usuário autorizado corrente — estado local forjado (sem usuário do
+     Firebase, fora do casal ou não verificado) nunca passa aqui. */
+  function geracaoAtual(gen, uid) {
+    return !!uid && gen === authGen && uid === authUid &&
+      !!user && user.uid === uid && coupleOk(user.email) &&
+      user.emailVerified !== false &&
+      (!auth || !auth.currentUser || auth.currentUser.uid === uid);
+  }
+  /* v62 (F2-02/F2-08): classifica erro de token. "revogado" = sessão
+     morta de verdade (expirada, desabilitada, token inválido, negado
+     por auth) — trava o gate mesmo com o aparelho offline. "rede" =
+     falta de conexão — com e-mail do casal verificado, o acervo local
+     abre com aviso (v61). Erro desconhecido só conta como rede se o
+     aparelho estiver offline; online, sessão não confirmada trava. */
+  var CODIGOS_TOKEN_REVOGADO = [
+    "auth/user-token-expired", "auth/user-disabled", "auth/invalid-user-token",
+    "auth/user-not-found", "auth/user-mismatch", "auth/invalid-credential",
+    "auth/requires-recent-login", "permission-denied", "unauthenticated"
+  ];
+  var CODIGOS_TOKEN_REDE = [
+    "auth/network-request-failed", "auth/timeout", "unavailable",
+    "deadline-exceeded", "local/sdk-timeout", "local/sdk-load"
+  ];
+  function classificarErroToken(e) {
+    var code = String((e && e.code) || "");
+    if (CODIGOS_TOKEN_REVOGADO.indexOf(code) !== -1) return "revogado";
+    if (CODIGOS_TOKEN_REDE.indexOf(code) !== -1) return "rede";
+    return "outro";
+  }
+  /* Decisão pura (testável): "local" abre/mantém o acervo do aparelho;
+     "travar" religa o gate. */
+  function decisaoErroToken(e, onLine) {
+    var tipo = classificarErroToken(e);
+    if (tipo === "revogado") return "travar";
+    if (tipo === "rede") return "local";
+    return onLine === false ? "local" : "travar";
+  }
+  /* v62: religa o gate já — invalida a geração (pendentes morrem),
+     para listeners, zera o usuário autorizado e notifica desautorizado
+     SEM e-mail. Não apaga fotos/textos locais (decisão do dono) e não
+     chama listen/flush. A sessão do Firebase, se ainda existir, fica
+     para Trocar de conta/Sair funcionarem. */
+  function travarGate(mensagem, selo) {
+    novaGeracaoAuth("");
+    user = null;
+    pararListeners();
+    notifyAuth("", false);
+    if (mensagem) status(mensagem, selo || "🔐 Entrar");
+  }
+  var MSG_SESSAO_EXPIRADA = "🔐 Sua sessão expirou ou foi encerrada. Entre de novo com a conta autorizada para abrir a galeria — o que está guardado neste aparelho não foi apagado.";
+  var MSG_SEM_REDE_LOCAL = "📴 Sem internet agora: seu acervo guardado neste aparelho está aberto. A sincronização volta sozinha ao reconectar.";
   /* v61 (P0): gravador de áudio guarda mime com parâmetros
      ("audio/webm;codecs=opus", "audio/mp4;codecs=...") e a regra do
      Firestore recusava — um áudio recusado travava a fila inteira.
@@ -248,7 +335,13 @@
   }
   function agendarRetry(ms) {
     if (retryTimer) return;
-    retryTimer = setTimeout(function () { retryTimer = null; flush(); }, ms);
+    /* v62: retry pertence à sessão que o agendou; sair/trocar cancela
+       (o novo login/reconexão agenda o seu próprio flush). */
+    var gen = authGen, uid = authUid;
+    retryTimer = setTimeout(function () {
+      retryTimer = null;
+      if (geracaoAtual(gen, uid)) flush();
+    }, ms);
   }
   function mensagemSync(code, fila, bloqueados, enviados) {
     var map = {
@@ -318,7 +411,7 @@
     if (!configured || !hooks || flushing) return;
     var fila = hooks.getItems().filter(function (i) { return i.pendingSync; });
     if (!fila.length) return;
-    if (!user || !coupleOk(user.email) || !db) {
+    if (!user || !coupleOk(user.email) || user.emailVerified === false || !db) {
       status("⏳ " + fila.length + " item(ns) guardado(s) neste aparelho — entram na nuvem ao entrar com a conta autorizada.", "⏳ " + fila.length + " na fila");
       return;
     }
@@ -327,6 +420,13 @@
       return;
     }
     flushing = true;
+    /* v62: este flush pertence a esta geração/uid. Se a pessoa sair ou
+       trocar de conta no meio, ele para no próximo checkpoint sem
+       marcar item, sem status de sincronizado e sem retry — item já
+       enviado mas não marcado reenvia no próximo login (merge
+       idempotente), em vez de a sessão velha mexer no estado novo. */
+    var gen = authGen, uid = authUid, sessaoTrocou = false;
+    function sessaoAtual() { return geracaoAtual(gen, uid); }
     var primeiroErro = null, enviados = 0, exclusoesRespeitadas = 0;
     /* v57: item bloqueado volta a tentar se foi editado depois do bloqueio,
        e todos os bloqueados tentam uma vez por abertura do app (v61:
@@ -340,6 +440,7 @@
         return (i.syncNextRetryAt || 0) <= agora;
       });
       for (var n = 0; n < devidos.length; n++) {
+        if (!sessaoAtual()) { sessaoTrocou = true; break; }
         var item = devidos[n];
         try {
           if (item.mediaType === "video") {
@@ -349,6 +450,7 @@
           var col = item.type === "chat" ? "chat" : "photos";
           var ver = item.updatedAt;
           var data = await prepareForRemote(item);
+          if (!sessaoAtual()) { sessaoTrocou = true; break; }
           if (item.type === "chat" && !item.authorEmail) data.authorEmail = user.email;
           var ref = db.collection(col).doc(item.id);
           if (item.deleted) {
@@ -358,9 +460,11 @@
                aceitar a exclusão em vez de ignorá-la como "mais velha". */
             data.updatedAt = Math.max(item.updatedAt || 0, Date.now());
             await ref.set(data, { merge: true });
+            if (!sessaoAtual()) { sessaoTrocou = true; break; }
             if (item.updatedAt === ver) item.updatedAt = data.updatedAt;
           } else if (precisaConferirRemoto(item)) {
             var resultado = await enviarConferindoTombstone(ref, item, data);
+            if (!sessaoAtual()) { sessaoTrocou = true; break; }
             if (resultado.exclusaoVenceu) {
               /* Excluído no outro aparelho: não ressuscita. Marca a
                  exclusão aqui, limpa o conteúdo local e sai da fila. */
@@ -378,6 +482,7 @@
           } else {
             await ref.set(data, { merge: true });
           }
+          if (!sessaoAtual()) { sessaoTrocou = true; break; }
           enviados++;
           if (item.type === "chat" && item.dataUrl && data.dataUrl) item.mediaSynced = true;
           item.syncAttempts = 0; item.syncLastErrorCode = ""; item.syncNextRetryAt = 0; item.syncState = ""; item.syncBlockedVer = 0;
@@ -387,6 +492,8 @@
           if (item.updatedAt === ver || (item.deleted && item.updatedAt === data.updatedAt)) item.pendingSync = false;
           await hooks.saveItem(item);
         } catch (e) {
+          /* Erro da sessão velha não marca item nem status na nova. */
+          if (!sessaoAtual()) { sessaoTrocou = true; break; }
           var code = String((e && (e.code || e.name)) || "desconhecido");
           primeiroErro = primeiroErro || code;
           item.syncAttempts = (item.syncAttempts || 0) + 1;
@@ -406,6 +513,13 @@
         }
       }
     } finally { flushing = false; }
+    /* v62: sessão trocou no meio — nada de status/retry da sessão
+       velha. Se já há outra conta autorizada, a fila dela drena num
+       flush novo (o dela pode ter batido na trava `flushing`). */
+    if (sessaoTrocou || !sessaoAtual()) {
+      if (user && coupleOk(user.email) && user.emailVerified !== false) flush();
+      return;
+    }
     var restantes = hooks.getItems().filter(function (i) { return i.pendingSync; });
     if (!restantes.length) {
       status(exclusoesRespeitadas
@@ -437,7 +551,7 @@
      deliverBatch ignora docChanges "removed". */
   var PHOTOS_LIMIT = 300, PHOTOS_PAGE = 100;
   var photosCursor = null, photosHasMore = true, photosLoadingOlder = false;
-  function deliverBatch(snap) {
+  function deliverBatch(snap, gen, uid) {
     var batch = [];
     snap.docChanges().forEach(function (ch) {
       if (ch.type === "removed") return; // fora da janela (limit) != apagado: nunca apaga o local
@@ -446,13 +560,17 @@
     if (!batch.length || !hooks) return;
     /* v57: lotes em fila (um de cada vez, na ordem dos snapshots) e com catch:
        antes uma falha do IndexedDB (ex.: sem espaço no iPhone) virava
-       rejeição sem tratamento e o usuário não sabia por que nada aparecia. */
+       rejeição sem tratamento e o usuário não sabia por que nada aparecia.
+       v62: lote da sessão anterior (saiu/trocou com a fila andando) não
+       é aplicado na sessão nova. */
     applyChain = applyChain.then(function () {
+      if (!geracaoAtual(gen, uid)) return;
       if (hooks.applyRemoteBatch) return hooks.applyRemoteBatch(batch);
       return batch.reduce(function (p, d) {
         return p.then(function () { return hooks.applyRemote(d); });
       }, Promise.resolve());
     }).catch(function (e) {
+      if (!geracaoAtual(gen, uid)) return;
       var name = String((e && (e.name || e.code)) || "erro");
       status(/quota/i.test(name)
         ? "⚠️ Pouco espaço neste aparelho: não consegui guardar o que chegou da nuvem. Libere espaço e reabra o app."
@@ -461,21 +579,29 @@
     });
   }
   async function loadOlderChat() {
-    if (!db || !chatCursor || !chatHasMore || chatLoadingOlder) return false;
+    /* v62 (F2-09): paginação exige sessão autorizada corrente, não só
+       db+cursor; página que volta após sair/trocar é descartada. */
+    if (!db || !hooks || !chatCursor || !chatHasMore || chatLoadingOlder) return false;
+    if (!geracaoAtual(authGen, authUid)) return false;
+    var gen = authGen, uid = authUid;
     chatLoadingOlder = true;
     try {
       var snap = await db.collection("chat").orderBy("createdAt", "desc")
         .startAfter(chatCursor).limit(50).get();
+      if (!geracaoAtual(gen, uid)) return false;
       if (snap.docs.length) chatCursor = snap.docs[snap.docs.length - 1];
       chatHasMore = snap.docs.length === 50;
       var batch = snap.docs.map(function (d) { return d.data(); });
       if (batch.length && hooks.applyRemoteBatch) {
         /* v57: entra na mesma fila dos snapshots, sem atropelar um lote em andamento */
-        var job = applyChain.then(function () { return hooks.applyRemoteBatch(batch); });
+        var job = applyChain.then(function () {
+          if (!geracaoAtual(gen, uid)) return;
+          return hooks.applyRemoteBatch(batch);
+        });
         applyChain = job.catch(function () {});
         await job;
       }
-      return batch.length > 0;
+      return geracaoAtual(gen, uid) && batch.length > 0;
     } catch (e) { return false; } finally { chatLoadingOlder = false; }
   }
   /* v61: página seguinte de photos (posts/comentários/reações antigos),
@@ -483,27 +609,36 @@
      devolve true se veio algo, false se acabou ou falhou (sem quebrar). */
   async function loadOlderPhotos() {
     if (!db || !hooks || !photosCursor || !photosHasMore || photosLoadingOlder) return false;
+    if (!geracaoAtual(authGen, authUid)) return false;
+    var gen = authGen, uid = authUid;
     photosLoadingOlder = true;
     try {
       var snap = await db.collection("photos").orderBy("createdAt", "desc")
         .startAfter(photosCursor).limit(PHOTOS_PAGE).get();
+      if (!geracaoAtual(gen, uid)) return false;
       if (snap.docs.length) photosCursor = snap.docs[snap.docs.length - 1];
       photosHasMore = snap.docs.length === PHOTOS_PAGE;
       var batch = snap.docs.map(function (d) { return d.data(); });
       if (batch.length && hooks.applyRemoteBatch) {
-        var job = applyChain.then(function () { return hooks.applyRemoteBatch(batch); });
+        var job = applyChain.then(function () {
+          if (!geracaoAtual(gen, uid)) return;
+          return hooks.applyRemoteBatch(batch);
+        });
         applyChain = job.catch(function () {});
         await job;
       }
-      return batch.length > 0;
+      return geracaoAtual(gen, uid) && batch.length > 0;
     } catch (e) { return false; } finally { photosLoadingOlder = false; }
   }
   function listen() {
-    unsub.forEach(function (u) { u(); }); unsub = [];
+    unsub.forEach(function (u) { try { u(); } catch (e) {} }); unsub = [];
     /* v57: sem conta autorizada não escuta (evita reabrir listeners depois de
-       sair/trocar quando um getIdToken atrasado chama listen()). */
-    if (!db || !user || !hooks) return;
+       sair/trocar quando um getIdToken atrasado chama listen()).
+       v62: idem para geração velha/forjada (fora do casal, não
+       verificado ou uid que não é mais o corrente). */
+    if (!db || !hooks || !geracaoAtual(authGen, authUid)) return;
     var gen = ++listenGen;
+    var aGen = authGen, aUid = authUid;
     listenDead = false;
     ["photos", "chat"].forEach(function (col) {
       /* v61: photos com limit(300) como o chat tem limit(100) — ver
@@ -513,6 +648,9 @@
         ? db.collection(col).orderBy("createdAt", "desc").limit(100)
         : db.collection(col).orderBy("createdAt", "desc").limit(PHOTOS_LIMIT);
       unsub.push(query.onSnapshot(function (snap) {
+        /* v62: snapshot atrasado de listener/sessão anterior não
+           renderiza, não move cursor e não diz "sincronizado". */
+        if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
         retriedCol[col] = false;
         if (col === "chat" && snap.docs.length) {
           var last = snap.docs[snap.docs.length - 1];
@@ -535,22 +673,63 @@
         }
         if (!hooks.getItems().some(function (i) { return i.pendingSync; }))
           status("☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado");
-        deliverBatch(snap);
+        deliverBatch(snap, aGen, aUid);
       }, function (e) {
-        if (gen !== listenGen) return;
-        /* v57: uma nova tentativa POR coleção. Antes, um snapshot bom de photos
-           zerava o flag e um erro permanente em chat virava laço infinito de
-           renovar token + reabrir listeners. */
+        if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
+        /* v62 (F2-02): erro de listener com sessão morta religa o gate.
+           unauthenticated já é prova suficiente; nos demais, força o
+           refresh do token uma vez por coleção (v57): se o refresh
+           confirmar revogação/expiração, trava sem reabrir listener;
+           se for só rede, mantém o acervo local e reabre ao voltar/
+           reconectar; se o token renovar, reabre listen/flush.
+           permission-denied COM token válido renovado não trava: pode
+           ser regra do servidor, não sessão morta. */
+        if (e && e.code === "unauthenticated") {
+          travarGate(MSG_SESSAO_EXPIRADA, "🔐 Sessão expirada");
+          return;
+        }
         if (!retriedCol[col] && auth && auth.currentUser) {
           retriedCol[col] = true;
-          auth.currentUser.getIdToken(true).then(function () {
-            if (gen === listenGen) { listen(); flush(); }
-          }, function () { if (gen === listenGen) listen(); });
+          var dono = auth.currentUser;
+          dono.getIdToken(true).then(function () {
+            if (gen === listenGen && geracaoAtual(aGen, aUid)) { listen(); flush(); }
+          }, function (erroToken) {
+            if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
+            if (decisaoErroToken(erroToken, navigator.onLine) === "travar") {
+              travarGate(MSG_SESSAO_EXPIRADA, "🔐 Sessão expirada");
+              return;
+            }
+            listenDead = true; // sem rede: reabre ao voltar/reconectar
+            status(MSG_SEM_REDE_LOCAL, "📴 Sem internet · acervo local");
+          });
           return;
         }
         listenDead = true; // reabre ao voltar para o app (visibilitychange)
         status("⚠️ Sem acesso à sincronização em " + col + " (código: " + ((e && e.code) || "desconhecido") + "; " + diag() + "). Toque em Atualizar app e entre de novo.", "⚠️ Sync: " + ((e && e.code) || "sem acesso"));
       }));
+    });
+  }
+  /* v62 (F2-02): revalida a sessão ao voltar para o app / reconectar.
+     App PWA aberto por dias só descobria revogação por erro de sync e
+     continuava aberto. getIdToken() sem forçar usa o cache enquanto o
+     token vale e renova quando expirou — é a renovação que denuncia
+     sessão revogada/desabilitada. Falta de rede mantém o acervo local
+     aberto com aviso (v61); revogado/expirado religa o gate e devolve
+     false para o chamador NÃO chamar listen/flush. */
+  function revalidarSessao() {
+    if (!user || !geracaoAtual(authGen, authUid)) return Promise.resolve(false);
+    if (navigator.onLine === false) return Promise.resolve(true);
+    var gen = authGen, uid = authUid, dono = user;
+    return dono.getIdToken().then(function () {
+      return geracaoAtual(gen, uid);
+    }, function (e) {
+      if (!geracaoAtual(gen, uid)) return false;
+      if (decisaoErroToken(e, navigator.onLine) === "travar") {
+        travarGate(MSG_SESSAO_EXPIRADA, "🔐 Sessão expirada");
+        return false;
+      }
+      status(MSG_SEM_REDE_LOCAL, "📴 Sem internet · acervo local");
+      return true;
     });
   }
   function init(h) {
@@ -579,33 +758,43 @@
       handleRedirectReturn();
       tryCompleteEmailLinkOnLoad();
       auth.onAuthStateChanged(function (u) {
+        /* v62 (F2-01): toda mudança de sessão começa uma geração nova.
+           Sair/trocar invalida qualquer getIdTokenResult/refresh/listen/
+           flush/backup pendente da sessão anterior. */
+        var gen = novaGeracaoAuth(u ? u.uid : "");
+        var uid = u ? u.uid : "";
+        pararListeners();
+        if (saindo) {
+          user = null;
+          notifyAuth("", false);
+          return;
+        }
         user = u;
         if (!u) {
-          unsub.forEach(function (fn) { fn(); }); unsub = [];
           notifyAuth("", false);
           status("Entre com Google ou pelo link no e-mail para abrir a galeria.", "🔐 Entrar");
           return;
         }
         if (!coupleOk(u.email)) {
           user = null; // bloqueado: sem listen/flush, mas mantém a sessão para Trocar/Sair funcionar
-          unsub.forEach(function (fn) { fn(); }); unsub = [];
           notifyAuth(u.email, false);
           status("⛔ Essa conta não é autorizada. Toque em “Trocar de conta / Entrar com outro e-mail” e escolha o e-mail certo do Vitor ou da Lenara.", "⛔ E-mail não autorizado");
           return;
         }
         if (u.emailVerified === false) {
           user = null;
-          unsub.forEach(function (fn) { fn(); }); unsub = [];
           notifyAuth(u.email, false);
           status("⚠️ Esse e-mail ainda não está verificado na conta Google. Verifique o e-mail na conta Google e toque em Trocar de conta.", "⚠️ E-mail não verificado");
           return;
         }
-        /* v59: provedor conferido também no cliente (regras já conferem). */
+        /* v59: provedor conferido também no cliente (regras já conferem).
+           v62: a resolução só age se esta geração/uid ainda for a atual. */
         u.getIdTokenResult().then(function (r) {
+          if (!geracaoAtual(gen, uid)) return;
           var prov = r && r.claims && r.claims.firebase && r.claims.firebase.sign_in_provider;
           if (prov !== "google.com" && prov !== "password") {
             user = null;
-            unsub.forEach(function (fn) { fn(); }); unsub = [];
+            pararListeners();
             notifyAuth(u.email, false);
             status("⛔ Essa forma de entrar não é autorizada. Use Google ou o link no e-mail.", "⛔ Entrada não autorizada");
             return;
@@ -613,42 +802,60 @@
           notifyAuth(u.email, true);
           status("☁️ Sincronizando entre vocês", "☁️ Sincronizando");
           blockedRetried = false; // v61: novo login dá nova chance aos bloqueados
-          u.getIdToken(true).then(function () { listen(); flush(); }, function () {
-            if (navigator.onLine === false)
-              status("📴 Sem internet agora: seu acervo guardado neste aparelho está aberto. A sincronização volta sozinha ao reconectar.", "📴 Sem internet · acervo local");
+          /* Refresh forçado denuncia sessão revogada/expirada (F2-02):
+             revogado religa o gate SEM listen/flush; falta de rede
+             mantém o acervo local aberto com aviso e tenta sync (v61). */
+          u.getIdToken(true).then(function () {
+            if (!geracaoAtual(gen, uid)) return;
+            listen(); flush();
+          }, function (e) {
+            if (!geracaoAtual(gen, uid)) return;
+            if (decisaoErroToken(e, navigator.onLine) === "travar") {
+              travarGate(MSG_SESSAO_EXPIRADA, "🔐 Sessão expirada");
+              return;
+            }
+            status(MSG_SEM_REDE_LOCAL, "📴 Sem internet · acervo local");
             listen(); flush();
           });
         }, function (e) {
-          /* v61 (offline honesto, A3-002): token não confirmado por falta
-             de rede NÃO é "conta não autorizada". E-mail do casal já
-             conferido acima (coupleOk + emailVerified) com sessão local
-             existente abre o acervo do aparelho; listen/flush tentam e
-             falham suave, e as regras do Firestore continuam barrando
-             qualquer provedor errado no servidor. Conta fora do casal
-             continua bloqueada no ramo anterior, sem exceção. */
-          var code = (e && e.code) || "";
-          var semRede = code === "auth/network-request-failed" || navigator.onLine === false;
-          if (semRede && coupleOk(u.email)) {
+          if (!geracaoAtual(gen, uid)) return;
+          /* v61 (offline honesto, A3-002) + v62 (F2-08): token não
+             confirmado por falta de REDE não é "conta não autorizada":
+             e-mail do casal já conferido acima (coupleOk +
+             emailVerified) com sessão local existente abre o acervo do
+             aparelho; listen/flush tentam e falham suave, e as regras
+             do Firestore continuam barrando provedor errado no
+             servidor. Mas erro de sessão revogada/expirada trava mesmo
+             offline — modo avião não ressuscita sessão morta. Conta
+             fora do casal continua bloqueada no ramo anterior. */
+          if (decisaoErroToken(e, navigator.onLine) === "local" && coupleOk(u.email)) {
             notifyAuth(u.email, true);
             status("📴 Sem internet agora: abri seu acervo guardado neste aparelho. A sincronização volta sozinha ao reconectar.", "📴 Sem internet · acervo local");
+            blockedRetried = false;
             listen(); flush();
             return;
           }
-          user = null;
-          unsub.forEach(function (fn) { fn(); }); unsub = [];
-          notifyAuth(u.email, false);
-          status("⚠️ Não consegui confirmar sua sessão" + (code ? " (código: " + code + ")" : "") + ". Toque em Trocar de conta e entre de novo para abrir a galeria.", "⚠️ Sessão não confirmada");
+          var code = (e && e.code) || "";
+          travarGate("⚠️ Não consegui confirmar sua sessão" + (code ? " (código: " + code + ")" : "") + ". Toque em Trocar de conta e entre de novo para abrir a galeria.", "⚠️ Sessão não confirmada");
         });
       });
       window.addEventListener("online", function () {
         blockedRetried = false; // v61: reconectou, bloqueados tentam uma vez
-        if (listenDead && user) { retriedCol = {}; listen(); }
-        flush();
+        /* v62: reconectar revalida antes de sincronizar — sessão que
+           morreu enquanto estava offline religa o gate aqui. */
+        revalidarSessao().then(function (pode) {
+          if (!pode || !user) return;
+          if (listenDead) { retriedCol = {}; listen(); }
+          flush();
+        });
       });
       document.addEventListener("visibilitychange", function () {
         if (document.hidden) return;
-        if (listenDead && user) { retriedCol = {}; listen(); }
-        flush();
+        revalidarSessao().then(function (pode) {
+          if (!pode || !user) return;
+          if (listenDead) { retriedCol = {}; listen(); }
+          flush();
+        });
       });
     } catch (e) {
       /* v57: abriu sem internet e o SDK não carregou? tenta de novo ao reconectar
@@ -704,6 +911,7 @@
   /* Uma tentativa por vez (Entrar e Trocar dividem a mesma trava, senão
      abrem duas janelas e uma cancela a outra). Trava vencida é liberada. */
   function startLoginAttempt(kind, waitText) {
+    saindo = false; // entrar de novo, por vontade da pessoa
     if ((loggingIn || switching) && Date.now() - loginStartedAt < LOGIN_STALE_MS) return;
     if (!configured) {
       status("⏳ Ainda falta a configuração do Firebase.", "⏳ Sincronização aguarda configuração");
@@ -768,6 +976,7 @@
     return !!(e && (e.code === "auth/invalid-action-code" || e.code === "auth/expired-action-code"));
   }
   function emailLink(email) {
+    saindo = false; // entrar de novo, por vontade da pessoa
     var raw = String(email || "").trim();
     email = raw.toLowerCase();
     if (emailLinking) return;
@@ -866,8 +1075,11 @@
   /* Botão “Atualizar app”: limpa sessão velha sem tocar nas
      fotos/textos locais (IndexedDB fica intacto). */
   async function clearOldSession() {
-    unsub.forEach(function (fn) { fn(); }); unsub = [];
-    user = null;
+    /* v62: trava local primeiro e invalida pendentes; signOut que
+       falha nunca deixa o app aberto. saindo fica ligado até o reload
+       do "Atualizar app" (app.js recarrega logo depois). */
+    saindo = true;
+    travarGate("", "");
     try { if (auth && auth.currentUser) await auth.signOut(); } catch (e) {}
     clearWrongAccountState();
     try { localStorage.removeItem("galeria-email-link"); } catch (e) {}
@@ -875,17 +1087,45 @@
     notifyAuth("", false);
   }
   async function logout() {
+    /* v62 (F2-02): sair trava localmente NA HORA — geração invalidada,
+       listeners parados, gate fechado — antes de qualquer await. Se o
+       signOut falhar na rede, o app continua travado neste aparelho
+       (a sessão do Firebase pode seguir viva até reconectar, mas nada
+       abre sem entrar de novo). Sair nunca deixa o app aberto e nunca
+       apaga fotos/textos locais. */
+    saindo = true;
+    travarGate("Você saiu. Toque em Entrar com Google e escolha o e-mail certo.", "🔐 Entrar");
     try {
       await init(hooks);
-      unsub.forEach(function (fn) { fn(); }); unsub = [];
-      user = null;
       if (auth && auth.currentUser) await auth.signOut();
       clearWrongAccountState();
       notifyAuth("", false);
       status("Você saiu. Toque em Entrar com Google e escolha o e-mail certo.", "🔐 Entrar");
     } catch (e) {
-      status(erroLogin(e), "⚠️ Não consegui sair");
+      clearWrongAccountState();
+      notifyAuth("", false);
+      status("Você saiu neste aparelho e a galeria travou. A saída na nuvem não confirmou (sem internet?) — ao reconectar, entre de novo para concluir. Toque em Entrar com Google e escolha o e-mail certo.", "🔐 Entrar");
+    } finally {
+      saindo = false;
     }
+  }
+  /* v62: token para backup/notificação só da sessão autorizada
+     corrente. Se sair/trocar enquanto o token vem, rejeita (backup da
+     sessão velha não sai); se o erro confirmar sessão revogada, religa
+     o gate. Falta de rede só rejeita — acervo local continua aberto. */
+  function getIdTokenAutorizado() {
+    if (!user || !geracaoAtual(authGen, authUid))
+      return Promise.reject(new Error("sem login autorizado"));
+    var gen = authGen, uid = authUid, dono = user;
+    return dono.getIdToken().then(function (token) {
+      if (!geracaoAtual(gen, uid)) throw new Error("sessão trocou");
+      return token;
+    }, function (e) {
+      if (geracaoAtual(gen, uid) &&
+          decisaoErroToken(e, navigator.onLine) === "travar")
+        travarGate(MSG_SESSAO_EXPIRADA, "🔐 Sessão expirada");
+      throw e;
+    });
   }
   window.GaleriaSync = {
     configured: configured, init: init, login: login, flush: flush,
@@ -895,9 +1135,19 @@
     /* v61: app.js chama loadOlderPhotos() ao rolar o feed até o fim
        (e pode usar photosHasMore() para mostrar/esconder "carregar mais") */
     loadOlderPhotos: loadOlderPhotos, photosHasMore: function () { return photosHasMore; },
-    userEmail: function () { return auth && auth.currentUser ? auth.currentUser.email : ""; },
-    getIdToken: function () {
-      return (auth && auth.currentUser) ? auth.currentUser.getIdToken() : Promise.reject(new Error("sem login"));
-    }
+    /* v62 (F2-09): e-mail/token só da sessão autorizada corrente —
+       conta de fora mantida em sessão não vaza e-mail nem token. */
+    userEmail: function () {
+      return geracaoAtual(authGen, authUid) ? user.email : "";
+    },
+    getIdToken: getIdTokenAutorizado
+  };
+  /* v62: gancho mínimo de teste (funções puras, sem dado nenhum) para
+     quality-tests/v62-gate.spec.mjs provar a classificação de erro de
+     token sem Firebase/rede reais. Não muda comportamento. */
+  window.__galeriaSyncTest = {
+    classificarErroToken: classificarErroToken,
+    decisaoErroToken: decisaoErroToken,
+    geracao: function () { return { gen: authGen, uid: authUid }; }
   };
 })();

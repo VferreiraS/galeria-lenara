@@ -808,12 +808,16 @@ function focusAfterRender(key) {
   });
 }
 
-/* ---------------- Poesias 365 dias para Lenara (v32) ----------------
-   Uma poesia diferente por dia, de 19/12/2026 a 18/12/2027 (365),
-   fuso America/Cuiaba. O cartão aparece para os dois pela data;
-   quando o Vitor abre o app, a poesia do dia também é publicada
-   como texto sincronizado no Firestore (id fixo por data, sem
-   duplicar). O e-mail diário sai pelo Apps Script agendado. */
+/* ---------------- Poesias 365 dias para Lenara (v62) ----------------
+   Privacidade (v62): o cliente NÃO carrega mais a fonte com as
+   poesias futuras (nada de arquivo público no site). A poesia de
+   cada dia é publicada pela rotina diária autenticada como item
+   sincronizado de id "poesia-YYYY-MM-DD" (type "text", caption
+   "Para Lenara 🌻", author "Vitor", fuso America/Cuiaba); aqui só
+   lemos os itens já sincronizados neste aparelho, ou seja, só o
+   que já chegou para os dois. Por isso não existe mais publicação
+   de poesia a partir do cliente: quem publica é a rotina diária
+   autenticada, fora do app. Sem contagem/número/total visível. */
 function dataCuiaba() {
   try {
     const partes = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Cuiaba", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
@@ -821,50 +825,37 @@ function dataCuiaba() {
     return m.year + "-" + m.month + "-" + m.day;
   } catch (e) { return todayLocal(); }
 }
-let poesiasPromise = null;
-function loadPoesias() {
-  if (window.POESIAS_365) return Promise.resolve(window.POESIAS_365);
-  if (!poesiasPromise) poesiasPromise = new Promise((resolve) => {
-    const s = document.createElement("script"); s.src = "../poesias.js?v=61";
-    s.onload = () => resolve(window.POESIAS_365 || null);
-    s.onerror = () => { poesiasPromise = null; resolve(null); };
-    document.head.appendChild(s);
-  });
-  return poesiasPromise;
+/* Texto sincronizado no formato da rotina:
+   "🌻 <titulo>\n\n<texto>[\n\n<acrostico>]\n\n— Vitor, para
+   Lenara 💛[\n\n🎨 <credito da arte>]". Fora do formato, nada se
+   perde: o texto inteiro aparece como poesia. */
+function poesiaParse(item) {
+  const blocos = String((item && item.text) || "").trim().split(/\n\s*\n/)
+    .map((b) => b.trim()).filter(Boolean);
+  const ultimo = () => blocos[blocos.length - 1] || "";
+  let credito = "", assinatura = "", acrostico = "";
+  if (/^🎨/.test(ultimo())) credito = blocos.pop().replace(/^🎨\s*/, "").trim();
+  if (/^—\s*Vitor\b/.test(ultimo())) assinatura = blocos.pop().trim();
+  const linhas = ultimo().split("\n").map((l) => l.trim()).filter(Boolean);
+  if (linhas.length === 6 && linhas.map((l) => l.charAt(0).toUpperCase()).join("") === "LENARA") {
+    acrostico = blocos.pop().trim();
+  }
+  let titulo = "Uma poesia para você";
+  if (/^🌻/.test(blocos[0] || "")) titulo = blocos.shift().replace(/^🌻\s*/, "").trim() || titulo;
+  return { titulo, texto: blocos.join("\n\n"), acrostico,
+    assinatura: assinatura || "— Vitor, para Lenara 💛", credito };
 }
-function poesiaDoDia() {
-  const dados = window.POESIAS_365;
-  if (!dados || !dados.poesias || !dados.poesias.length) return null;
-  const inicio = parseDate(dados.inicio), hoje = parseDate(dataCuiaba());
-  if (!inicio || !hoje) return null;
-  const indice = Math.round((hoje - inicio) / 86400000);
-  return { dados, indice, hoje: dataCuiaba() };
-}
-function artePoesia(indice) {
-  const artes = (window.POESIAS_365 && window.POESIAS_365.artes) || [];
-  if (!artes.length) return null;
-  const i = ((indice % artes.length) + artes.length) % artes.length;
-  return artes[i];
-}
-let poesiaPublicadaEm = "";
-async function publicarPoesiaDoDia() {
-  const info = poesiaDoDia();
-  if (!info || !authorized || profile.role !== "Vitor") return;
-  if (info.indice < 0 || info.indice >= info.dados.total) return;
-  if (poesiaPublicadaEm === info.hoje) return;
-  poesiaPublicadaEm = info.hoje;
-  const id = "poesia-" + info.hoje;
-  if (items.some((i) => i.id === id)) return; // já sincronizada, sem duplicar
-  const p = info.dados.poesias[info.indice];
-  const arte = artePoesia(info.indice);
-  const item = { ...baseItem("text"), id,
-    caption: "Para Lenara 🌻",
-    text: "🌻 " + p.titulo + "\n\n" + p.texto + (p.acrostico ? "\n\n" + p.acrostico : "") + "\n\n— Vitor, para Lenara 💛" + (arte ? "\n\n🎨 " + arte.credito : ""),
-    date: info.hoje, author: "Vitor",
-    createdAt: Date.parse(info.hoje + "T06:20:00-04:00") || Date.now() };
-  items.push(item); await idbPut(item);
-  if (window.GaleriaSync) GaleriaSync.flush();
-  render();
+/* Só poesias já sincronizadas e já vencidas (hoje ou antes, em
+   Cuiaba): uma poesia futura nunca aparece antes do dia, mesmo se
+   um item adiantado chegar ao aparelho. Mais recentes primeiro. */
+function poesiasSincronizadas(hoje) {
+  return items
+    .filter((i) => i && !i.deleted && i.type === "text" && i.author === "Vitor"
+      && /^poesia-\d{4}-\d{2}-\d{2}$/.test(i.id || "")
+      && i.id.slice(7) <= hoje && parseDate(i.id.slice(7)))
+    .map((i) => ({ item: i, data: i.id.slice(7) }))
+    .sort((a, b) => b.data.localeCompare(a.data)
+      || (b.item.updatedAt || 0) - (a.item.updatedAt || 0));
 }
 function acrosticoEl(textoAcrostico) {
   const box = document.createElement("div"); box.className = "poesia-acrostico";
@@ -881,31 +872,28 @@ let poesiaRenderKey = "";
 function renderPoesia() {
   const card = $("poesiaCard");
   if (!card) return;
-  if (!window.POESIAS_365) {
-    if (authorized && view === "home") loadPoesias().then(() => { poesiaRenderKey = ""; renderPoesia(); publicarPoesiaDoDia(); });
-    card.hidden = true; return;
-  }
-  const key = dataCuiaba() + "|" + view + "|" + authorized;
+  const hoje = dataCuiaba();
+  const lista = authorized && view === "home" ? poesiasSincronizadas(hoje) : [];
+  /* A chave inclui as poesias sincronizadas (id, edição e tamanho):
+     quando a poesia de hoje chega pela sincronização, o cartão
+     re-renderiza no próximo render geral, sem recarregar o app. */
+  const key = [hoje, view, authorized,
+    lista.map((x) => x.item.id + ":" + (x.item.updatedAt || 0) + ":" + (x.item.text || "").length).join(","),
+  ].join("|");
   if (key === poesiaRenderKey && card.children.length) { card.hidden = !authorized || view !== "home"; return; }
   poesiaRenderKey = key;
-  const info = poesiaDoDia();
-  card.hidden = !authorized || view !== "home" || !info;
+  card.hidden = !authorized || view !== "home";
   if (card.hidden) return;
-  const { dados, indice } = info;
-  card.innerHTML = "";
+  const arquivoAberto = !!(card.querySelector(".poesia-arquivo") && card.querySelector(".poesia-arquivo").open);
+  while (card.firstChild) card.firstChild.remove();
   const kicker = document.createElement("p"); kicker.className = "poesia-kicker";
   const titulo = document.createElement("h2");
   const meta = document.createElement("p"); meta.className = "poesia-meta";
   const texto = document.createElement("p"); texto.className = "poesia-texto";
   const assinatura = document.createElement("p"); assinatura.className = "poesia-assinatura";
-  const arteAtual = artePoesia(Math.max(0, indice));
-  if (arteAtual) {
-    const fig = document.createElement("figure"); fig.className = "poesia-arte";
-    const img = document.createElement("img"); img.src = arteAtual.url; img.alt = arteAtual.titulo + ", de Vincent van Gogh"; img.loading = "lazy"; img.decoding = "async";
-    const cap = document.createElement("figcaption"); cap.textContent = "🎨 " + arteAtual.credito;
-    fig.append(img, cap); card.appendChild(fig);
-  }
-  if (indice < 0) {
+  if (!lista.length) {
+    /* Nenhuma poesia sincronizou ainda neste aparelho: cartão de
+       espera, sem inventar poesia nem mostrar contagem. */
     kicker.textContent = "🌻 Poesias para Lenara";
     titulo.textContent = "Uma poesia para você";
     meta.textContent = "Uma poesia nova toda manhã, dedicada pelo Vitor.";
@@ -914,37 +902,49 @@ function renderPoesia() {
     card.append(kicker, titulo, meta, texto, assinatura);
     return;
   }
-  const atual = Math.min(indice, dados.total - 1);
-  const p = dados.poesias[atual];
+  /* A de hoje, se já sincronizou; senão a mais recente anterior,
+     com a data dela (nunca fingindo ser a de hoje). O item não
+     traz URL de arte, só o crédito no texto: cartão sem figura,
+     crédito em texto — nenhuma imagem inventada. */
+  const atual = lista[0], p = poesiaParse(atual.item);
   kicker.textContent = "🌻 Para Lenara";
   titulo.textContent = p.titulo;
-  meta.textContent = fmtDate(info.hoje);
+  meta.textContent = fmtDate(atual.data);
   texto.textContent = p.texto;
-  assinatura.textContent = "— Vitor, para Lenara 💛";
+  assinatura.textContent = p.assinatura;
   card.append(kicker, titulo, meta, texto);
   if (p.acrostico) card.appendChild(acrosticoEl(p.acrostico));
   card.appendChild(assinatura);
-  if (atual > 0) {
+  if (p.credito) {
+    const credito = document.createElement("p"); credito.className = "poesia-credito";
+    credito.textContent = "🎨 " + p.credito;
+    card.appendChild(credito);
+  }
+  if (lista.length > 1) {
     const arquivo = document.createElement("details"); arquivo.className = "poesia-arquivo";
     const resumo = document.createElement("summary");
     resumo.textContent = "💌 Poesias anteriores";
     arquivo.appendChild(resumo);
     let arquivoPronto = false;
-    arquivo.addEventListener("toggle", () => {
-      if (!arquivo.open || arquivoPronto) return; arquivoPronto = true;
-    for (let i = atual - 1; i >= 0; i--) {
-      const antiga = dados.poesias[i];
-      const art = document.createElement("article");
-      const arteAntiga = artePoesia(i);
-      if (arteAntiga) { const im = document.createElement("img"); im.className = "poesia-arte-mini"; im.src = arteAntiga.url; im.alt = arteAntiga.titulo + ", de Vincent van Gogh"; im.loading = "lazy"; art.appendChild(im); }
-      const h = document.createElement("h3"); h.textContent = antiga.titulo;
-      const t = document.createElement("p"); t.textContent = antiga.texto;
-      art.append(h, t);
-      if (antiga.acrostico) art.appendChild(acrosticoEl(antiga.acrostico));
-      if (arteAntiga) { const c = document.createElement("p"); c.className = "poesia-credito"; c.textContent = "🎨 " + arteAntiga.credito; art.appendChild(c); }
-      arquivo.appendChild(art);
-    }
-    });
+    const preencherArquivo = () => {
+      if (arquivoPronto) return; arquivoPronto = true;
+      lista.slice(1).forEach((antiga) => {
+        const pa = poesiaParse(antiga.item);
+        const art = document.createElement("article");
+        const h = document.createElement("h3"); h.textContent = pa.titulo;
+        const d = document.createElement("p"); d.className = "poesia-meta"; d.textContent = fmtDate(antiga.data);
+        const t = document.createElement("p"); t.textContent = pa.texto;
+        art.append(h, d, t);
+        if (pa.acrostico) art.appendChild(acrosticoEl(pa.acrostico));
+        if (pa.credito) {
+          const c = document.createElement("p"); c.className = "poesia-credito";
+          c.textContent = "🎨 " + pa.credito; art.appendChild(c);
+        }
+        arquivo.appendChild(art);
+      });
+    };
+    arquivo.addEventListener("toggle", () => { if (arquivo.open) preencherArquivo(); });
+    if (arquivoAberto) { arquivo.open = true; preencherArquivo(); }
     card.appendChild(arquivo);
   }
 }
@@ -1068,7 +1068,7 @@ const nativeScrollAnchor = !!(window.CSS && CSS.supports && CSS.supports("overfl
 function renderNow() {
   renderQueued = false;
   if (!authorized) { openReactionFor = null; commentReplyTo = null; return; } /* v60: sair da conta limpa o estado de resposta/reação */
-  renderStories(); renderProfile(); updateChatBadge(); updateNotifBadge(); renderPoesia(); publicarPoesiaDoDia();
+  renderStories(); renderProfile(); updateChatBadge(); updateNotifBadge(); renderPoesia();
   const isProfile = view === "profile";
   $("profileView").hidden = !isProfile;
   $("gallery").hidden = isProfile;
@@ -5190,7 +5190,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=61",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=62",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

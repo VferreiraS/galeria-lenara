@@ -1,28 +1,36 @@
-/* Service worker v61 — landing em / e app em /app/.
+/* Service worker v62 — landing em / e app em /app/.
    - Navegação (HTML): NETWORK-FIRST com limite de 3 s; sem rede usa a cópia
      guardada; sem cópia mostra uma página offline simples (nunca tela branca).
    - JS/CSS/manifest/ícones com "?v=NN": CACHE-FIRST pela URL EXATA (cada
      versão é imutável). Assim o HTML novo nunca recebe um JS antigo de outra
      versão; "?v" diferente = arquivo novo buscado na rede.
    - Arquivos sem "?v" (imagens): cache-first, renovados a cada versão.
-   - v61: SDK Firebase local em vendor/ entra no precache (?v=61, cache-first);
+   - v61: SDK Firebase local em vendor/ entra no precache (?v=62, cache-first);
      art.js (~788 KB) SAI do precache e da carga inicial — sob demanda continua
      cache-first no fetch abaixo, guardado na primeira visita com rede.
+   - REGRA DO PRECACHE (v62, ataque controlado P1): o cache novo NUNCA é
+     preenchido com cópia de cache antigo — nem asset "?v=NN" de outra versão
+     (ignoreSearch), nem HTML sem "?v" do mesmo caminho. Se o fetch do
+     precache falhar, o arquivo fica AUSENTE no cache novo: online, o fetch
+     abaixo busca na rede e guarda; offline, a navegação mostra a página
+     offline e o asset responde erro honesto. Copiar a versão antiga sob a
+     chave nova envenenaria o cache-first: uma correção de segurança ficaria
+     fora do aparelho até o próximo bump, sem nenhum sinal visível.
    Suba a versão (CACHE e todos os "?v=") a cada publicação. */
-const CACHE = "galeria-lenara-v61";
+const CACHE = "galeria-lenara-v62";
 const ASSETS = [
-  "./", "./index.html", "./landing.css?v=61", "./landing.js?v=61",
+  "./", "./index.html", "./landing.css?v=62", "./landing.js?v=62",
   "./app/", "./app/index.html",
-  "./styles.css?v=61", "./app.js?v=61",
-  "./vendor/firebase-app-compat.js?v=61",
-  "./vendor/firebase-auth-compat.js?v=61",
-  "./vendor/firebase-firestore-compat.js?v=61",
-  "./camera.js?v=61", "./camera-fx.js?v=61",
-  "./firebase-config.js?v=61", "./firebase-sync.js?v=61",
-  "./manifest.webmanifest?v=61",
-  "./icons/icon-192.png?v=61", "./icons/icon-512.png?v=61",
-  "./icons/icon-maskable-512.png?v=61", "./icons/apple-touch-icon.png?v=61",
-  "./icons/icon.svg?v=61",
+  "./styles.css?v=62", "./app.js?v=62",
+  "./vendor/firebase-app-compat.js?v=62",
+  "./vendor/firebase-auth-compat.js?v=62",
+  "./vendor/firebase-firestore-compat.js?v=62",
+  "./camera.js?v=62", "./camera-fx.js?v=62",
+  "./firebase-config.js?v=62", "./firebase-sync.js?v=62",
+  "./manifest.webmanifest?v=62",
+  "./icons/icon-192.png?v=62", "./icons/icon-512.png?v=62",
+  "./icons/icon-maskable-512.png?v=62", "./icons/apple-touch-icon.png?v=62",
+  "./icons/icon.svg?v=62",
 ];
 const NAV_TIMEOUT = 3000;
 
@@ -55,12 +63,16 @@ self.addEventListener("install", (event) => {
             if (!cacheable(res)) throw new Error("bad");
             return clean(res).then((r) => c.put(u, r));
           })
-          /* Instalação sem rede/instável: reaproveita a cópia da versão
-             anterior para o app continuar abrindo offline depois que o
-             cache antigo for apagado no activate. */
-          .catch(() => caches.match(u).then((old) => old || caches.match(u, { ignoreSearch: true }))
-            .then((old) => { if (old) return c.put(u, old.clone()); })
-            .catch(() => {}))
+          /* Falhou (sem rede, instável ou resposta ruim): o arquivo fica
+             AUSENTE no cache novo — nunca preencher com cópia de cache
+             antigo, nem pela URL exata nem com ignoreSearch (versão
+             anterior sob chave nova envenena o cache-first e segura
+             correção de segurança até o próximo bump; HTML antigo idem,
+             apontaria para os "?v=" velhos). Online, o fetch handler
+             busca na rede e guarda na hora; offline, navegação mostra
+             offlinePage() e asset responde erro — honesto, sem fingir
+             que a versão nova está completa no aparelho. */
+          .catch(() => {})
       )))
       .then(() => self.skipWaiting())
   );
@@ -113,17 +125,23 @@ function navigate(event, key) {
   });
 }
 
-/* Cache-first pela URL exata; sem cópia, rede (e guarda). Sem rede, cai para
-   qualquer versão guardada do mesmo arquivo (melhor que quebrar offline). */
+/* Cache-first pela URL exata; sem cópia, rede (e guarda). Sem rede:
+   - asset versionado ("?v=NN"): erro honesto — NUNCA servir cópia de outra
+     versão via ignoreSearch (mesmo envenenamento do precache, só que na
+     leitura: JS/CSS antigo rodando como se fosse o da versão nova);
+   - arquivo sem versão (imagem/art.js): cai para a cópia guardada do mesmo
+     caminho, que não promete versão nenhuma. */
 function cacheFirst(event, save) {
   const req = event.request;
+  const versioned = /(?:^|[?&])v=/.test(new URL(req.url).search.slice(1));
   return caches.match(req).then((hit) => {
     if (hit) return hit;
     return fetch(req).then((res) => {
       if (save) keep(event, put(req, res));
       return res;
-    }).catch(() => caches.match(req, { ignoreSearch: true })
-      .then((c) => c || Response.error()));
+    }).catch(() => versioned
+      ? Response.error()
+      : caches.match(req, { ignoreSearch: true }).then((c) => c || Response.error()));
   });
 }
 
