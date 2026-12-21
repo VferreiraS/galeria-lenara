@@ -262,16 +262,20 @@
     if (out.mime !== undefined) out.mime = normalizeMime(out.mime);
     return out;
   }
-  /* Comprime a foto para caber no documento do Firestore (limite 1 MiB):
-     dataUrl final com no máximo ~900 KB, reduzindo lado/qualidade. */
-  var MAX_DOC_IMAGE = 900 * 1024;
+  /* v64: rede de segurança para item legado/importado grande demais —
+     recomprime só o necessário para caber no documento (1 MiB), na
+     mesma escada máxima do app.js (até 3200 px, q0.92 → 0.82, teto de
+     880 mil caracteres). Foto nova já nasce dentro do teto e passa
+     intacta (sem recompressão). Antes descia até 480 px/q0.35. */
+  var MAX_DOC_IMAGE = 880 * 1024;
+  var MAX_DOC_MEDIA = 940 * 1024; // dataUrl + thumb (regras: 950 mil)
   function compressDataUrl(dataUrl) {
     return new Promise(function (resolve, reject) {
       if (!dataUrl || dataUrl.length <= MAX_DOC_IMAGE) return resolve(dataUrl || "");
       var img = new Image();
       img.onload = function () {
-        var sides = [1200, 1000, 800, 640, 480];
-        var qualities = [0.7, 0.6, 0.5, 0.4];
+        var sides = [3200, 2560, 2304, 2048, 1920, 1792, 1600, 1400, 1200, 1000, 800, 640];
+        var qualities = [0.92, 0.9, 0.88, 0.86, 0.84, 0.82, 0.72, 0.62, 0.5];
         for (var i = 0; i < sides.length; i++) {
           var scale = Math.min(1, sides[i] / Math.max(img.width, img.height));
           var canvas = document.createElement("canvas");
@@ -317,13 +321,13 @@
     }
     /* thumb pequena já cabe; se estourar junto, a foto principal basta */
     if (data.thumb && data.dataUrl &&
-        data.thumb.length + data.dataUrl.length > MAX_DOC_IMAGE) data.thumb = "";
+        data.thumb.length + data.dataUrl.length > MAX_DOC_MEDIA) data.thumb = "";
     var total = (data.dataUrl || "").length + (data.thumb || "").length;
     /* v57: mede o documento inteiro em bytes UTF-8 (legenda/texto com acento
        também contam), para não bater no limite de 1 MiB do Firestore. */
     var bytes = total;
     try { bytes = new Blob([JSON.stringify(data)]).size; } catch (e) {}
-    if (total > 950 * 1024 || bytes > 1000000) {
+    if (total > MAX_DOC_MEDIA || bytes > 1000000) {
       var err = new Error("item grande demais para sincronizar (" + Math.round(Math.max(total, bytes) / 1024) + " KB)");
       err.code = "local/too-large"; throw err;
     }

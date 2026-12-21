@@ -220,30 +220,57 @@ async function fileToDataUrl(file, maxSide) {
     throw erroLocal("local/decode", "imagem inválida");
   } finally { if (source && source.close) source.close(); }
 }
-/* Foto principal + miniatura da MESMA decodificação, já no tamanho que
-   sincroniza: principal até ~700 KB de texto, miniatura até ~90 KB
-   (soma < 900 KB: cabe no documento de 1 MiB do Firestore com legenda). */
+/* v64 (ordem do General: foto não perde qualidade): foto principal +
+   miniatura da MESMA decodificação, no MÁXIMO que um documento do
+   Firestore (1 MiB) guarda sem custo: principal até 880 mil caracteres
+   de texto (~660 KB de JPEG) + miniatura até 60 mil = 940 mil, abaixo
+   do teto de mídia das regras (950 mil) e do documento com legenda.
+   Escada: maior lado primeiro (até 3200 px, sem ampliar foto menor),
+   qualidade alta primeiro (0.92 → 0.82); só desce de lado/qualidade o
+   necessário para caber. Antes: teto de 1400 px/q0.82 em ~700 mil —
+   foto de celular perdia resolução à toa, sobrando espaço no doc.
+   Limite real restante: original acima disso (ex.: 4032 px/4 MB) não
+   cabe inteiro num documento; guardar o original exigiria partes
+   (chunks) em coleção nova, que as regras publicadas negam — fica
+   para rodada própria com publicação das regras no console. */
+const PHOTO_MAX_CHARS = 880 * 1024;
+const THUMB_MAX_CHARS = 60 * 1024;
 async function photoToDataUrls(file) {
   let source = null;
   try {
     source = await decodeImage(file);
     let dataUrl = "";
-    const sides = [1400, 1200, 1000, 800, 640];
-    const qualities = [0.82, 0.72, 0.62, 0.5];
+    const sides = [3200, 2560, 2304, 2048, 1920, 1792, 1600, 1400, 1200, 1000, 800, 640];
+    const qualities = [0.92, 0.9, 0.88, 0.86, 0.84, 0.82];
     outer: for (const side of sides) {
       const canvas = drawToCanvas(source, side);
       try {
         for (const q of qualities) {
           dataUrl = canvasToJpeg(canvas, q);
-          if (dataUrl.length <= 700 * 1024) break outer;
+          if (dataUrl.length <= PHOTO_MAX_CHARS) break outer;
         }
       } finally { freeCanvas(canvas); }
     }
-    if (dataUrl.length > 850 * 1024)
+    /* Foto extremamente detalhada que nem em 640 px/q0.82 coube:
+       desce a qualidade no menor lado antes de desistir. */
+    if (dataUrl.length > PHOTO_MAX_CHARS) {
+      const canvas = drawToCanvas(source, 640);
+      try {
+        for (const q of [0.72, 0.62, 0.5, 0.4]) {
+          dataUrl = canvasToJpeg(canvas, q);
+          if (dataUrl.length <= PHOTO_MAX_CHARS) break;
+        }
+      } finally { freeCanvas(canvas); }
+    }
+    if (dataUrl.length > PHOTO_MAX_CHARS)
       throw erroLocal("local/too-large", "foto grande demais mesmo reduzida");
-    let thumb = drawToDataUrl(source, 360, 0.72);
-    if (thumb.length > 90 * 1024) thumb = drawToDataUrl(source, 240, 0.6);
-    if (thumb.length > 90 * 1024) thumb = ""; // a foto principal basta
+    /* Miniatura só para grade/busca/bolha (retina ~3x de ~130 px):
+       480 px/q0.8; feed, carrossel, boas-vindas, lightbox e story
+       usam a foto cheia (mediaSrc), nunca esta. */
+    let thumb = drawToDataUrl(source, 480, 0.8);
+    if (thumb.length > THUMB_MAX_CHARS) thumb = drawToDataUrl(source, 360, 0.72);
+    if (thumb.length > THUMB_MAX_CHARS) thumb = drawToDataUrl(source, 240, 0.6);
+    if (thumb.length > THUMB_MAX_CHARS) thumb = ""; // a foto principal basta
     return { dataUrl, thumb };
   } catch (e) {
     if (e && e.code) throw e;
@@ -273,8 +300,10 @@ function mediaSrc(item) {
   if (item.blob) { if (!item._objUrl) item._objUrl = URL.createObjectURL(item.blob); return item._objUrl; }
   return safeImgUrl(item.thumb);
 }
-/* v61: feed/lista usa a miniatura primeiro; a foto cheia (mediaSrc) só
-   no lightbox/abrir. Sem miniatura, cai para a foto cheia. */
+/* v64: miniatura (mediaThumbSrc) SÓ em grade/busca/perfil, bolha de
+   story, destaques e notificações. Feed, carrossel e boas-vindas são
+   tela cheia/largura total e usam a foto cheia (mediaSrc) — antes
+   usavam a miniatura de 360 px esticada, a maior perda visível. */
 function mediaThumbSrc(item) {
   return safeImgUrl(item.thumb) || mediaSrc(item);
 }
@@ -1067,7 +1096,7 @@ function fotosBoasVindas() {
   if (!authorized) return [];
   const porAutor = { Vitor: [], Lenara: [] };
   items.filter((i) => i && !i.deleted && i.type === "photo" &&
-      (i.author === "Vitor" || i.author === "Lenara") && mediaThumbSrc(i))
+      (i.author === "Vitor" || i.author === "Lenara") && mediaSrc(i))
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
     .forEach((i) => porAutor[i.author].push(i));
   const lista = [];
@@ -1079,25 +1108,18 @@ function fotosBoasVindas() {
 }
 function aplicarFotoBoasVindas() {
   const a = $("showcaseBgA"), b = $("showcaseBgB"), credito = $("showcaseCredit");
-  const host = $("showcaseFlower");
   if (!a || !showcaseFotos.length) return;
   const foto = showcaseFotos[showcaseFotoIdx % showcaseFotos.length];
-  const src = mediaThumbSrc(foto);
+  const src = mediaSrc(foto);
   const frente = showcaseFotoIdx % 2 === 0 ? a : b;
   const tras = frente === a ? b : a;
   if (frente && frente.getAttribute("src") !== src) frente.src = src;
   if (frente) { frente.style.opacity = "1"; frente.alt = "Foto postada por " + foto.author + " na galeria de vocês"; }
   if (tras) tras.style.opacity = "0";
-  if (host) {
-    let img = host.querySelector(".showcase-photo");
-    if (!img) {
-      host.innerHTML = "";
-      img = document.createElement("img");
-      img.className = "showcase-photo"; img.alt = ""; img.decoding = "async";
-      host.appendChild(img);
-    }
-    if (img.getAttribute("src") !== src) img.src = src;
-  }
+  /* v64: a foto aparece UMA vez, cheia e nítida como fundo (mediaSrc,
+     nunca a miniatura ampliada). Sem círculo duplicando a mesma foto
+     (parecia erro e cortava o "LENARA"); a flor some neste modo via
+     .sc-fotos no CSS e volta quando as fotos saem. */
   if (credito) credito.textContent = "📷 Foto de " + foto.author + " 🌻 Vitor & Lenara";
   const stage = document.querySelector(".showcase-stage");
   if (stage) stage.classList.add("sc-fotos");
@@ -1124,8 +1146,6 @@ function limparShowcaseFotos() {
     const el = $(id);
     if (el) { el.removeAttribute("src"); el.style.opacity = id === "showcaseBgA" ? "1" : "0"; }
   });
-  const host = $("showcaseFlower");
-  if (host) host.innerHTML = "";
   const credito = $("showcaseCredit");
   if (credito) credito.textContent = "Girassóis · Vincent van Gogh 🌻 para LENARA";
   const stage = document.querySelector(".showcase-stage");
@@ -1267,7 +1287,7 @@ function postCard(p) {
     const img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async";
     img.width = 1080; img.height = 1350; // reserva 4:5; feedAspect ajusta para a proporção real (v58)
     feedAspect(media, img);
-    img.src = mediaThumbSrc(p); img.alt = p.caption || "Foto de Vitor e Lenara";
+    img.src = mediaSrc(p); img.alt = p.caption || "Foto de Vitor e Lenara";
     const burst = document.createElement("span"); burst.className = "like-burst"; burst.textContent = "🌻";
     burst.setAttribute("aria-hidden", "true");
     media.append(img, burst);
@@ -2516,8 +2536,7 @@ async function sendChatPhotos(files) {
   for (const f of list) {
     if (f.size > 25 * 1024 * 1024) { snackbar("Foto muito grande (máx. 25 MB). Tente outra 🌻"); continue; }
     try {
-      const dataUrl = await fileToDataUrl(f, 1280);
-      const thumb = await fileToDataUrl(f, 360);
+      const { dataUrl, thumb } = await photoToDataUrls(f); // v64: chat com a mesma qualidade máxima
       const item = { ...baseItem("chat"), text: legenda, author: profile.role,
         mediaType: "image", mime: "image/jpeg", dataUrl, thumb, ...reply };
       legenda = "";
@@ -4115,7 +4134,7 @@ function carouselEl(p) {
     const img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async";
     img.width = 1080; img.height = 1350; // reserva 4:5; 1ª foto define --ar do carrossel (v58)
     if (slideIndex === 0) feedAspect(wrap, img);
-    img.src = mediaThumbSrc(sl); img.alt = sl.caption || "Foto de Vitor e Lenara";
+    img.src = mediaSrc(sl); img.alt = sl.caption || "Foto de Vitor e Lenara";
     let lastTap = 0, timer = null;
     img.addEventListener("click", () => {
       const now = Date.now();
