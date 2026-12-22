@@ -2384,3 +2384,7 @@ body > main { position: relative; z-index: 1; }
   #starlightCanvas { opacity: .2; }
 }
 body.locked .auth-gate .auth-card { backdrop-filter: blur(5px) saturate(170%); -webkit-backdrop-filter: blur(5px) saturate(170%); }
+/* v67: memória do feed — img sem src (longe da tela) não mostra alt nem
+   ícone quebrado; a caixa segue reservada por --ar/width/height e o alt
+   continua para o leitor de tela. */
+img.mem-off{color:transparent;font-size:0;background:rgba(127,127,127,.08)}

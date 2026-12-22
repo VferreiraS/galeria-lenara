@@ -1200,12 +1200,12 @@ function renderNow() {
     if (!el || el._sigB !== sigs.b || (!thumb && !patchCard(el, p, sigs))) {
       const novo = thumb ? (p.type === "text" ? textTile(p) : searchThumb(p)) : postCard(p);
       novo.dataset.key = key; novo._sigB = sigs.b; novo._sigH = sigs.h; novo._sigA = sigs.a;
-      if (el) { preserveCardState(el, novo); el.replaceWith(novo); }
+      if (el) { preserveCardState(el, novo); el.replaceWith(novo); memForget(el); }
       el = novo;
     }
     if (gallery.children[i] !== el) gallery.insertBefore(el, gallery.children[i] || null);
   });
-  [...gallery.children].forEach((el) => { if (!keep.has(el.dataset.key)) el.remove(); });
+  [...gallery.children].forEach((el) => { if (!keep.has(el.dataset.key)) { el.remove(); memForget(el); } }); // v67: unobserve
   if (anchorKey) {
     const a = [...gallery.children].find((el) => el.dataset.key === anchorKey);
     const dy = a ? a.getBoundingClientRect().top - anchorTop : 0;
@@ -1236,10 +1236,56 @@ function renderNow() {
   updateProfileBtn();
   maybeLoadOlderPhotos(); // feed curto (sem rolagem) também completa
 }
+/* v67: memória do feed. Foto CHEIA (mediaSrc) só perto da tela: longe,
+   o src sai (solta o bitmap decodificado) e a string fica no WeakMap —
+   nunca em dataset/atributo (duplicaria o dataUrl gigante no DOM). Ao
+   voltar perto, o MESMO src volta (qualidade idêntica). Margem de 150%
+   da viewport na vertical: decodifica antes de entrar na tela. Carrossel
+   é uma unidade só: perto = slide atual ±1 (o próximo já pronto, sem
+   decodificar todos). Sem IntersectionObserver: src direto, como antes.
+   Só retira o src depois que o observer confirma longe (1ª foto não pisca). */
+const memSrcs = new WeakMap(); // unidade (img ou .carousel) -> { src | slides, near }
+function memFp(s) { s = s || ""; return s.length + ":" + s.slice(0, 48) + ":" + s.slice(-48); }
+function memSet(img, src, on) {
+  if (on) { if (img.getAttribute("src") !== src) img.src = src; img.classList.remove("mem-off"); }
+  else if (img.hasAttribute("src")) { img.removeAttribute("src"); img.classList.add("mem-off"); }
+}
+function memApply(unit) {
+  const d = memSrcs.get(unit); if (!d) return;
+  if (!d.slides) { memSet(unit, d.src, d.near); return; }
+  const i = d.track._idx || 0;
+  d.slides.forEach((s, j) => memSet(s.img, s.src, d.near && Math.abs(j - i) <= 1));
+}
+const memIO = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => {
+  entries.forEach((e) => {
+    const d = memSrcs.get(e.target);
+    if (!d || !e.target.isConnected) { memIO.unobserve(e.target); return; } // card saiu: não vaza
+    d.near = e.isIntersecting; memApply(e.target);
+  });
+}, { rootMargin: "150% 50% 150% 50%" }) : null;
+function memWatch(img) {
+  const src = img.getAttribute("src") || "";
+  img.dataset.mfp = memFp(src); // fingerprint curto p/ fx46/fx49 (src pode sair)
+  if (!memIO || !src) return;
+  memSrcs.set(img, { src, near: true }); memIO.observe(img);
+}
+function memWatchCarousel(wrap, track) {
+  const slides = [...track.querySelectorAll(".carousel-slide img")].map((img) => {
+    const src = img.getAttribute("src") || ""; img.dataset.mfp = memFp(src); return { img, src };
+  });
+  if (!memIO) return;
+  memSrcs.set(wrap, { slides, track, near: true }); memIO.observe(wrap);
+}
+function memForget(root) {
+  if (!memIO || !root || !root.querySelectorAll) return;
+  if (memSrcs.has(root)) memIO.unobserve(root);
+  root.querySelectorAll(".carousel, .post-media img, .search-thumb img").forEach((u) => memIO.unobserve(u));
+}
 function searchThumb(p) {
   const b = document.createElement("button"); b.type = "button"; b.className = "search-thumb";
   const img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async"; img.width = 360; img.height = 360;
   img.src = mediaThumbSrc(p); img.alt = p.caption || "Foto de Vitor e Lenara";
+  memWatch(img); // v67: grade segue miniatura, só com memória
   b.appendChild(img);
   if (p._slides && p._slides.length > 1) { const bd = document.createElement("span"); bd.className = "thumb-badge"; bd.textContent = "▦ " + p._slides.length; b.appendChild(bd); }
   b.addEventListener("click", () => openLightbox(p.id));
@@ -1288,6 +1334,7 @@ function postCard(p) {
     img.width = 1080; img.height = 1350; // reserva 4:5; feedAspect ajusta para a proporção real (v58)
     feedAspect(media, img);
     img.src = mediaSrc(p); img.alt = p.caption || "Foto de Vitor e Lenara";
+    memWatch(img); // v67: foto cheia, solta o bitmap quando longe
     const burst = document.createElement("span"); burst.className = "like-burst"; burst.textContent = "🌻";
     burst.setAttribute("aria-hidden", "true");
     media.append(img, burst);
@@ -1734,6 +1781,7 @@ function closeLightbox(fromPop) {
   $("lightbox").hidden = true;
   document.documentElement.classList.remove("lb-lock");
   $("lbImg").classList.remove("zoomed");
+  $("lbImg").removeAttribute("src"); // v67: fechar solta o bitmap da foto cheia
   if (!fromPop && history.state && history.state.lightbox) { overlayPopSkip++; history.back(); }
   const op = lbOpener; lbOpener = null;
   if (op && op.isConnected && op.focus) { try { op.focus({ preventScroll: true }); } catch (e) {} }
@@ -1742,7 +1790,7 @@ function showLightbox() {
   const p = lightboxList[lightboxIndex];
   if (!p) { closeLightbox(); return; }
   const img = $("lbImg");
-  img.decoding = "async";
+  img.decoding = "async"; img.setAttribute("fetchpriority", "high"); // v67
   img.src = mediaSrc(p);
   img.alt = p.caption || "Foto de Vitor e Lenara";
   img.classList.remove("zoomed"); img.style.transformOrigin = "";
@@ -2258,9 +2306,18 @@ function toggleVoice(m) {
   paintVoice();
 }
 function openChatPhoto(m) {
-  $("chatPhotoImg").src = m.dataUrl || m.thumb || "";
+  /* v67: só data:image base64 (safeImgUrl); foto cheia primeiro. Sem src
+     seguro, não atribui nada inseguro — mostra só a legenda. */
+  const photoSrc = safeImgUrl(m.dataUrl) || safeImgUrl(m.thumb);
+  const photoImg = $("chatPhotoImg");
+  if (photoSrc) photoImg.src = photoSrc; else photoImg.removeAttribute("src");
   $("chatPhotoCaption").textContent = m.text || "";
   $("chatPhotoViewer").hidden = false;
+}
+/* v67: fechar a foto do chat solta o bitmap (src cheio do dataUrl) */
+function closeChatPhoto() {
+  $("chatPhotoViewer").hidden = true;
+  $("chatPhotoImg").removeAttribute("src");
 }
 const chatIsIOS = /iP(hone|ad|od)/.test(navigator.userAgent || "") ||
   (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -2438,13 +2495,16 @@ function renderChat() {
         row.append(warn, dl);
       }
       el.appendChild(row);
-    } else if (m.mediaType === "image" && (m.dataUrl || m.thumb)) {
+    } else if (m.mediaType === "image" && (safeImgUrl(m.thumb) || safeImgUrl(m.dataUrl))) {
+      /* v67: bolha só com src seguro (miniatura primeiro); sem src seguro
+         cai no ramo de texto (else) abaixo. */
+      const photoSrc = safeImgUrl(m.thumb) || safeImgUrl(m.dataUrl);
       el.classList.add("has-photo");
       const pb = document.createElement("button");
       pb.type = "button"; pb.className = "chat-photo-btn";
       pb.setAttribute("aria-label", "Ampliar foto");
       const img = document.createElement("img");
-      img.src = m.thumb || m.dataUrl; img.alt = m.text || "Foto enviada no chat"; img.loading = "lazy"; img.decoding = "async";
+      img.src = photoSrc; img.alt = m.text || "Foto enviada no chat"; img.loading = "lazy"; img.decoding = "async";
       pb.appendChild(img); pb.onclick = () => openChatPhoto(m);
       el.appendChild(pb);
       if (m.text) el.appendChild(document.createTextNode(m.text));
@@ -2725,7 +2785,7 @@ function closeChat(fromPop) {
   cancelReply(); recCancel();
   if (!voice.paused) voice.pause();
   $("chatAttachMenu").hidden = true;
-  $("chatPhotoViewer").hidden = true;
+  closeChatPhoto();
   $("chatPanel").hidden = true;
   const p = $("chatPanel");
   p.style.removeProperty("--chat-vh"); p.style.removeProperty("--chat-top"); p.classList.remove("kb-open");
@@ -2744,9 +2804,15 @@ function onAuth(email, ok) {
   if (se) se.textContent = email ? "Conectado como " + email : "Nenhuma conta conectada.";
   const gateMsg = $("gateMsg");
   if (authorized) {
-    /* v61: papel derivado da config (coupleEmails[1] = Lenara), sem e-mail
-       literal espalhado pelo app.js. */ 
-    profile.role = email === String(((window.GALERIA_FIREBASE || {}).coupleEmails || [])[1] || "").trim().toLowerCase() ? "Lenara" : "Vitor";
+    /* v67: papel vem de GaleriaSync.coupleRole (índice na lista de hashes
+       da config: 0 = Vitor, 1 = Lenara). A config não tem mais e-mail em
+       claro, então comparar com coupleEmails[1] classificaria a Lenara
+       como Vitor. Lógica antiga só se a função não existir. */
+    const syncRole = window.GaleriaSync && typeof GaleriaSync.coupleRole === "function"
+      ? GaleriaSync.coupleRole(email) : null;
+    profile.role = syncRole !== null
+      ? (syncRole || "Vitor")
+      : (email === String(((window.GALERIA_FIREBASE || {}).coupleEmails || [])[1] || "").trim().toLowerCase() ? "Lenara" : "Vitor");
     saveProfile().catch(() => {}); // IndexedDB indisponível não pode travar a entrada
     if (gateMsg) gateMsg.textContent = "Bem-vindo(a), " + profile.role + " 🌻";
     render(); renderChat();
@@ -3520,9 +3586,9 @@ function bind() {
     setVoiceSrc(recPreview.dataUrl); voiceId = "preview";
     voice.play().catch(() => snackbar("Não consegui tocar a prévia."));
   });
-  $("chatPhotoClose").addEventListener("click", () => { $("chatPhotoViewer").hidden = true; });
+  $("chatPhotoClose").addEventListener("click", () => { closeChatPhoto(); });
   $("chatPhotoViewer").addEventListener("click", (e) => {
-    if (e.target.id === "chatPhotoViewer") $("chatPhotoViewer").hidden = true;
+    if (e.target.id === "chatPhotoViewer") closeChatPhoto();
   });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && rec && rec.state === "recording") stopRecording();
@@ -3987,7 +4053,10 @@ function setupPullRefresh() {
   }
   purgeExpiredStories();
   render(); renderChat();
-  if (window.GaleriaSync) GaleriaSync.init({
+  /* v67: dentro de frame (outra página embutindo a galeria) não inicia
+     login/sync — o gate segue travado e o inline do <head> troca o body
+     pela mensagem anti-frame. */
+  if (window.GaleriaSync && !window.__galeriaFramed) GaleriaSync.init({
     getItems: () => items,
     saveItem: (item) => idbPut(item),
     applyRemote, applyRemoteBatch, onStatus: syncStatus, onAuth,
@@ -4158,12 +4227,14 @@ function carouselEl(p) {
       const i = Math.min(slides.length - 1, Math.max(0, Math.round(track.scrollLeft / Math.max(1, track.clientWidth))));
       track._idx = i;
       if (i === carLast) return; carLast = i;
+      memApply(wrap); // v67: janela de memória acompanha o slide (±1)
       count.textContent = (i + 1) + "/" + slides.length;
       dotEls.forEach((d, j) => d.classList.toggle("on", j === i));
     });
   }, { passive: true });
   wrap.append(track, count, dots, burst);
   track._idx = 0;
+  memWatchCarousel(wrap, track); // v67
   wrap.setAttribute("aria-roledescription", "carrossel");
   wrap.setAttribute("aria-label", slides.length + " fotos");
   carouselResizeHook();
@@ -4906,7 +4977,8 @@ document.addEventListener("DOMContentLoaded", () => {
       var who = el.querySelector(".post-who strong");
       var cap = el.querySelector(".post-caption");
       var txt = el.querySelector(".post-text");
-      return "f:" + (img ? fp(img.getAttribute("src")) : "txt:" + fp(txt ? txt.textContent : "")) +
+      /* v67: src pode ter saído (memória do feed): fingerprint da criação primeiro */
+      return "f:" + (img ? (img.dataset.mfp || fp(img.getAttribute("src"))) : "txt:" + fp(txt ? txt.textContent : "")) +
         "|" + (who ? who.textContent : "") + "|" + (cap ? cap.textContent.slice(0, 60) : "");
     }
 
@@ -5284,7 +5356,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=63",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=67",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();
@@ -5366,7 +5438,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     var keyOf = function (el) {
       var img = el.querySelector("img");
-      var src = img ? (img.getAttribute("src") || "") : "";
+      var src = img ? (img.dataset.mfp || img.getAttribute("src") || "") : ""; /* v67 */
       return el.className.split(" ")[0] + "|" +
         (src ? src.length + ":" + src.slice(0, 40) : el.textContent.trim().slice(0, 48));
     };

@@ -123,14 +123,14 @@
     });
   }
   /* v61: contrato com a frente do HTML/SW — SDK compat 10.12.2 vendor
-     local em ../vendor/ primeiro (mesmo ?v=66 do precache), CDN gstatic
+     local em ../vendor/ primeiro (mesmo ?v=67 do precache), CDN gstatic
      só como reserva se o arquivo local faltar/falhar. ATENÇÃO: se a CSP
      da página não listar www.gstatic.com em script-src, o navegador
      bloqueia a reserva CDN e só o vendor funciona (ver relatório). */
   async function loadSdkPart(file, pronto) {
     if (pronto()) return;
     try {
-      await loadScript("../vendor/" + file + "?v=66");
+      await loadScript("../vendor/" + file + "?v=67");
       if (pronto()) return;
       throw { code: "local/sdk-missing" };
     } catch (eVendor) {
@@ -147,16 +147,110 @@
     await loadSdkPart("firebase-auth-compat.js", function () { return !!(window.firebase && window.firebase.auth); });
     await loadSdkPart("firebase-firestore-compat.js", function () { return !!(window.firebase && window.firebase.firestore); });
   }
+  /* v67: SHA-256 SÍNCRONO em JS puro. coupleOk() é chamado de forma
+     síncrona no gate, flush, listen, clearOldSession e link do e-mail;
+     crypto.subtle.digest é assíncrono (Promise) e obrigaria a reescrever
+     todos esses caminhos. Entrada: texto -> bytes UTF-8 (TextEncoder,
+     com encode manual de reserva). Saída: hex minúsculo de 64 chars. */
+  var SHA_K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+  ];
+  function utf8Bytes(str) {
+    if (typeof TextEncoder === "function") return Array.from(new TextEncoder().encode(str));
+    var out = [];
+    for (var i = 0; i < str.length; i++) {
+      var c = str.codePointAt(i);
+      if (c > 0xffff) i++; // par substituto consumido junto
+      if (c < 0x80) out.push(c);
+      else if (c < 0x800) out.push(0xc0 | c >> 6, 0x80 | c & 63);
+      else if (c < 0x10000) out.push(0xe0 | c >> 12, 0x80 | c >> 6 & 63, 0x80 | c & 63);
+      else out.push(0xf0 | c >> 18, 0x80 | c >> 12 & 63, 0x80 | c >> 6 & 63, 0x80 | c & 63);
+    }
+    return out;
+  }
+  function sha256Hex(str) {
+    var bytes = utf8Bytes(String(str == null ? "" : str));
+    var bitLen = bytes.length * 8;
+    bytes.push(0x80);
+    while (bytes.length % 64 !== 56) bytes.push(0);
+    /* comprimento em bits, 64 bits big-endian (parte alta cabe em 32) */
+    var hi = Math.floor(bitLen / 0x100000000), lo = bitLen >>> 0;
+    bytes.push(hi >>> 24 & 255, hi >>> 16 & 255, hi >>> 8 & 255, hi & 255,
+               lo >>> 24 & 255, lo >>> 16 & 255, lo >>> 8 & 255, lo & 255);
+    var H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    var W = new Array(64);
+    var rotr = function (x, n) { return (x >>> n) | (x << (32 - n)); };
+    for (var off = 0; off < bytes.length; off += 64) {
+      for (var t = 0; t < 64; t++) {
+        if (t < 16) {
+          var j = off + t * 4;
+          W[t] = (bytes[j] << 24 | bytes[j + 1] << 16 | bytes[j + 2] << 8 | bytes[j + 3]) | 0;
+        } else {
+          var s0 = rotr(W[t - 15], 7) ^ rotr(W[t - 15], 18) ^ (W[t - 15] >>> 3);
+          var s1 = rotr(W[t - 2], 17) ^ rotr(W[t - 2], 19) ^ (W[t - 2] >>> 10);
+          W[t] = (W[t - 16] + s0 + W[t - 7] + s1) | 0;
+        }
+      }
+      var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (var r = 0; r < 64; r++) {
+        var S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+        var ch = (e & f) ^ (~e & g);
+        var t1 = (h + S1 + ch + SHA_K[r] + W[r]) | 0;
+        var S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+        var maj = (a & b) ^ (a & c) ^ (b & c);
+        var t2 = (S0 + maj) | 0;
+        h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+      }
+      H[0] = (H[0] + a) | 0; H[1] = (H[1] + b) | 0; H[2] = (H[2] + c) | 0; H[3] = (H[3] + d) | 0;
+      H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
+    }
+    return H.map(function (x) { return ("00000000" + (x >>> 0).toString(16)).slice(-8); }).join("");
+  }
+  function normEmail(email) { return String(email || "").trim().toLowerCase(); }
+  /* v67: índice do e-mail no casal (0 = Vitor, 1 = Lenara) ou -1.
+     Com coupleEmailHashes na config, compara o SHA-256 do e-mail
+     normalizado (só itens hex de 64). Sem hashes, fallback legado em
+     claro (coupleEmails: fixtures de teste e rollback). Posições são
+     preservadas para o papel bater com a ordem da config. */
+  function coupleIndex(email) {
+    var e = normEmail(email);
+    if (!e) return -1;
+    var hashes = Array.isArray(cfg.coupleEmailHashes) ? cfg.coupleEmailHashes : [];
+    if (hashes.length) {
+      var h = sha256Hex(e);
+      for (var i = 0; i < hashes.length; i++) {
+        var x = String(hashes[i] || "").trim().toLowerCase();
+        if (/^[0-9a-f]{64}$/.test(x) && x === h) return i;
+      }
+      return -1;
+    }
+    var list = Array.isArray(cfg.coupleEmails) ? cfg.coupleEmails : [];
+    for (var k = 0; k < list.length; k++) {
+      var le = normEmail(list[k]);
+      if (le && le.indexOf("exemplo.com") === -1 && le === e) return k;
+    }
+    return -1;
+  }
   function coupleOk(email) {
-    var list = (cfg.coupleEmails || []).map(function (e) {
-      return String(e || "").trim().toLowerCase();
-    }).filter(function (e) { return e && e.indexOf("exemplo.com") === -1; });
-    return list.indexOf(String(email || "").trim().toLowerCase()) !== -1;
+    return coupleIndex(email) !== -1;
+  }
+  function coupleRole(email) {
+    var i = coupleIndex(email);
+    return i === 0 ? "Vitor" : i === 1 ? "Lenara" : "";
   }
   /* SDK carregado no HTML: auth pronto já na abertura, para a janela do
      Google abrir no MESMO toque (iPhone bloqueia popup após await). */
   function ensureAuthSync() {
     if (auth && db) return true;
+    /* v67: em frame alheio nem inicializa o Firebase (sem restaurar sessão) */
+    if (framed()) return false;
     if (!configured || !window.firebase) return false;
     try {
       if (!window.firebase.apps.length) window.firebase.initializeApp(cfg);
@@ -736,12 +830,19 @@
       return true;
     });
   }
+  /* v67 (anti-frame, defesa em profundidade): dentro de frame alheio o
+     inline do <head> marca window.__galeriaFramed e troca o body. Aqui
+     nada de auth/listen/flush nem popup/link de login; a API continua
+     respondendo (Promise resolvida / retorno vazio), sem quebrar. */
+  function framed() { return !!window.__galeriaFramed; }
   function init(h) {
     if (h) hooks = h;
+    if (framed()) return Promise.resolve();
     if (!initPromise) initPromise = doInit();
     return initPromise;
   }
   async function doInit() {
+    if (framed()) return;
     if (!configured) {
       status("⏳ Aguardando configuração do Firebase.", "⏳ Sincronização aguarda configuração");
       return;
@@ -915,6 +1016,7 @@
   /* Uma tentativa por vez (Entrar e Trocar dividem a mesma trava, senão
      abrem duas janelas e uma cancela a outra). Trava vencida é liberada. */
   function startLoginAttempt(kind, waitText) {
+    if (framed()) return; // v67: sem popup de login dentro de frame alheio
     saindo = false; // entrar de novo, por vontade da pessoa
     if ((loggingIn || switching) && Date.now() - loginStartedAt < LOGIN_STALE_MS) return;
     if (!configured) {
@@ -980,6 +1082,7 @@
     return !!(e && (e.code === "auth/invalid-action-code" || e.code === "auth/expired-action-code"));
   }
   function emailLink(email) {
+    if (framed()) return; // v67: sem link de login dentro de frame alheio
     saindo = false; // entrar de novo, por vontade da pessoa
     var raw = String(email || "").trim();
     email = raw.toLowerCase();
@@ -1144,7 +1247,9 @@
     userEmail: function () {
       return geracaoAtual(authGen, authUid) ? user.email : "";
     },
-    getIdToken: getIdTokenAutorizado
+    getIdToken: getIdTokenAutorizado,
+    /* v67: papel pelo índice na lista de hashes (0 Vitor, 1 Lenara, "" fora) */
+    coupleRole: coupleRole
   };
   /* v62: gancho mínimo de teste (funções puras, sem dado nenhum) para
      quality-tests/v62-gate.spec.mjs provar a classificação de erro de
@@ -1152,6 +1257,8 @@
   window.__galeriaSyncTest = {
     classificarErroToken: classificarErroToken,
     decisaoErroToken: decisaoErroToken,
-    geracao: function () { return { gen: authGen, uid: authUid }; }
+    geracao: function () { return { gen: authGen, uid: authUid }; },
+    /* v67: v67-p2p3.spec.mjs prova hash/casal/papel com config fixture */
+    coupleOk: coupleOk, coupleRole: coupleRole, sha256Hex: sha256Hex
   };
 })();

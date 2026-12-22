@@ -5,7 +5,49 @@
 <!-- v61: SDK Firebase compat 10.12.2 local em ../vendor/ (sem CDN gstatic no script-src).
      apis.google.com segue FORA da CSP de proposito: sem evidencia de bloqueio e o login
      ja funcionou assim (A3-004 rebaixado p/ P2); so afrouxar com erro real no console do aparelho. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-ApVfymAdConz2VeUV+su0wiWAfFSrn5Y7jffLQm33UM='; style-src 'self'; img-src 'self' data: blob: https://thumb.wikimedia.org; media-src 'self' data: blob: https://archive.org https://*.archive.org https://files.freemusicarchive.org; font-src 'self' data:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://script.google.com https://script.googleusercontent.com; frame-src https://maps.google.com https://www.google.com https://*.firebaseapp.com https://accounts.google.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-ApVfymAdConz2VeUV+su0wiWAfFSrn5Y7jffLQm33UM=' 'sha256-dYLhuhWq83q2zKMYUY2LrPY/pMDA+DzGaQcc4MKwNr4='; style-src 'self'; img-src 'self' data: blob: https://thumb.wikimedia.org; media-src 'self' data: blob: https://archive.org https://*.archive.org https://files.freemusicarchive.org; font-src 'self' data:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://script.google.com https://script.googleusercontent.com; frame-src https://maps.google.com https://www.google.com https://*.firebaseapp.com https://accounts.google.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<script>
+/* v67 anti-frame: a galeria não abre dentro de página alheia (iframe).
+   Sem redirect automático (sandbox/clickjacking): só marca
+   window.__galeriaFramed (app.js e firebase-sync.js não iniciam login
+   nem sync), esconde a página na hora e troca o body por um aviso com
+   link para abrir fora do frame. Uso normal e PWA (top === self) intactos. */
+(function () {
+  var framed;
+  try { framed = window.top !== window.self; } catch (e) { framed = true; }
+  if (!framed) return;
+  window.__galeriaFramed = true;
+  var root = document.documentElement;
+  root.style.visibility = "hidden";
+  document.addEventListener("DOMContentLoaded", function () {
+    try {
+      var body = document.body;
+      body.className = "";
+      while (body.firstChild) body.removeChild(body.firstChild);
+      var box = document.createElement("main");
+      box.id = "antiFrameMsg";
+      box.setAttribute("role", "alert");
+      var s = box.style;
+      s.position = "fixed"; s.top = "0"; s.right = "0"; s.bottom = "0"; s.left = "0";
+      s.zIndex = "2147483647"; s.display = "flex"; s.flexDirection = "column";
+      s.alignItems = "center"; s.justifyContent = "center"; s.gap = "16px";
+      s.padding = "24px"; s.textAlign = "center"; s.overflow = "auto";
+      s.background = "#14264c"; s.color = "#fff8e1";
+      s.font = "18px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
+      var p = document.createElement("p");
+      p.textContent = "Esta galeria é só do Vitor e da Lenara e não abre dentro de outra página.";
+      var a = document.createElement("a");
+      a.href = location.href; a.target = "_top"; a.rel = "noopener";
+      a.textContent = "Abrir a galeria";
+      a.style.color = "#ffd75e"; a.style.fontWeight = "700";
+      box.appendChild(p); box.appendChild(a);
+      body.appendChild(box);
+    } finally {
+      root.style.visibility = "";
+    }
+  });
+})();
+</script>
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="color-scheme" content="dark">
@@ -17,10 +59,10 @@
 <script>try{var _p=JSON.parse(localStorage.getItem("galeria-prefs")||"{}");if(_p.dark){document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#050b1d";}}catch(e){}</script>
 <meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
 <title>Vitor &amp; Lenara — Galeria 🌻</title>
-<link rel="manifest" href="../manifest.webmanifest?v=66">
-<link rel="icon" href="../icons/icon.svg?v=66" type="image/svg+xml">
-<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=66">
-<link rel="stylesheet" href="../styles.css?v=66">
+<link rel="manifest" href="../manifest.webmanifest?v=67">
+<link rel="icon" href="../icons/icon.svg?v=67" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=67">
+<link rel="stylesheet" href="../styles.css?v=67">
 </head>
 <body class="locked">
 <canvas id="starlightCanvas" aria-hidden="true"></canvas>
@@ -48,7 +90,7 @@
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v66</p></div>
+  <p class="app-version">versão v67</p></div>
 </section>
 
 <div class="sky" aria-hidden="true">
@@ -289,7 +331,7 @@
     <button class="cfg-row" type="button" data-cfg="switch" data-search="trocar conta outro email"><span class="cfg-ico" aria-hidden="true">⇄</span><span class="cfg-label">Trocar de conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico" aria-hidden="true">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico" aria-hidden="true">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
-    <p class="cfg-version">V&amp;L · versão v66 🌻</p>
+    <p class="cfg-version">V&amp;L · versão v67 🌻</p>
   </div>
 </section>
 
@@ -503,14 +545,14 @@
 
 <div id="snackbar" class="snackbar" role="status" hidden></div>
 
-<script src="../vendor/firebase-app-compat.js?v=66"></script>
-<script src="../vendor/firebase-auth-compat.js?v=66"></script>
-<script src="../vendor/firebase-firestore-compat.js?v=66"></script>
-<script src="../firebase-config.js?v=66"></script>
-<script src="../firebase-sync.js?v=66"></script>
-<script src="../camera-fx.js?v=66"></script>
-<script src="../camera.js?v=66"></script>
-<script src="../starlight.js?v=66"></script>
-<script src="../app.js?v=66"></script>
+<script src="../vendor/firebase-app-compat.js?v=67"></script>
+<script src="../vendor/firebase-auth-compat.js?v=67"></script>
+<script src="../vendor/firebase-firestore-compat.js?v=67"></script>
+<script src="../firebase-config.js?v=67"></script>
+<script src="../firebase-sync.js?v=67"></script>
+<script src="../camera-fx.js?v=67"></script>
+<script src="../camera.js?v=67"></script>
+<script src="../starlight.js?v=67"></script>
+<script src="../app.js?v=67"></script>
 </body>
 </html>

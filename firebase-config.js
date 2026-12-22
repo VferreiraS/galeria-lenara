@@ -11,26 +11,31 @@ window.GALERIA_FIREBASE = {
   storageBucket: "galeria-lenara.firebasestorage.app",
   messagingSenderId: "496861216442",
   appId: "1:496861216442:web:b3f81dfb28717548880c83",
-  /* E-mails do casal autorizados (os mesmos das regras publicadas).
-     Coleções do código: photos e chat (liberadas nas regras).
-     coupleEmails FICA por necessidade, não por descuido: coupleOk()
-     em firebase-sync.js compara o e-mail logado com esta lista em
-     texto puro — tirar/ofuscar aqui sem mudar coupleOk tranca os
-     dois fora do app. E não adiantaria sozinho: os mesmos e-mails
-     já estão em firestore.rules e apps-script/Code.gs.
-     Eles NÃO são a trava de segurança: quem barra terceiros são as
-     regras do Firestore + Firebase Auth; esta lista é só o portão
-     de tela do cliente. Para um dia sair do código público, precisa
-     mudar junto coupleOk (confiar nas regras/claim) e todos os
-     arquivos acima, numa versão só — decisão do Vitor.
+  /* v67: e-mails do casal só como SHA-256 (hex) do e-mail em
+     minúsculas, na MESMA ordem de antes: 0 = Vitor, 1 = Lenara.
+     coupleOk()/coupleRole() em firebase-sync.js calculam o hash do
+     e-mail logado (SHA-256 síncrono em JS) e comparam com esta lista.
+     Caveats honestos:
+     - Hash de e-mail conhecido é reversível por dicionário (basta
+       testar candidatos). Isto é ofuscação / privacidade casual contra
+       quem só lê o código, NÃO é trava. A trava real continua sendo
+       Firebase Auth + firestore.rules.
+     - firestore.rules e apps-script/Code.gs AINDA têm os e-mails em
+       texto puro: as regras comparam request.auth.token.email e o
+       authorEmail legado gravado nos documentos; trocar exige rodada
+       com emulador + migração (frente própria).
+     - authorEmail continua gravado em claro nos documentos do chat,
+       por compatibilidade com as regras.
+     Rollback: coupleEmails (em claro) ainda é aceito por coupleOk
+     quando coupleEmailHashes estiver ausente/vazio.
      apiKey e demais campos são identificadores públicos do app web
      Firebase (normais no cliente); removê-los quebraria o login. */
   /* Notificação por e-mail ligada: URL pública do Web App do
      Apps Script (apps-script/Code.gs). Sem senha; o script valida
      o token do Firebase e só avisa a outra pessoa do casal. */
   notifyEmailUrl: "https://script.google.com/macros/s/AKfycbxWUxKd-qykA62WpZXL62bVcif8KM87sp6FD5mEnyXd2-P_ildeI0u3JCiOThenkc-v/exec",
-  coupleEmails: [
-    "vitorhugoferreirasilva820@gmail.com",
-    "santoslenara71@gmail.com"
+  coupleEmailHashes: [
+    "277a30cb923503003d6537222e237767b99c8bc9fc798bf14d0dd063e7343869",
+    "fa74358b08c0b3bdfa618d435d7b89c1c79c3d332e57627577f0facaa202c620"
   ]
 };

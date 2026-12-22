@@ -6,11 +6,25 @@
  *   arco-íris na borda, aurora, colinas, poeira estelar e grain leve.
  * - Cada cena nasce de uma seed; a cada ~9s (tempo visível) uma nova
  *   cena entra com crossfade suave.
- * - Pausa com a aba oculta, respeita prefers-reduced-motion (quadro
- *   estático), DPR limitado a 1.5 e resolução interna limitada.
+ * - Performance (v67):
+ *   · Throttle ~30fps: o rAF segue a tela, mas só desenha quando passou
+ *     1000/30 ms (tolerância de 1ms p/ não cair a 20fps em 60Hz). O
+ *     relógio da cena avança pelo delta real dos quadros desenhados.
+ *   · Pausa de verdade (cancelAnimationFrame) com a aba oculta e sob
+ *     tela opaca/modal realmente visível (lightbox, story, foto do chat,
+ *     painéis, sheets, câmera .dazz-cam, [aria-modal="true"]). Detecção
+ *     por MutationObserver enxuto (hidden/class/style dos candidatos,
+ *     class do body e filhos diretos do body) + computed style — o gate
+ *     (body.locked) esconde esses elementos via CSS e o céu segue vivo.
+ *   · Economia de dados (navigator.connection.saveData): DPR 1 e teto
+ *     interno menor (~650k px, lado 1024). Ouve 'change' da conexão.
+ *   · Decisão única: podeRodar() = !reduzido && !oculta && !coberta.
+ * - Respeita prefers-reduced-motion (quadro estático), DPR limitado a
+ *   1.5 e resolução interna limitada.
  * - Posicionamento/pointer-events ficam no CSS; aria-hidden no HTML.
  *   Se canvas#starlightCanvas não existir, cria um como 1º filho do body.
- * - Testes: window.__starlight = { seed, regenerar([seed]) }
+ * - Testes: window.__starlight = { seed, regenerar([seed]), estado() }
+ *   (estado() é só leitura e não expõe dado pessoal).
  */
 (function () {
   'use strict';
@@ -20,6 +34,17 @@
   var DPR_MAX = 1.5;
   var MAX_PIXELS = 1150000;     // teto de pixels internos (~1.15 MP)
   var MAX_LADO = 1440;          // teto de largura/altura internos
+  var FPS_ALVO = 30;
+  var INTERVALO_QUADRO_MS = 1000 / 30; // ~33,3ms entre quadros desenhados
+  var TOLERANCIA_QUADRO_MS = 1;        // arredondamento de timestamp do rAF
+  // Modo economia de dados (navigator.connection.saveData === true)
+  var DPR_MAX_ECONOMIA = 1;
+  var MAX_PIXELS_ECONOMIA = 650000;
+  var MAX_LADO_ECONOMIA = 1024;
+  // Telas opacas/modais que escondem o céu (só contam se visíveis de fato).
+  var SELETOR_COBERTURA = '#lightbox, #storyViewer, #chatPhotoViewer, #chatPanel, ' +
+    '#notifPanel, #cfgPanel, .sheet, .dazz-cam, [aria-modal="true"]';
+  var ATRIBUTOS_COBERTURA = ['hidden', 'class', 'style', 'aria-modal'];
 
   /* ---------------- RNG com seed (mulberry32) ---------------- */
   function rngDe(seed) {
@@ -218,11 +243,23 @@
   var rodando = false;
   var grainTile = null;
   var grainPadrao = null;
+  var coberta = false;          // tela opaca/modal visível por cima do céu
+  var precisaRedesenho = false; // mudou algo enquanto não dava p/ desenhar
+  var quadrosDesenhados = 0;    // diagnóstico (estado())
+  var ticksRaf = 0;             // diagnóstico: callbacks de rAF recebidos
 
   var mqReduzido = window.matchMedia
     ? window.matchMedia('(prefers-reduced-motion: reduce)')
     : { matches: false };
   function movimentoReduzido() { return !!mqReduzido.matches; }
+
+  var conexao = (typeof navigator !== 'undefined' && navigator.connection) || null;
+  function economiaDados() { return !!(conexao && conexao.saveData === true); }
+
+  // Única regra de "pode animar": usada por loop, aba, reduced-motion e observer.
+  function podeRodar() { return !movimentoReduzido() && !document.hidden && !coberta; }
+  // Pode desenhar um quadro avulso (estático) agora?
+  function podeDesenharAgora() { return !document.hidden && !coberta; }
 
   function novaSeed() {
     var s = (Math.random() * 4294967296) >>> 0;
@@ -240,6 +277,7 @@
     criado.style.width = '100%';
     criado.style.height = '100%';
     criado.style.display = 'block';
+    criado.style.pointerEvents = 'none';
     if (document.body) {
       document.body.insertBefore(criado, document.body.firstChild);
     }
@@ -250,11 +288,14 @@
     if (!canvas) return;
     var vw = window.innerWidth || document.documentElement.clientWidth || 360;
     var vh = window.innerHeight || document.documentElement.clientHeight || 640;
-    var dpr = Math.min(window.devicePixelRatio || 1, DPR_MAX);
+    var economia = economiaDados();
+    var dpr = Math.min(window.devicePixelRatio || 1, economia ? DPR_MAX_ECONOMIA : DPR_MAX);
+    var maxPixels = economia ? MAX_PIXELS_ECONOMIA : MAX_PIXELS;
+    var maxLado = economia ? MAX_LADO_ECONOMIA : MAX_LADO;
     var escala = dpr;
     // Teto de pixels e de lado: nunca renderiza em resolução cheia de tela grande.
-    escala = Math.min(escala, Math.sqrt(MAX_PIXELS / Math.max(1, vw * vh)));
-    escala = Math.min(escala, MAX_LADO / Math.max(vw, vh));
+    escala = Math.min(escala, Math.sqrt(maxPixels / Math.max(1, vw * vh)));
+    escala = Math.min(escala, maxLado / Math.max(vw, vh));
     escala = Math.max(escala, 0.35); // piso p/ não borrar demais em tela gigante
     var w = Math.max(2, Math.round(vw * escala));
     var h = Math.max(2, Math.round(vh * escala));
@@ -565,6 +606,8 @@
 
   function desenharQuadro() {
     if (!ctx || !cenaAtual || largura < 2) return;
+    quadrosDesenhados++;
+    precisaRedesenho = false;
     var tSeg = tempoTotal / 1000;
     desenharCena(cenaAtual, tSeg, tempoCena / 1000);
     if (cenaNova) {
@@ -578,11 +621,21 @@
     desenharGrain(tSeg);
   }
 
-  /* ---------------- Ciclo ---------------- */
+  /* ---------------- Ciclo (throttle ~30fps) ---------------- */
   function quadro(ts) {
     if (!rodando) return;
-    if (!ultimoTs) ultimoTs = ts;
-    var delta = Math.min(ts - ultimoTs, 100); // teto: sem saltos ao voltar
+    rafId = window.requestAnimationFrame(quadro);
+    ticksRaf++;
+    var delta;
+    var decorrido;
+    if (!ultimoTs) {
+      delta = 0; // 1º tick após (re)iniciar: desenha sem avançar o relógio
+    } else {
+      decorrido = ts - ultimoTs;
+      // Ainda não deu o intervalo de ~33,3ms: pula este rAF (sem desenhar).
+      if (decorrido < INTERVALO_QUADRO_MS - TOLERANCIA_QUADRO_MS) return;
+      delta = Math.min(decorrido, 100); // teto: sem saltos ao voltar
+    }
     ultimoTs = ts;
     tempoTotal += delta;
     tempoCena += delta;
@@ -596,7 +649,6 @@
     }
 
     desenharQuadro();
-    rafId = window.requestAnimationFrame(quadro);
   }
 
   function iniciarTransicao(seed) {
@@ -607,7 +659,7 @@
   }
 
   function iniciarLoop() {
-    if (rodando || movimentoReduzido() || document.hidden) return;
+    if (rodando || !ctx || !podeRodar()) return;
     rodando = true;
     ultimoTs = 0;
     rafId = window.requestAnimationFrame(quadro);
@@ -620,18 +672,89 @@
     ultimoTs = 0;
   }
 
+  // Aplica podeRodar(): liga/desliga o loop uma vez só. Parado e visível
+  // (reduced-motion), desenha o quadro estático se algo mudou no escuro.
+  function atualizarCiclo() {
+    if (podeRodar()) {
+      iniciarLoop();
+      return;
+    }
+    pararLoop();
+    if (movimentoReduzido() && cenaNova) { cenaAtual = cenaNova; cenaNova = null; }
+    if (precisaRedesenho && podeDesenharAgora()) desenharQuadro();
+  }
+
+  // Desenho avulso (resize/regenerar/saveData) só se o céu está à vista.
+  function desenharSeVisivel() {
+    if (podeDesenharAgora()) desenharQuadro();
+    else precisaRedesenho = true;
+  }
+
+  /* ---------------- Cobertura por tela opaca/modal ---------------- */
+  function elementoVisivel(el) {
+    if (!el || el.hidden || !el.isConnected) return false;
+    var cs = window.getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+    // Ancestral com display:none zera as caixas do elemento.
+    return el.getClientRects().length > 0;
+  }
+
+  function calcularCoberta() {
+    var lista = document.querySelectorAll(SELETOR_COBERTURA);
+    var i;
+    for (i = 0; i < lista.length; i++) {
+      if (elementoVisivel(lista[i])) return true;
+    }
+    return false;
+  }
+
+  function reavaliarCobertura() {
+    var agora = calcularCoberta();
+    if (agora === coberta) return;
+    coberta = agora;
+    atualizarCiclo();
+  }
+
+  var observadorAtributos = null;
+  var observadorBody = null;
+
+  function observarCandidatos() {
+    if (!observadorAtributos) return;
+    var lista = document.querySelectorAll(SELETOR_COBERTURA);
+    var i;
+    for (i = 0; i < lista.length; i++) {
+      // Observar de novo o mesmo nó só substitui as opções (sem duplicar).
+      observadorAtributos.observe(lista[i], { attributes: true, attributeFilter: ATRIBUTOS_COBERTURA });
+    }
+  }
+
+  function iniciarObservadores() {
+    if (typeof window.MutationObserver !== 'function' || !document.body) return;
+    observadorAtributos = new window.MutationObserver(reavaliarCobertura);
+    observarCandidatos();
+    // class do body: body.locked liga/desliga o display:none forçado pelo CSS.
+    observadorAtributos.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    // Filhos diretos do body: overlay .dazz-cam entra/sai (sem subtree).
+    observadorBody = new window.MutationObserver(function () {
+      observarCandidatos();
+      reavaliarCobertura();
+    });
+    observadorBody.observe(document.body, { childList: true });
+  }
+
   /* ---------------- API pública p/ testes ---------------- */
   function regenerar(seedOpcional) {
     var seed = (typeof seedOpcional === 'number' && isFinite(seedOpcional))
       ? (seedOpcional >>> 0)
       : novaSeed();
     if (movimentoReduzido() || !rodando) {
-      // Quadro estático: troca na hora e redesenha uma vez.
+      // Parado (estático, coberto ou aba oculta): troca na hora; só
+      // desenha se o céu estiver à vista, senão desenha ao retomar.
       cenaAtual = gerarCena(seed);
       cenaNova = null;
       tempoCena = 0;
       api.seed = seed;
-      desenharQuadro();
+      desenharSeVisivel();
     } else {
       if (cenaNova) { cenaAtual = cenaNova; cenaNova = null; }
       iniciarTransicao(seed);
@@ -639,7 +762,24 @@
     return seed;
   }
 
-  var api = { seed: 0, regenerar: regenerar };
+  // Diagnóstico somente leitura (sem dado pessoal).
+  function estado() {
+    return {
+      seed: api.seed,
+      rodando: rodando,
+      coberta: coberta,
+      reduzido: movimentoReduzido(),
+      oculto: !!document.hidden,
+      economiaDados: economiaDados(),
+      fpsAlvo: FPS_ALVO,
+      quadrosDesenhados: quadrosDesenhados,
+      ticksRaf: ticksRaf,
+      largura: largura,
+      altura: altura
+    };
+  }
+
+  var api = { seed: 0, regenerar: regenerar, estado: estado };
   window.__starlight = api;
 
   /* ---------------- Boot ---------------- */
@@ -660,28 +800,30 @@
       window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(function () {
         redimensionar();
-        if (!rodando) desenharQuadro();
+        if (!rodando) desenharSeVisivel();
       }, 120);
     }, { passive: true });
 
-    document.addEventListener('visibilitychange', function () {
-      if (document.hidden) pararLoop();
-      else iniciarLoop();
-    });
+    document.addEventListener('visibilitychange', atualizarCiclo);
 
     if (mqReduzido.addEventListener) {
       mqReduzido.addEventListener('change', function () {
-        if (movimentoReduzido()) {
-          pararLoop();
-          if (cenaNova) { cenaAtual = cenaNova; cenaNova = null; }
-          desenharQuadro();
-        } else {
-          iniciarLoop();
-        }
+        if (movimentoReduzido()) precisaRedesenho = true;
+        atualizarCiclo();
       });
     }
 
-    desenharQuadro(); // primeiro quadro mesmo antes do loop
+    if (conexao && typeof conexao.addEventListener === 'function') {
+      conexao.addEventListener('change', function () {
+        redimensionar(); // mudar o tamanho limpa o canvas
+        if (!rodando) desenharSeVisivel();
+      });
+    }
+
+    coberta = calcularCoberta();
+    iniciarObservadores();
+
+    desenharQuadro(); // primeiro quadro mesmo antes do loop (fundo do gate)
     iniciarLoop();
   }
 
