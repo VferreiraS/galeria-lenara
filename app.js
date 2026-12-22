@@ -3921,6 +3921,7 @@ function swUserBusy() {
     if (document.querySelector(".dazz-cam")) return true;
     const open = (id) => { const el = $(id); return !!(el && !el.hidden); };
     if (open("publishSheet") || open("cropSheet") || open("profileSheet") || open("mapSheet")) return true;
+    if (open("authGate")) return true; // v69: nunca recarregar no meio do login Google
     const a = document.activeElement;
     if (a && (a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && /^(text|search|email|url|tel|)$/i.test(a.type || ""))) && a.value) return true;
     if (open("chatPanel")) { const t = document.querySelector("#chatPanel textarea, #chatPanel input[type=text]"); if (t && t.value) return true; }
@@ -5401,7 +5402,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=68",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=69",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();
