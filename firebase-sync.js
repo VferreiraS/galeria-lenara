@@ -127,14 +127,14 @@
     });
   }
   /* v61: contrato com a frente do HTML/SW — SDK compat 10.12.2 vendor
-     local em ../vendor/ primeiro (mesmo ?v=71 do precache), CDN gstatic
+     local em ../vendor/ primeiro (mesmo ?v=72 do precache), CDN gstatic
      só como reserva se o arquivo local faltar/falhar. ATENÇÃO: se a CSP
      da página não listar www.gstatic.com em script-src, o navegador
      bloqueia a reserva CDN e só o vendor funciona (ver relatório). */
   async function loadSdkPart(file, pronto) {
     if (pronto()) return;
     try {
-      await loadScript("../vendor/" + file + "?v=71");
+      await loadScript("../vendor/" + file + "?v=72");
       if (pronto()) return;
       throw { code: "local/sdk-missing" };
     } catch (eVendor) {
@@ -148,6 +148,11 @@
   async function loadSdk() {
     /* v57: não recarrega o que já veio (recarregar o app-compat zera o firebase global) */
     await loadSdkPart("firebase-app-compat.js", function () { return !!window.firebase; });
+    /* v72: App Check é parte OPCIONAL e NÃO-FATAL. Só é buscado se houver
+       site key na config; se vendor e CDN falharem, o app segue sem App
+       Check (em monitor é inofensivo; depois de enforce vira sync recusado
+       com item "blocked", nunca login quebrado nem acervo local fechado). */
+    if (appCheckKey()) await carregarAppCheck(); // nunca lança
     await loadSdkPart("firebase-auth-compat.js", function () { return !!(window.firebase && window.firebase.auth); });
     await loadSdkPart("firebase-firestore-compat.js", function () { return !!(window.firebase && window.firebase.firestore); });
   }
@@ -251,6 +256,69 @@
     var i = coupleIndex(email);
     return i === 0 ? "Vitor" : i === 1 ? "Lenara" : "";
   }
+  /* v72: App Check (reCAPTCHA Enterprise, score-based, grátis até 10 mil
+     avaliações/mês) — FAIL-OPEN e DESLIGADO POR PADRÃO.
+     - Só ativa com cfg.appCheckSiteKey preenchido em firebase-config.js
+       (Key ID público da chave reCAPTCHA Enterprise; NÃO é segredo — no
+       fluxo Enterprise não existe secret key). Vazio/ausente = no-op total,
+       comportamento v71 intacto; config velha em cache (sem o campo) idem.
+     - O SDK (vendor/firebase-app-check-compat.js 10.12.2) NÃO vai como
+       <script> fixo no HTML: carregado e não ativado, ele se registra e o
+       Firestore passa a pedir token a um App Check sem activate()
+       ("use-before-activation") — risco de quebrar o sync da v72 sem chave.
+       Por isso só é BUSCADO quando há site key (vendor precacheado no sw.js,
+       CDN gstatic de reserva, mesma versão), e o auth()/firestore() espera
+       essa carga para o activate() vir antes deles. Falhou a carga: segue
+       sem App Check (fail-open).
+     - activate() é síncrono: o token é buscado em segundo plano e anexado
+       sozinho às requisições do Firestore. Nunca getToken() no caminho do
+       login, nunca await de App Check no clique do popup.
+     - Qualquer exceção é engolida: App Check nunca derruba login, acervo
+       local nem fila offline. Quem decide é o servidor, e só depois do
+       "Enforce" no console (só Firestore; nunca Authentication).
+     - Token de depuração NUNCA no código publicado (seria bypass). */
+  var appCheckAtivo = false;
+  var appCheckCarga = null;
+  var appCheckDesistiu = false;
+  function appCheckKey() {
+    var k = cfg && cfg.appCheckSiteKey;
+    return typeof k === "string" && /^[A-Za-z0-9_-]{20,64}$/.test(k.trim()) ? k.trim() : "";
+  }
+  function appCheckSdkPronto() {
+    return !!(window.firebase && typeof window.firebase.appCheck === "function");
+  }
+  /* Precisa esperar o SDK antes de criar auth/firestore? Só com key válida,
+     ainda não ativado, SDK ausente e sem ter desistido da carga. */
+  function esperandoAppCheck() {
+    return !!appCheckKey() && !appCheckAtivo && !appCheckDesistiu && !appCheckSdkPronto();
+  }
+  /* Carga única (promessa compartilhada), nunca rejeita. */
+  function carregarAppCheck() {
+    if (!appCheckCarga) {
+      appCheckCarga = loadSdkPart("firebase-app-check-compat.js", appCheckSdkPronto)
+        .catch(function () { /* vendor e CDN falharam: segue sem App Check */ })
+        .then(function () {
+          if (!appCheckSdkPronto()) appCheckDesistiu = true;
+          ensureAuthSync();
+        });
+    }
+    return appCheckCarga;
+  }
+  function ativarAppCheck() {
+    if (appCheckAtivo) return true;
+    try {
+      var key = appCheckKey();
+      var fb = window.firebase;
+      if (!key || !fb || typeof fb.appCheck !== "function" ||
+          typeof fb.appCheck.ReCaptchaEnterpriseProvider !== "function") return false;
+      fb.appCheck().activate(new fb.appCheck.ReCaptchaEnterpriseProvider(key), true);
+      appCheckAtivo = true;
+    } catch (e) {
+      /* "já ativado" (outra aba/HMR) também cai aqui: marca e segue */
+      if (e && /already|activated/i.test(String(e.message || e.code || ""))) appCheckAtivo = true;
+    }
+    return appCheckAtivo;
+  }
   /* SDK carregado no HTML: auth pronto já na abertura, para a janela do
      Google abrir no MESMO toque (iPhone bloqueia popup após await). */
   function ensureAuthSync() {
@@ -258,8 +326,15 @@
     /* v67: em frame alheio nem inicializa o Firebase (sem restaurar sessão) */
     if (framed()) return false;
     if (!configured || !window.firebase) return false;
+    /* v72: com site key e SDK do App Check ainda não carregado, NÃO cria
+       auth/firestore agora (activate() tem que vir antes); dispara a carga
+       e tenta de novo quando ela terminar. Sem key: passa direto (v71). */
+    if (esperandoAppCheck()) { carregarAppCheck(); return false; }
     try {
       if (!window.firebase.apps.length) window.firebase.initializeApp(cfg);
+      /* v72: App Check ANTES do primeiro auth()/firestore() (exigência do
+         SDK), 1× só, síncrono, sem esperar nada (popup do Google no mesmo toque). */
+      ativarAppCheck();
       /* v57: só guarda os dois juntos; antes, auth pronto com db nulo
          (script do Firestore falhou) fazia listen() quebrar depois. */
       var a = window.firebase.auth();

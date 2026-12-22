@@ -2521,6 +2521,11 @@ function openProfile(firstTime) {
   $("profileLenara").classList.toggle("selected", profile.role === "Lenara");
   $("cancelProfileBtn").hidden = !profile.role; // primeira abertura: escolher primeiro
   $("copyInfo").textContent = copySummary();
+  /* v72: sem crypto.subtle (http local, file://) o botão cifrado desliga com
+     nota; nunca cai para cifra "caseira". A cópia sem senha segue. */
+  const cifradoOk = backupCifradoDisponivel();
+  if (backupEl("backupBtn")) backupEl("backupBtn").disabled = !cifradoOk; // HTML velho em cache: sem o botão
+  if (backupEl("backupIndisponivel")) backupEl("backupIndisponivel").hidden = cifradoOk;
   if (!already) history.pushState({ profile: true }, "");
 }
 function closeProfile(fromPop) {
@@ -2591,35 +2596,390 @@ function fmtSize(bytes) {
   if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + " KB";
   return (bytes / (1024 * 1024)).toFixed(1).replace(".", ",") + " MB";
 }
-async function exportCopy() {
-  if (!authorized) return;
+/* v72: payload v4 da cópia (mesma projeção fechada de exportItem). É
+   exatamente isto que vai em claro no "Exportar cópia (sem senha)" e,
+   cifrado, dentro do envelope do backup com senha. null = nada a exportar. */
+function montarPayloadCopia() {
   const list = exportableItems().map(exportItem);
-  if (!list.length) { snackbar("Nada para exportar ainda. Publique uma foto ou texto primeiro 🌻"); return; }
-  const payload = {
+  if (!list.length) return null;
+  return {
     app: "galeria-lenara", version: 4, exportedAt: new Date().toISOString(),
     exportedBy: profile.role || "", items: list,
   };
+}
+/* v72: entrega do arquivo, comum às duas exportações. iPhone: folha de
+   compartilhar ("Salvar em Arquivos") precisa de gesto de toque ainda
+   válido; sem canShare, <a download>. Devolve "share" | "download" | "abort". */
+async function entregarArquivo(file, titulo) {
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ title: titulo, files: [file] });
+      return "share";
+    }
+  } catch (e) { if (e && e.name === "AbortError") return "abort"; }
+  const url = URL.createObjectURL(file);
+  const a = document.createElement("a");
+  a.href = url; a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return "download";
+}
+async function exportCopy() {
+  if (!authorized) return;
+  const payload = montarPayloadCopia();
+  if (!payload) { snackbar("Nada para exportar ainda. Publique uma foto ou texto primeiro 🌻"); return; }
+  const list = payload.items;
   const json = JSON.stringify(payload);
   const size = new Blob([json]).size;
   if (!confirm("Exportar cópia completa com " + list.length + (list.length === 1 ? " item" : " itens") +
-      " (" + fmtSize(size) + ")?\n\nInclui fotos, textos, chat, comentários, curtidas, reações e perfis. " +
+      " (" + fmtSize(size) + ") SEM SENHA?\n\nInclui fotos, textos, chat, comentários, curtidas, reações e perfis. " +
       (list.some((i) => i.mediaType === "video") ? "Vídeos vão só com capa e dados (o arquivo do vídeo NÃO entra na cópia; continua na nuvem do casal). " : "") +
+      "Quem pegar este arquivo consegue abrir — para guardar ou mandar por aí, prefira o 🔒 Backup cifrado. " +
       "Mande o arquivo para o outro celular e importe lá.")) return;
   const name = "galeria-lenara-" + todayLocal() + ".json";
   const file = new File([json], name, { type: "application/json" });
+  const via = await entregarArquivo(file, "Cópia da galeria 🌻");
+  if (via === "abort") return;
+  snackbar(via === "share" ? "Cópia pronta para enviar 🌻 (" + fmtSize(size) + ")"
+    : "Cópia exportada 🌻 (" + fmtSize(size) + ") — mande o arquivo para o outro celular.");
+}
+
+/* ---------------- v72: backup cifrado no aparelho (WebCrypto + senha) ----------------
+   Envelope JSON v1 por fora do payload v4 de sempre:
+   { app, format:"backup-cifrado", version:1,
+     kdf:{name:"PBKDF2",hash:"SHA-256",iterations,salt}, cipher:{name:"AES-GCM",length:256,tagLength:128,iv},
+     ciphertext } — base64 padrão; tag GCM de 16 bytes no fim do ciphertext.
+   - PBKDF2-HMAC-SHA-256 600 mil iterações (piso OWASP), salt 16 B e IV 12 B
+     novos a cada backup (crypto.getRandomValues); chave AES-GCM-256 NÃO
+     extraível, só em memória.
+   - AAD = cabeçalho canônico montado dos campos JÁ validados (nunca o JSON
+     cru): mexer em iterações/salt/IV invalida a tag.
+   - Senha: NFC (iPhone × Android), sem trim, mínimo 10. Vive só no campo e
+     em variável local; nunca vai para armazenamento do navegador, log,
+     snackbar ou rede.
+   - Importar valida o envelope ANTES do PBKDF2 (iterações 600 mil–5 milhões:
+     abaixo = downgrade, acima = arquivo forjado p/ travar o celular).
+   - Senha errada e arquivo adulterado são indistinguíveis (AES-GCM): uma
+     mensagem só. Decifrar não é confiar: o payload passa pelas mesmas
+     validações da importação em claro (importItemValido).
+   - O backup por e-mail (backupAutomatico) continua em claro, intocado. */
+const BK_APP = "galeria-lenara";
+const BK_FORMAT = "backup-cifrado";
+const BK_VERSION = 1;
+const BK_ITER = 600000;
+const BK_ITER_MIN = 600000;
+const BK_ITER_MAX = 5000000;
+const BK_SENHA_MIN = 10;
+const BK_SENHA_MAX = 256;
+const BK_AVISO_BYTES = 25 * 1024 * 1024; // payload acima disto: aviso de cópia grande
+const BK_MAX_PAYLOAD = 88 * 1024 * 1024; // ×4/3 do base64 ≈ 117 MB < teto de importação (120 MB)
+const BK_ERRO_SENHA = "Senha errada ou arquivo danificado — confira a senha e tente de novo.";
+const BK_ERRO_NAO_COPIA = "Esse arquivo não é uma cópia da galeria.";
+const BK_ERRO_VERSAO = "Backup de uma versão mais nova do app — atualize o app para importar.";
+const BK_ERRO_DANIFICADO = "Arquivo de backup danificado ou alterado — não dá para abrir.";
+const BK_B64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
+function backupErro(msg, tipo) {
+  const e = new Error(msg);
+  e.backupTipo = tipo || "envelope";
+  return e;
+}
+function backupCifradoDisponivel() {
   try {
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ title: "Cópia da galeria 🌻", files: [file] });
-      snackbar("Cópia pronta para enviar 🌻 (" + fmtSize(size) + ")");
-      return;
+    return !!(window.isSecureContext && window.crypto && window.crypto.subtle &&
+      typeof window.crypto.getRandomValues === "function" && typeof TextEncoder === "function" &&
+      typeof TextDecoder === "function");
+  } catch (e) { return false; }
+}
+/* base64 em pedaços: String.fromCharCode(...bytes) com MBs estoura a pilha
+   (Safari limita argumentos). 24576 é múltiplo de 3, então os pedaços
+   concatenados formam um base64 contínuo, sem "=" no meio. */
+const BK_B64_PASSO = 24576;
+function b64Pedacos(bytes) {
+  const out = [];
+  for (let i = 0; i < bytes.length; i += BK_B64_PASSO) {
+    out.push(btoa(String.fromCharCode.apply(null, bytes.subarray(i, i + BK_B64_PASSO))));
+  }
+  return out;
+}
+function bytesParaB64(bytes) { return b64Pedacos(bytes).join(""); }
+function b64ParaBytes(s) {
+  if (typeof s !== "string" || s.length % 4 !== 0 || !BK_B64_RE.test(s)) return null;
+  const pad = s.endsWith("==") ? 2 : s.endsWith("=") ? 1 : 0;
+  const out = new Uint8Array((s.length / 4) * 3 - pad);
+  const PASSO = (BK_B64_PASSO / 3) * 4; // 32768 caracteres → 24576 bytes
+  let pos = 0;
+  try {
+    for (let i = 0; i < s.length; i += PASSO) {
+      const bin = atob(s.slice(i, i + PASSO));
+      for (let j = 0; j < bin.length; j++) out[pos++] = bin.charCodeAt(j);
     }
-  } catch (e) { if (e && e.name === "AbortError") return; }
-  const url = URL.createObjectURL(file);
-  const a = document.createElement("a");
-  a.href = url; a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-  snackbar("Cópia exportada 🌻 (" + fmtSize(size) + ") — mande o arquivo para o outro celular.");
+  } catch (e) { return null; }
+  return pos === out.length ? out : null;
+}
+function senhaNormalizada(senha) { return String(senha || "").normalize("NFC"); }
+function senhaTamanho(senha) { return Array.from(senhaNormalizada(senha)).length; }
+/* Cabeçalho canônico autenticado (AAD): mesma ordem nos dois lados. */
+function backupAad(iterations, saltB64, ivB64) {
+  return new TextEncoder().encode([BK_APP, BK_FORMAT, BK_VERSION, "PBKDF2", "SHA-256", iterations,
+    saltB64, "AES-GCM", 256, 128, ivB64].join("|"));
+}
+async function backupDerivarChave(senha, salt, iterations, usos) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(senhaNormalizada(senha)),
+    "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, base,
+    { name: "AES-GCM", length: 256 }, false, usos);
+}
+async function backupDigest(bytes) {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+}
+/* Cifra o texto JSON do payload v4 e VERIFICA em memória (decifra de volta
+   com a mesma chave e compara SHA-256) antes de devolver. Devolve as partes
+   do arquivo (cabeçalho + base64 em pedaços + rodapé) para montar o File
+   sem uma string gigante, e o tamanho final em bytes (tudo ASCII). */
+async function cifrarBackup(texto, senha, iterations) {
+  const iter = iterations || BK_ITER;
+  if (!Number.isInteger(iter) || iter < BK_ITER_MIN || iter > BK_ITER_MAX) throw backupErro(BK_ERRO_DANIFICADO);
+  if (senhaTamanho(senha) < BK_SENHA_MIN || senhaTamanho(senha) > BK_SENHA_MAX) throw backupErro("senha fora do tamanho", "senha");
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const saltB64 = bytesParaB64(salt), ivB64 = bytesParaB64(iv);
+  const key = await backupDerivarChave(senha, salt, iter, ["encrypt", "decrypt"]);
+  const algo = { name: "AES-GCM", iv, additionalData: backupAad(iter, saltB64, ivB64), tagLength: 128 };
+  let plain = new TextEncoder().encode(texto);
+  const ct = new Uint8Array(await crypto.subtle.encrypt(algo, key, plain));
+  const volta = new Uint8Array(await crypto.subtle.decrypt(algo, key, ct));
+  const [h1, h2] = await Promise.all([backupDigest(plain), backupDigest(volta)]);
+  if (volta.length !== plain.length || h1.some((b, i) => b !== h2[i])) throw backupErro("verificação do backup falhou", "verificacao");
+  plain = null;
+  const cabecalho = '{"app":' + JSON.stringify(BK_APP) + ',"format":' + JSON.stringify(BK_FORMAT) +
+    ',"version":' + BK_VERSION +
+    ',"kdf":' + JSON.stringify({ name: "PBKDF2", hash: "SHA-256", iterations: iter, salt: saltB64 }) +
+    ',"cipher":' + JSON.stringify({ name: "AES-GCM", length: 256, tagLength: 128, iv: ivB64 }) +
+    ',"ciphertext":"';
+  const partes = [cabecalho, ...b64Pedacos(ct), '"}'];
+  const tamanho = partes.reduce((n, p) => n + p.length, 0);
+  return { partes, tamanho };
+}
+function ehEnvelopeCifrado(obj) {
+  return !!obj && typeof obj === "object" && !Array.isArray(obj) && obj.format === BK_FORMAT;
+}
+/* Validação do envelope ANTES de derivar a chave (anti-DoS/downgrade). */
+function validarEnvelope(obj) {
+  if (!ehEnvelopeCifrado(obj) || obj.app !== BK_APP) throw backupErro(BK_ERRO_NAO_COPIA);
+  if (!Number.isInteger(obj.version) || obj.version < 1) throw backupErro(BK_ERRO_DANIFICADO);
+  if (obj.version > BK_VERSION) throw backupErro(BK_ERRO_VERSAO);
+  const kdf = obj.kdf, cip = obj.cipher;
+  if (!kdf || typeof kdf !== "object" || !cip || typeof cip !== "object") throw backupErro(BK_ERRO_DANIFICADO);
+  if (kdf.name !== "PBKDF2" || cip.name !== "AES-GCM") throw backupErro(BK_ERRO_VERSAO);
+  if (kdf.hash !== "SHA-256" || cip.length !== 256 || cip.tagLength !== 128) throw backupErro(BK_ERRO_DANIFICADO);
+  const iterations = kdf.iterations;
+  if (!Number.isInteger(iterations) || iterations < BK_ITER_MIN || iterations > BK_ITER_MAX) throw backupErro(BK_ERRO_DANIFICADO);
+  const salt = b64ParaBytes(kdf.salt), iv = b64ParaBytes(cip.iv);
+  if (!salt || salt.length !== 16 || !iv || iv.length !== 12) throw backupErro(BK_ERRO_DANIFICADO);
+  if (typeof obj.ciphertext !== "string" || obj.ciphertext.length > IMPORT_MAX_BYTES) throw backupErro(BK_ERRO_DANIFICADO);
+  const ct = b64ParaBytes(obj.ciphertext);
+  if (!ct || ct.length < 17) throw backupErro(BK_ERRO_DANIFICADO); // tag (16) + pelo menos 1 byte
+  return { validado: true, iterations, salt, iv, saltB64: kdf.salt, ivB64: cip.iv, ct };
+}
+/* Decifra um envelope já validado. Falha de AES-GCM = senha errada OU
+   arquivo adulterado (indistinguíveis por desenho). */
+async function decifrarValidado(env, senha) {
+  if (!env || env.validado !== true) throw backupErro(BK_ERRO_DANIFICADO);
+  if (!senhaNormalizada(senha)) throw backupErro(BK_ERRO_SENHA, "senha");
+  let plain;
+  try {
+    const key = await backupDerivarChave(senha, env.salt, env.iterations, ["decrypt"]);
+    plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: env.iv,
+      additionalData: backupAad(env.iterations, env.saltB64, env.ivB64), tagLength: 128 }, key, env.ct);
+  } catch (e) { throw backupErro(BK_ERRO_SENHA, "senha"); }
+  let payload;
+  try { payload = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plain)); }
+  catch (e) { throw backupErro(BK_ERRO_DANIFICADO); }
+  if (!payload || !Array.isArray(payload.items) || (payload.app && payload.app !== BK_APP)) throw backupErro(BK_ERRO_NAO_COPIA);
+  return payload;
+}
+async function decifrarBackup(obj, senha) {
+  return decifrarValidado(validarEnvelope(obj), senha);
+}
+
+/* Folha de senha (#backupSheet): um modo para cifrar, outro para abrir.
+   Fluxo de exportar em DOIS toques (iPhone): 1) "Cifrar backup" — PBKDF2 +
+   cifra + verificação (segundos; o gesto do toque expira); 2) "Salvar /
+   compartilhar arquivo" — toque novo, gesto fresco para o share. O File
+   pronto e o envelope de importação ficam só em memória e somem ao fechar. */
+let backupEstado = null;
+function backupEl(id) { return document.getElementById(id); }
+function backupAberta() { const el = backupEl("backupSheet"); return !!(el && !el.hidden); }
+function backupMostrarErro(msg) {
+  const el = backupEl("backupErro");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.hidden = !msg;
+}
+function backupStatus(msg) { const el = backupEl("backupStatus"); if (el) el.textContent = msg || ""; }
+function backupOcupado(sim) {
+  if (backupEstado) backupEstado.ocupado = !!sim;
+  ["backupAcao", "backupSalvar", "backupMostrar", "backupSenha", "backupSenha2"].forEach((id) => {
+    const el = backupEl(id);
+    if (el) el.disabled = !!sim;
+  });
+}
+function backupSenhaVisivel(sim) {
+  ["backupSenha", "backupSenha2"].forEach((id) => { const el = backupEl(id); if (el) el.type = sim ? "text" : "password"; });
+  const b = backupEl("backupMostrar");
+  if (b) { b.setAttribute("aria-pressed", sim ? "true" : "false"); b.textContent = sim ? "🙈 Ocultar senha" : "👁️ Mostrar senha"; }
+}
+function backupLimparCampos() {
+  ["backupSenha", "backupSenha2"].forEach((id) => { const el = backupEl(id); if (el) el.value = ""; });
+  backupSenhaVisivel(false);
+}
+function openBackupSheet(modo, dados) {
+  const sheet = backupEl("backupSheet");
+  if (!sheet) return;
+  const jaAberta = !sheet.hidden;
+  backupEstado = Object.assign({ modo, ocupado: false, file: null, tamanho: 0,
+    abridor: jaAberta && backupEstado ? backupEstado.abridor : document.activeElement }, dados || {});
+  backupLimparCampos();
+  backupMostrarErro("");
+  backupStatus("");
+  backupOcupado(false);
+  const exportar = modo === "exportar";
+  backupEl("backupTitle").textContent = exportar ? "🔒 Backup cifrado (com senha)" : "🔒 Abrir backup cifrado";
+  backupEl("backupIntro").textContent = exportar
+    ? "Crie uma senha para proteger o arquivo. Use uma frase que só vocês dois sabem (ex.: 4 palavras) — evite datas e nomes."
+    : "Digite a senha usada quando este backup foi criado." + (dados && dados.nomeArquivo ? " Arquivo: " + dados.nomeArquivo : "");
+  backupEl("backupConfirmaCampo").hidden = !exportar;
+  backupEl("backupAviso").hidden = !exportar;
+  backupEl("backupResumo").hidden = !exportar;
+  backupEl("backupResumo").textContent = exportar ? (dados && dados.resumo) || "" : "";
+  const senha = backupEl("backupSenha");
+  senha.autocomplete = exportar ? "new-password" : "current-password";
+  backupEl("backupAcao").hidden = false;
+  backupEl("backupAcao").textContent = exportar ? "🔒 Cifrar backup" : "🔓 Abrir backup";
+  backupEl("backupSalvar").hidden = true;
+  backupEl("sheetBackdrop").hidden = false;
+  sheet.hidden = false;
+  if (!jaAberta) history.pushState({ backup: true }, "");
+  requestAnimationFrame(() => { try { senha.focus(); } catch (e) { /* sem foco */ } });
+}
+function closeBackupSheet(fromPop) {
+  const sheet = backupEl("backupSheet");
+  if (!sheet || sheet.hidden) return;
+  const abridor = backupEstado && backupEstado.abridor;
+  backupEstado = null; // solta File/envelope/payload da memória e invalida operação em andamento
+  backupLimparCampos();
+  backupMostrarErro("");
+  backupStatus("");
+  sheet.hidden = true;
+  const outra = ["profileSheet", "publishSheet", "cropSheet"].some((id) => { const el = backupEl(id); return el && !el.hidden; });
+  if (!outra) backupEl("sheetBackdrop").hidden = true;
+  if (!fromPop && history.state && history.state.backup) { overlayPopSkip++; history.back(); }
+  if (abridor && typeof abridor.focus === "function" && abridor.isConnected) {
+    try { abridor.focus(); } catch (e) { /* sem foco */ }
+  }
+}
+/* Passo 0 (toque em "🔒 Backup cifrado"): confere ambiente e tamanho e abre
+   a folha com o resumo. A cifra só acontece no "Cifrar backup". */
+function exportarCifrado() {
+  if (!authorized) return;
+  if (!backupCifradoDisponivel()) {
+    snackbar("Backup cifrado precisa do app no endereço oficial (https). A cópia sem senha continua disponível.", 7000);
+    return;
+  }
+  const payload = montarPayloadCopia();
+  if (!payload) { snackbar("Nada para exportar ainda. Publique uma foto ou texto primeiro 🌻"); return; }
+  const tamanho = new Blob([JSON.stringify(payload)]).size;
+  if (tamanho > BK_MAX_PAYLOAD) {
+    snackbar("Cópia grande demais para o backup cifrado (" + fmtSize(tamanho) + "): o arquivo passaria do limite de importação (120 MB) e não abriria no outro celular. Use a cópia sem senha por enquanto.", 9000);
+    return;
+  }
+  const n = payload.items.length;
+  const videos = payload.items.some((i) => i.mediaType === "video");
+  const resumo = n + (n === 1 ? " item" : " itens") + " · arquivo de ~" + fmtSize(Math.ceil(tamanho * 4 / 3) + 400) +
+    ". Stories não vão (duram 24h)." +
+    (videos ? " Vídeos vão só com capa e dados (o vídeo em si fica na nuvem do casal)." : "") +
+    (tamanho > BK_AVISO_BYTES ? " ⚠️ Cópia grande: feche outros apps e deixe o celular na tomada; pode demorar." : "") +
+    " O arquivo só abre no app atualizado (v72 ou mais nova).";
+  openBackupSheet("exportar", { resumo });
+}
+async function backupConfirmar(ev) {
+  if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+  const estado = backupEstado;
+  if (!estado || estado.ocupado) return;
+  const senha = backupEl("backupSenha").value;
+  backupMostrarErro("");
+  if (estado.modo === "exportar") {
+    const confirma = backupEl("backupSenha2").value;
+    if (senhaTamanho(senha) < BK_SENHA_MIN) { backupMostrarErro("A senha precisa ter pelo menos " + BK_SENHA_MIN + " caracteres. Dica: uma frase curta vale mais que uma palavra difícil."); backupEl("backupSenha").focus(); return; }
+    if (senhaTamanho(senha) > BK_SENHA_MAX) { backupMostrarErro("Senha longa demais (máx. " + BK_SENHA_MAX + " caracteres)."); return; }
+    if (senhaNormalizada(senha) !== senhaNormalizada(confirma)) { backupMostrarErro("As duas senhas não são iguais — confira e digite de novo."); backupEl("backupSenha2").focus(); return; }
+    const payload = montarPayloadCopia();
+    if (!payload) { backupMostrarErro("Nada para exportar ainda."); return; }
+    backupOcupado(true);
+    backupStatus("Cifrando… não feche o app 🌻");
+    try {
+      let json = JSON.stringify(payload);
+      if (new Blob([json]).size > BK_MAX_PAYLOAD) throw backupErro("Cópia grande demais para o backup cifrado — use a cópia sem senha por enquanto.", "tamanho");
+      const r = await cifrarBackup(json, senha);
+      json = null;
+      if (backupEstado !== estado) return; // folha fechada no meio
+      estado.file = new File(r.partes, "galeria-lenara-" + todayLocal() + "-backup-cifrado.json", { type: "application/json" });
+      estado.tamanho = r.tamanho;
+      backupLimparCampos(); // a senha não é mais necessária nesta folha
+      backupOcupado(false);
+      backupEl("backupAcao").hidden = true;
+      backupEl("backupSalvar").hidden = false;
+      backupStatus("Pronto 🌻 (" + fmtSize(r.tamanho) + ") — conferido: a senha digitada abre este arquivo. Toque em salvar.");
+      try { backupEl("backupSalvar").focus(); } catch (e) { /* sem foco */ }
+    } catch (e) {
+      if (backupEstado !== estado) return;
+      backupOcupado(false);
+      backupStatus("");
+      backupMostrarErro(e && e.backupTipo === "tamanho" ? e.message : "Não consegui criar o backup cifrado neste aparelho. Nada foi salvo; tente de novo.");
+    }
+    return;
+  }
+  /* importar */
+  if (!senhaNormalizada(senha)) { backupMostrarErro("Digite a senha do backup."); return; }
+  backupOcupado(true);
+  backupStatus("Abrindo backup… 🌻");
+  let payload;
+  try {
+    payload = await decifrarValidado(estado.envelope, senha);
+  } catch (e) {
+    if (backupEstado !== estado) return;
+    backupOcupado(false);
+    backupStatus("");
+    backupMostrarErro(e && e.message ? e.message : BK_ERRO_SENHA); // folha fica aberta: tenta de novo sem reescolher o arquivo
+    const campo = backupEl("backupSenha");
+    try { campo.focus(); campo.select(); } catch (e2) { /* sem foco */ }
+    return;
+  }
+  if (backupEstado !== estado) return;
+  closeBackupSheet();
+  await importarPayload(payload, { cifrado: true });
+}
+/* Passo 2 da exportação: toque NOVO = gesto fresco para o share do iPhone. */
+async function backupSalvarArquivo() {
+  const estado = backupEstado;
+  if (!estado || estado.ocupado || !estado.file) return;
+  const tamanho = estado.tamanho;
+  const via = await entregarArquivo(estado.file, "Backup cifrado da galeria 🔒");
+  if (via === "abort") { if (backupEstado === estado) backupStatus("Cancelado — toque em salvar de novo quando quiser."); return; }
+  if (backupEstado === estado) closeBackupSheet();
+  snackbar("Backup cifrado pronto 🌻 (" + fmtSize(tamanho) + ") — guarde o arquivo e a senha em lugares diferentes.", 8000);
+}
+/* Importar cifrado: valida o envelope (rápido, sem PBKDF2) e só então pede
+   a senha na folha — sem reescolher o arquivo a cada tentativa. */
+function abrirImportarCifrado(obj, nomeArquivo) {
+  if (!backupCifradoDisponivel()) {
+    snackbar("Backup cifrado precisa do app no endereço oficial (https) para abrir.", 7000);
+    return;
+  }
+  let envelope;
+  try { envelope = validarEnvelope(obj); }
+  catch (e) { snackbar(e && e.message ? e.message : BK_ERRO_DANIFICADO, 7000); return; }
+  openBackupSheet("importar", { envelope, nomeArquivo: String(nomeArquivo || "").slice(0, 120) });
 }
 /* v57/v61: importação validada — tamanho do arquivo, id seguro para o
    Firestore (sem "/"), autor só do casal, emoji só da lista fechada,
@@ -2678,6 +3038,17 @@ async function importCopy(input) {
   let payload;
   try { payload = JSON.parse(await f.text()); }
   catch (e) { snackbar("Esse arquivo não é uma cópia da galeria."); return; }
+  /* v72: detecção PELO CONTEÚDO (nunca por nome/extensão/MIME): envelope
+     cifrado pede a senha na folha; o resto segue o caminho em claro de
+     sempre (cópia antiga v3/v4 e anexo do backup por e-mail). */
+  if (ehEnvelopeCifrado(payload)) { abrirImportarCifrado(payload, f.name); return; }
+  await importarPayload(payload, { cifrado: false });
+}
+/* v72: segunda metade da importação (igual à de antes): válidos/novos/
+   repetidos/inválidos, confirm, idbPut, flush. Serve à cópia em claro e ao
+   payload já decifrado — decifrar não é confiar, valida igual. */
+async function importarPayload(payload, opcoes) {
+  const cifrado = !!(opcoes && opcoes.cifrado);
   const incoming = Array.isArray(payload && payload.items) ? payload.items : null;
   if (!incoming || (payload.app && payload.app !== "galeria-lenara")) {
     snackbar("Esse arquivo não é uma cópia da galeria."); return;
@@ -2698,7 +3069,8 @@ async function importCopy(input) {
     return;
   }
   if (!confirm("Importar " + novos.length + (novos.length === 1 ? " item novo" : " itens novos") +
-      (payload.exportedBy ? " de " + payload.exportedBy : "") +
+      (PAIR_ROLES.includes(payload.exportedBy) ? " de " + payload.exportedBy : "") +
+      (cifrado ? " (backup cifrado 🔒)" : " (cópia antiga, sem senha)") +
       "?\n\nJunta com o que já tem aqui, sem apagar nada" +
       (repetidos ? " e sem duplicar " + repetidos + " repetido(s)" : "") +
       (invalidos ? " (" + invalidos + " inválido(s) ignorado(s))" : "") + ".")) return;
@@ -4246,7 +4618,8 @@ function bind() {
   $("publishFab").addEventListener("click", () => { vibrate(); openSheet(); });
   $("cancelSheetBtn").addEventListener("click", () => closeSheet());
   $("sheetBackdrop").addEventListener("click", () => {
-    if (!$("cropSheet").hidden) closeCrop();
+    if (backupAberta()) { if (!(backupEstado && backupEstado.ocupado)) closeBackupSheet(); }
+    else if (!$("cropSheet").hidden) closeCrop();
     else if (!$("profileSheet").hidden) closeProfile(); else closeSheet();
   });
   document.querySelectorAll("[data-type]").forEach((b) =>
@@ -4405,6 +4778,15 @@ function bind() {
   $("profileLenara").addEventListener("click", () => chooseProfile("Lenara"));
   $("exportBtn").addEventListener("click", exportCopy);
   $("importInput").addEventListener("change", (e) => importCopy(e.target));
+  /* v72: backup cifrado — cifrar (passo 1) e salvar (passo 2) são toques separados */
+  /* Cache misto (HTML v71 + app.js v72): elementos podem faltar — nunca derrubar o bind(). */
+  const bk = (id, ev, fn) => { const el = backupEl(id); if (el) el.addEventListener(ev, fn); };
+  bk("backupBtn", "click", exportarCifrado);
+  bk("backupForm", "submit", backupConfirmar);
+  bk("backupSalvar", "click", backupSalvarArquivo);
+  bk("backupMostrar", "click", () =>
+    backupSenhaVisivel(backupEl("backupMostrar").getAttribute("aria-pressed") !== "true"));
+  bk("backupCancelar", "click", () => { if (!(backupEstado && backupEstado.ocupado)) closeBackupSheet(); });
 
   $("tabHome").addEventListener("click", () => setView("home"));
   $("tabSearch").addEventListener("click", () => { setView("search"); setTimeout(() => $("searchInput").focus(), 60); });
@@ -4571,7 +4953,8 @@ function bind() {
       window.GaleriaCamera.handlePop()) return;
     // v57: o history.back() feito pelo botão ✕ do lightbox/story já fechou o painel; não fecha outro por engano
     if (overlayPopSkip > 0) { overlayPopSkip--; return; }
-    if (!$("mapSheet").hidden) closeMapSheet(true);
+    if (backupAberta()) closeBackupSheet(true); // v72: fica por cima do perfil
+    else if (!$("mapSheet").hidden) closeMapSheet(true);
     else if (!$("postMenuSheet").hidden) closePostMenu(true);
     else if (!$("cfgPanel").hidden) closeCfg(true);
     else if (!$("notifPanel").hidden) closeNotif(true);
@@ -4583,7 +4966,9 @@ function bind() {
     else if (!$("publishSheet").hidden) closeSheet(true);
   });
   document.addEventListener("keydown", (e) => {
-    if (!$("lightbox").hidden) {
+    if (backupAberta()) { // v72: Esc fecha a folha de senha (se não estiver cifrando)
+      if (e.key === "Escape" && !(backupEstado && backupEstado.ocupado)) closeBackupSheet();
+    } else if (!$("lightbox").hidden) {
       if (e.key === "ArrowRight") $("lbNext").click();
       if (e.key === "ArrowLeft") $("lbPrev").click();
       if (e.key === "Escape") closeLightbox();
@@ -4635,6 +5020,7 @@ function swUserBusy() {
     if (document.querySelector(".dazz-cam")) return true;
     const open = (id) => { const el = $(id); return !!(el && !el.hidden); };
     if (open("publishSheet") || open("cropSheet") || open("profileSheet") || open("mapSheet")) return true;
+    if (open("backupSheet")) return true; // v72: nunca recarregar no meio do backup cifrado
     if (open("authGate")) return true; // v69: nunca recarregar no meio do login Google
     const a = document.activeElement;
     if (a && (a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && /^(text|search|email|url|tel|)$/i.test(a.type || ""))) && a.value) return true;
@@ -6133,7 +6519,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=71",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=72",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

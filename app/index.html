@@ -6,8 +6,12 @@
      carrega https://apis.google.com/js/api.js (gapi.iframes) para o relay do
      login; sem ele, todo login Google novo falhava com auth/internal-error
      (confirmado no iPhone do Vitor, gate v68, 21/12/2026). www.gstatic.com
-     liberado para a reserva CDN do SDK em firebase-sync.js. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-ApVfymAdConz2VeUV+su0wiWAfFSrn5Y7jffLQm33UM=' 'sha256-dYLhuhWq83q2zKMYUY2LrPY/pMDA+DzGaQcc4MKwNr4=' https://apis.google.com https://www.gstatic.com; style-src 'self'; img-src 'self' data: blob: https://thumb.wikimedia.org https://lh3.googleusercontent.com; media-src 'self' data: blob: https://archive.org https://*.archive.org https://files.freemusicarchive.org; font-src 'self' data:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://script.google.com https://script.googleusercontent.com https://apis.google.com; frame-src https://maps.google.com https://www.google.com https://*.firebaseapp.com https://accounts.google.com https://apis.google.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+     liberado para a reserva CDN do SDK em firebase-sync.js.
+     v72: App Check (reCAPTCHA Enterprise) por CAMINHO, idêntico nos 2 headers
+     do vercel.json: script/connect www.google.com/recaptcha/, frame
+     recaptcha.google.com/recaptcha/, connect firebaseappcheck.googleapis.com.
+     Sem site key em firebase-config.js nada disso é usado (no-op). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-ApVfymAdConz2VeUV+su0wiWAfFSrn5Y7jffLQm33UM=' 'sha256-dYLhuhWq83q2zKMYUY2LrPY/pMDA+DzGaQcc4MKwNr4=' https://apis.google.com https://www.gstatic.com https://www.google.com/recaptcha/; style-src 'self'; img-src 'self' data: blob: https://thumb.wikimedia.org https://lh3.googleusercontent.com; media-src 'self' data: blob: https://archive.org https://*.archive.org https://files.freemusicarchive.org; font-src 'self' data:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://script.google.com https://script.googleusercontent.com https://apis.google.com https://www.google.com/recaptcha/ https://firebaseappcheck.googleapis.com; frame-src https://maps.google.com https://www.google.com https://*.firebaseapp.com https://accounts.google.com https://apis.google.com https://recaptcha.google.com/recaptcha/; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script>
 /* v67 anti-frame: a galeria não abre dentro de página alheia (iframe).
    Sem redirect automático (sandbox/clickjacking): só marca
@@ -61,10 +65,10 @@
 <script>try{var _p=JSON.parse(localStorage.getItem("galeria-prefs")||"{}");if(_p.dark){document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#050b1d";}}catch(e){}</script>
 <meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
 <title>Vitor &amp; Lenara — Galeria 🌻</title>
-<link rel="manifest" href="../manifest.webmanifest?v=71">
-<link rel="icon" href="../icons/icon.svg?v=71" type="image/svg+xml">
-<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=71">
-<link rel="stylesheet" href="../styles.css?v=71">
+<link rel="manifest" href="../manifest.webmanifest?v=72">
+<link rel="icon" href="../icons/icon.svg?v=72" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=72">
+<link rel="stylesheet" href="../styles.css?v=72">
 </head>
 <body class="locked">
 <canvas id="starlightCanvas" aria-hidden="true"></canvas>
@@ -92,7 +96,7 @@
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v71</p></div>
+  <p class="app-version">versão v72</p></div>
 </section>
 
 <div class="sky" aria-hidden="true">
@@ -300,7 +304,7 @@
   <label class="cfg-search"><span aria-hidden="true">🔍</span><input id="cfgSearch" type="search" placeholder="Pesquisar" autocomplete="off"></label>
   <div class="cfg-scroll">
     <h3 class="cfg-sec">Sua conta</h3>
-    <button class="cfg-row" type="button" data-cfg="central" data-search="central contas email sincronizacao copia exportar importar"><span class="cfg-ico" aria-hidden="true">👤</span><span class="cfg-label">Central de Contas<small>e-mail, sincronização e cópia de segurança</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
+    <button class="cfg-row" type="button" data-cfg="central" data-search="central contas email sincronizacao copia exportar importar backup cifrado senha"><span class="cfg-ico" aria-hidden="true">👤</span><span class="cfg-label">Central de Contas<small>e-mail, sincronização e cópia de segurança</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row" type="button" data-cfg="edit" data-search="editar perfil foto bio"><span class="cfg-ico" aria-hidden="true">✏️</span><span class="cfg-label">Editar perfil<small>foto e bio</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <div id="cfgEdit" class="cfg-expand" hidden>
       <button id="cfgAvatarBtn" class="google-btn" type="button">📷 Trocar foto de perfil</button>
@@ -334,7 +338,7 @@
     <button class="cfg-row" type="button" data-cfg="switch" data-search="trocar conta outro email"><span class="cfg-ico" aria-hidden="true">⇄</span><span class="cfg-label">Trocar de conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico" aria-hidden="true">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico" aria-hidden="true">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
-    <p class="cfg-version">V&amp;L · versão v71 🌻</p>
+    <p class="cfg-version">V&amp;L · versão v72 🌻</p>
   </div>
 </section>
 
@@ -520,13 +524,39 @@
   </details>
   <hr class="sheet-sep">
   <h2>Trocar com o outro aparelho</h2>
-  <p class="pane-note">Exporte uma cópia (fotos e textos), mande o arquivo para o outro celular e importe lá. Importar junta sem apagar nada e sem duplicar.</p>
-  <button id="exportBtn" class="primary-btn" type="button">📤 Exportar cópia</button>
+  <p class="pane-note">Faça um backup cifrado (com senha) para guardar ou mandar ao outro celular, e importe lá. Importar aceita o backup cifrado (pede a senha) e a cópia antiga sem senha; junta sem apagar nada e sem duplicar.</p>
+  <button id="backupBtn" class="primary-btn" type="button">🔒 Backup cifrado (com senha)</button>
+  <p id="backupIndisponivel" class="pane-note" hidden>🔒 O backup cifrado precisa do app no endereço oficial (https). A cópia sem senha continua disponível.</p>
+  <button id="exportBtn" class="google-btn" type="button">📤 Exportar cópia (sem senha)</button>
   <label class="google-btn import-label">📥 Importar cópia
     <input id="importInput" type="file" accept="application/json,.json" hidden>
   </label>
   <p id="copyInfo" class="pane-note"></p>
   <button id="cancelProfileBtn" class="ghost-btn" type="button">Fechar</button>
+</section>
+
+<!-- v72: folha de senha do backup cifrado (abre por cima do perfil). A senha
+     vive só nestes campos e em memória: nunca é salva, logada nem enviada. -->
+<section id="backupSheet" class="sheet backup-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="backupTitle">
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <h2 id="backupTitle">🔒 Backup cifrado (com senha)</h2>
+  <p id="backupIntro" class="pane-note"></p>
+  <form id="backupForm" class="backup-form" novalidate>
+    <label class="field">Senha do backup
+      <input id="backupSenha" type="password" maxlength="256" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false">
+    </label>
+    <label id="backupConfirmaCampo" class="field">Confirme a senha
+      <input id="backupSenha2" type="password" maxlength="256" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false">
+    </label>
+    <button id="backupMostrar" class="ghost-btn backup-mostrar" type="button" aria-pressed="false">👁️ Mostrar senha</button>
+    <p id="backupAviso" class="backup-aviso">🔒 Este arquivo só abre com esta senha. <strong>Se esquecer a senha, ninguém — nem nós — consegue recuperar o backup.</strong> Guarde a senha num lugar seguro (gerenciador de senhas ou anotada em casa) e combine com o outro celular antes de precisar dela.</p>
+    <p id="backupResumo" class="pane-note"></p>
+    <p id="backupErro" class="backup-erro" role="alert" hidden></p>
+    <p id="backupStatus" class="pane-note backup-status" role="status"></p>
+    <button id="backupAcao" class="primary-btn" type="submit">🔒 Cifrar backup</button>
+    <button id="backupSalvar" class="primary-btn" type="button" hidden>💾 Salvar / compartilhar arquivo</button>
+  </form>
+  <button id="backupCancelar" class="ghost-btn" type="button">Fechar</button>
 </section>
 
 <!-- Foto ampliada -->
@@ -564,14 +594,14 @@
 
 <div id="snackbar" class="snackbar" role="status" hidden></div>
 
-<script src="../vendor/firebase-app-compat.js?v=71"></script>
-<script src="../vendor/firebase-auth-compat.js?v=71"></script>
-<script src="../vendor/firebase-firestore-compat.js?v=71"></script>
-<script src="../firebase-config.js?v=71"></script>
-<script src="../firebase-sync.js?v=71"></script>
-<script src="../camera-fx.js?v=71"></script>
-<script src="../camera.js?v=71"></script>
-<script src="../starlight.js?v=71"></script>
-<script src="../app.js?v=71"></script>
+<script src="../vendor/firebase-app-compat.js?v=72"></script>
+<script src="../vendor/firebase-auth-compat.js?v=72"></script>
+<script src="../vendor/firebase-firestore-compat.js?v=72"></script>
+<script src="../firebase-config.js?v=72"></script>
+<script src="../firebase-sync.js?v=72"></script>
+<script src="../camera-fx.js?v=72"></script>
+<script src="../camera.js?v=72"></script>
+<script src="../starlight.js?v=72"></script>
+<script src="../app.js?v=72"></script>
 </body>
 </html>

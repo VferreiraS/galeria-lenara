@@ -48,5 +48,14 @@ window.GALERIA_FIREBASE = {
   coupleEmailHashes: [
     "277a30cb923503003d6537222e237767b99c8bc9fc798bf14d0dd063e7343869",
     "fa74358b08c0b3bdfa618d435d7b89c1c79c3d332e57627577f0facaa202c620"
-  ]
+  ],
+  /* v72: App Check (reCAPTCHA Enterprise, score-based). VAZIO = desligado
+     (no-op total, igual à v71). Quando o Vitor criar a chave no Google
+     Cloud (Fraud Defense) e registrar no Firebase Console > App Check,
+     colar aqui o Key ID — é PÚBLICO por design (como a apiKey); no fluxo
+     Enterprise não existe secret key. Trocar este valor exige novo bump
+     de versão (?v=) para os aparelhos buscarem a config nova.
+     NUNCA colocar token de depuração do App Check em arquivo publicado:
+     seria bypass permanente do App Check. */
+  appCheckSiteKey: ""
 };
