@@ -4,3 +4,19 @@ node_modules/
 test-results/
 .lighthouseci/
 playwright-report/
+
+# v71 — internos: nunca publicar (git add -A na pasta local não pode vazar)
+poesias.json
+poesias.js
+email-poesia.html
+firestore.rules
+storage.rules
+firebase.json
+apps-script/
+hidden-backups/
+ataque-controlado/
+frentes-*/
+quality-tests/
+docs/
+PROMPT-*.md
+prints-*.mjs

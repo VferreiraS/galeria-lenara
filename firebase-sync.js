@@ -59,7 +59,7 @@
       "auth/cancelled-popup-request": "Toque em Trocar de conta para concluir o login.",
       "auth/operation-not-supported-in-this-environment": "Este navegador não aceita esse tipo de login. Abra o link no Chrome atualizado.",
       "auth/unauthorized-continue-uri": "Endereço de retorno não autorizado no Firebase.",
-      "auth/unauthorized-domain": "Este endereço ainda não está autorizado no Firebase. Confira em Authentication → Domínios autorizados: vferreiras.github.io",
+      "auth/unauthorized-domain": "Este endereço ainda não está autorizado no Firebase. Confira em Authentication → Domínios autorizados: " + location.hostname,
       "auth/operation-not-allowed": "Esse tipo de login ainda não está ativado no console do Firebase (Authentication → método de login).",
       "auth/network-request-failed": "Sem internet para entrar. Confira a conexão e toque de novo.",
       "auth/web-storage-unsupported": "Este navegador bloqueou o armazenamento do login. Abra no Chrome/Safari, fora de aba anônima.",
@@ -127,14 +127,14 @@
     });
   }
   /* v61: contrato com a frente do HTML/SW — SDK compat 10.12.2 vendor
-     local em ../vendor/ primeiro (mesmo ?v=70 do precache), CDN gstatic
+     local em ../vendor/ primeiro (mesmo ?v=71 do precache), CDN gstatic
      só como reserva se o arquivo local faltar/falhar. ATENÇÃO: se a CSP
      da página não listar www.gstatic.com em script-src, o navegador
      bloqueia a reserva CDN e só o vendor funciona (ver relatório). */
   async function loadSdkPart(file, pronto) {
     if (pronto()) return;
     try {
-      await loadScript("../vendor/" + file + "?v=70");
+      await loadScript("../vendor/" + file + "?v=71");
       if (pronto()) return;
       throw { code: "local/sdk-missing" };
     } catch (eVendor) {

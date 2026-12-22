@@ -1,0 +1,84 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": null,
+  "cleanUrls": false,
+  "redirects": [
+    { "source": "/app", "destination": "/app/", "permanent": false }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "Strict-Transport-Security", "value": "max-age=63072000; includeSubDomains" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Cross-Origin-Opener-Policy", "value": "same-origin-allow-popups" },
+        { "key": "X-Permitted-Cross-Domain-Policies", "value": "none" },
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    },
+    {
+      "source": "/",
+      "headers": [
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' 'sha256-dYLhuhWq83q2zKMYUY2LrPY/pMDA+DzGaQcc4MKwNr4=' 'sha256-lkozL4qkGxHBf5YlQEA9Xjyz+aOntMfU385r4pRD11w='; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" },
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=(), fullscreen=(), autoplay=(), clipboard-write=(), screen-wake-lock=(), web-share=(), payment=(), usb=(), display-capture=()" },
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/index.html",
+      "headers": [
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' 'sha256-dYLhuhWq83q2zKMYUY2LrPY/pMDA+DzGaQcc4MKwNr4=' 'sha256-lkozL4qkGxHBf5YlQEA9Xjyz+aOntMfU385r4pRD11w='; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" },
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=(), fullscreen=(), autoplay=(), clipboard-write=(), screen-wake-lock=(), web-share=(), payment=(), usb=(), display-capture=()" },
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/app/",
+      "headers": [
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' 'sha256-ApVfymAdConz2VeUV+su0wiWAfFSrn5Y7jffLQm33UM=' 'sha256-dYLhuhWq83q2zKMYUY2LrPY/pMDA+DzGaQcc4MKwNr4=' https://apis.google.com https://www.gstatic.com; style-src 'self'; img-src 'self' data: blob: https://thumb.wikimedia.org https://lh3.googleusercontent.com; media-src 'self' data: blob: https://archive.org https://*.archive.org https://files.freemusicarchive.org; font-src 'self' data:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://script.google.com https://script.googleusercontent.com https://apis.google.com; frame-src https://maps.google.com https://www.google.com https://*.firebaseapp.com https://accounts.google.com https://apis.google.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" },
+        { "key": "Permissions-Policy", "value": "camera=(self), microphone=(self), geolocation=(self), fullscreen=(self \"https://www.google.com\" \"https://maps.google.com\"), autoplay=(self), clipboard-write=(self), screen-wake-lock=(self), web-share=(self), payment=(), usb=(), display-capture=(), accelerometer=(), gyroscope=(), magnetometer=()" },
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/app/index.html",
+      "headers": [
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' 'sha256-ApVfymAdConz2VeUV+su0wiWAfFSrn5Y7jffLQm33UM=' 'sha256-dYLhuhWq83q2zKMYUY2LrPY/pMDA+DzGaQcc4MKwNr4=' https://apis.google.com https://www.gstatic.com; style-src 'self'; img-src 'self' data: blob: https://thumb.wikimedia.org https://lh3.googleusercontent.com; media-src 'self' data: blob: https://archive.org https://*.archive.org https://files.freemusicarchive.org; font-src 'self' data:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://script.google.com https://script.googleusercontent.com https://apis.google.com; frame-src https://maps.google.com https://www.google.com https://*.firebaseapp.com https://accounts.google.com https://apis.google.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" },
+        { "key": "Permissions-Policy", "value": "camera=(self), microphone=(self), geolocation=(self), fullscreen=(self \"https://www.google.com\" \"https://maps.google.com\"), autoplay=(self), clipboard-write=(self), screen-wake-lock=(self), web-share=(self), payment=(), usb=(), display-capture=(), accelerometer=(), gyroscope=(), magnetometer=()" },
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/sw.js",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" },
+        { "key": "Service-Worker-Allowed", "value": "/" }
+      ]
+    },
+    {
+      "source": "/(.*)\\.(js|css|png|jpg|jpeg|svg|webmanifest|woff|woff2)",
+      "has": [{ "type": "query", "key": "v" }],
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    },
+    {
+      "source": "/(.*)\\.(js|css|json|webmanifest)",
+      "missing": [{ "type": "query", "key": "v" }],
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/(.*)\\.(png|jpg|jpeg|gif|webp|svg|ico)",
+      "missing": [{ "type": "query", "key": "v" }],
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=86400, stale-while-revalidate=604800" }
+      ]
+    }
+  ]
+}

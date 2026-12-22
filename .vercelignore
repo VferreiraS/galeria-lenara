@@ -1,0 +1,25 @@
+# v71 — defesa: internos nunca sobem num deploy da Vercel (CLI local ou repo sujo).
+# Conferido por grep (22/12/2026): nenhum arquivo público (index.html, app/,
+# *.js do site, sw.js, manifest, css) carrega estes caminhos — só citam em comentário.
+# Conteúdo privado do casal
+poesias.json
+poesias.js
+email-poesia.html
+# Regras/backend
+firestore.rules
+storage.rules
+firebase.json
+apps-script/
+# Backups, relatórios e testes internos
+hidden-backups/
+ataque-controlado/
+frentes-*/
+quality-tests/
+docs/
+PROMPT-*.md
+prints-*.mjs
+# Kit de qualidade local
+node_modules/
+test-results/
+.lighthouseci/
+playwright-report/

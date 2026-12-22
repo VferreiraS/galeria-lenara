@@ -4701,7 +4701,11 @@ async function updateApp() {
   try {
     if ("serviceWorker" in navigator) {
       const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.filter((r) => r.scope === location.origin + "/galeria-lenara/").map((r) => r.unregister()));
+      /* v71: escopo dinâmico. GitHub Pages (origem compartilhada com outros
+         projetos) = só /galeria-lenara/; Vercel (origem própria) = "/". */
+      const swBase = location.pathname.startsWith("/galeria-lenara/") ? "/galeria-lenara/" : "/";
+      const swScope = location.origin + swBase;
+      await Promise.all(regs.filter((r) => r.scope === swScope).map((r) => r.unregister()));
     }
   } catch (e) {}
   try { sessionStorage.setItem("galeria-sw-reloaded-at", String(Date.now())); } catch (e) {}
@@ -6129,7 +6133,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=70",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=71",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();
