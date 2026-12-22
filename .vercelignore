@@ -23,3 +23,8 @@ node_modules/
 test-results/
 .lighthouseci/
 playwright-report/
+
+# v72 — segredos locais nunca sobem no deploy (env só no painel da Vercel).
+# api/ NÃO pode ser ignorado: é a Function do push.
+.env
+.env*

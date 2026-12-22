@@ -1,11 +1,11 @@
-/* Service worker v72 (v72: App Check vendor no precache, desligado sem site key; backup cifrado no aparelho; v71 Vercel: vercel.json + escopo dinâmico do "Atualizar app"; v70: vídeo em pedaços pela nuvem; o vídeo em si nunca entra no cache) — landing em / e app em /app/.
+/* Service worker v73 (v73: push real, handlers push/pushsubscriptionchange abaixo; v72: App Check vendor no precache, desligado sem site key; backup cifrado no aparelho; v71 Vercel: vercel.json + escopo dinâmico do "Atualizar app"; v70: vídeo em pedaços pela nuvem; o vídeo em si nunca entra no cache) — landing em / e app em /app/.
    - Navegação (HTML): NETWORK-FIRST com limite de 3 s; sem rede usa a cópia
      guardada; sem cópia mostra uma página offline simples (nunca tela branca).
    - JS/CSS/manifest/ícones com "?v=NN": CACHE-FIRST pela URL EXATA (cada
      versão é imutável). Assim o HTML novo nunca recebe um JS antigo de outra
      versão; "?v" diferente = arquivo novo buscado na rede.
    - Arquivos sem "?v" (imagens): cache-first, renovados a cada versão.
-   - v61: SDK Firebase local em vendor/ entra no precache (?v=72, cache-first);
+   - v61: SDK Firebase local em vendor/ entra no precache (?v=NN, cache-first);
      art.js (~788 KB) SAI do precache e da carga inicial — sob demanda continua
      cache-first no fetch abaixo, guardado na primeira visita com rede.
    - REGRA DO PRECACHE (v62, ataque controlado P1): o cache novo NUNCA é
@@ -17,21 +17,21 @@
      chave nova envenenaria o cache-first: uma correção de segurança ficaria
      fora do aparelho até o próximo bump, sem nenhum sinal visível.
    Suba a versão (CACHE e todos os "?v=") a cada publicação. */
-const CACHE = "galeria-lenara-v72";
+const CACHE = "galeria-lenara-v73";
 const ASSETS = [
-  "./", "./index.html", "./landing.css?v=72", "./landing.js?v=72",
+  "./", "./index.html", "./landing.css?v=73", "./landing.js?v=73",
   "./app/", "./app/index.html",
-  "./styles.css?v=72", "./app.js?v=72", "./starlight.js?v=72",
-  "./vendor/firebase-app-compat.js?v=72",
-  "./vendor/firebase-app-check-compat.js?v=72",
-  "./vendor/firebase-auth-compat.js?v=72",
-  "./vendor/firebase-firestore-compat.js?v=72",
-  "./camera.js?v=72", "./camera-fx.js?v=72",
-  "./firebase-config.js?v=72", "./firebase-sync.js?v=72",
-  "./manifest.webmanifest?v=72",
-  "./icons/icon-192.png?v=72", "./icons/icon-512.png?v=72",
-  "./icons/icon-maskable-512.png?v=72", "./icons/apple-touch-icon.png?v=72",
-  "./icons/icon.svg?v=72",
+  "./styles.css?v=73", "./app.js?v=73", "./starlight.js?v=73",
+  "./vendor/firebase-app-compat.js?v=73",
+  "./vendor/firebase-app-check-compat.js?v=73",
+  "./vendor/firebase-auth-compat.js?v=73",
+  "./vendor/firebase-firestore-compat.js?v=73",
+  "./camera.js?v=73", "./camera-fx.js?v=73",
+  "./firebase-config.js?v=73", "./firebase-sync.js?v=73",
+  "./manifest.webmanifest?v=73",
+  "./icons/icon-192.png?v=73", "./icons/icon-512.png?v=73",
+  "./icons/icon-maskable-512.png?v=73", "./icons/apple-touch-icon.png?v=73",
+  "./icons/icon.svg?v=73",
 ];
 const NAV_TIMEOUT = 3000;
 
@@ -174,6 +174,58 @@ self.addEventListener("notificationclick", (event) => {
     }
     return clients.openWindow(url);
   }));
+});
+
+/* v72 — Push real (Web Push). O servidor (api/push.js) manda só
+   {v:1,type,from} cifrado, SEM conteúdo; o texto sai desta tabela fixa.
+   SEMPRE mostra uma notificação (payload vazio/malformado → genérica):
+   iOS revoga a permissão de quem recebe push e não mostra nada. */
+const PUSH_TEXTOS = {
+  photo: "publicou uma foto", text: "publicou um texto", story: "postou um story",
+  chat: "mandou uma mensagem", like: "curtiu uma publicação",
+  comment: "comentou numa publicação", test: "— teste de notificação ✓",
+};
+function pushConteudo(event) {
+  let d = null;
+  try { d = event.data ? event.data.json() : null; } catch (e) { d = null; }
+  const ok = d && typeof d === "object" && d.v === 1;
+  const type = ok && typeof d.type === "string" && Object.prototype.hasOwnProperty.call(PUSH_TEXTOS, d.type) ? d.type : "";
+  const from = ok && (d.from === "Vitor" || d.from === "Lenara") ? d.from : "";
+  const valido = !!(type && from);
+  return {
+    title: "Vitor & Lenara 🌻",
+    body: valido ? from + " " + PUSH_TEXTOS[type] + " 🌻" : "Novidade na galeria 🌻",
+    tag: "galeria-push-" + (valido ? type : "geral"),
+  };
+}
+self.addEventListener("push", (event) => {
+  const c = pushConteudo(event);
+  event.waitUntil(self.registration.showNotification(c.title, {
+    body: c.body, tag: c.tag, renotify: false,
+    icon: "./icons/icon-192.png?v=73",
+    data: { url: "./app/" }, // notificationclick revalida o escopo
+  }).catch(() => {}));
+});
+/* Push service trocou/expirou a inscrição: re-assina com a MESMA chave
+   pública (buscada em GET api/push — nunca duplicada aqui) e avisa as
+   abas abertas; o app registra no servidor com o login (auto-cura ao
+   abrir). Sem troca não-autenticada por oldEndpoint no servidor. */
+function chaveDeB64u(s) {
+  const b = atob(String(s).replace(/-/g, "+").replace(/_/g, "/"));
+  const out = new Uint8Array(b.length);
+  for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i);
+  return out;
+}
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    fetch(new URL("./api/push", self.registration.scope).href, { cache: "no-store", credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("sem config"))))
+      .then((cfg) => self.registration.pushManager.subscribe({
+        userVisibleOnly: true, applicationServerKey: chaveDeB64u(cfg.vapidPublicKey) }))
+      .then(() => clients.matchAll({ type: "window", includeUncontrolled: true }))
+      .then((all) => all.forEach((c) => c.postMessage({ type: "galeria-push-renovada" })))
+      .catch(() => {}) // sem rede/config: app re-inscreve ao abrir (auto-cura)
+  );
 });
 
 self.addEventListener("fetch", (event) => {

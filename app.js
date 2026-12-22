@@ -3867,6 +3867,7 @@ function onAuth(email, ok) {
     render(); renderChat();
     clearTimeout(authBackupTimer); // trocar de conta não agenda backup duplicado
     authBackupTimer = setTimeout(() => backupAutomatico(email), 8000); // espera o sync assentar
+    setTimeout(pushAutoCura, 3000); // v72: re-registra a inscrição deste aparelho (idempotente)
   } else {
     /* Limpa só o perfil errado; fotos/textos locais NÃO são apagados. */
     clearTimeout(authBackupTimer);
@@ -4155,6 +4156,7 @@ function comPrazo(p, ms) {
   return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
 }
 async function notifyPartnerEmail(type) {
+  notifyPartnerPush(type); // v72: push real nos mesmos eventos (fire-and-forget)
   try {
     const url = (window.GALERIA_FIREBASE || {}).notifyEmailUrl || "";
     if (!url || !authorized || !galeriaPrefs().email || !window.GaleriaSync || !GaleriaSync.getIdToken) return;
@@ -4169,6 +4171,270 @@ async function notifyPartnerEmail(type) {
   } catch (e) { /* e-mail é extra: nunca quebra o app */ }
 }
 
+
+/* ---------------- v72: Push real (Web Push via /api/push) ----------------
+   Servidor: api/push.js (Function da Vercel, mesma origem — connect-src
+   'self' já cobre; CSP intocada). O cliente só manda tipo fechado; quem
+   recebe, o texto e o "remetente nunca recebe o próprio" são decididos no
+   servidor a partir do token. Payload do push sem conteúdo.
+   - Permissão só depois do toque no botão (Configurações → Notificações).
+   - Opt-in é por pessoa neste aparelho (galeria-push-optin-<papel>): se a
+     outra pessoa entrar neste celular, não herda a inscrição.
+   - Auto-cura ao entrar: com permissão + opt-in, re-registra (idempotente),
+     troca a inscrição se a chave pública mudou e refaz a que o "Atualizar
+     app" (que desregistra o SW) ou o pushsubscriptionchange derrubaram.
+   - Sair: apaga a inscrição no servidor e cancela no aparelho (endpoint
+     morto → servidor limpa no próximo envio, mesmo se a rede falhar).
+   - Com inscrição ativa, o aviso local antigo (intervalo de 12 s) não roda
+     — sem duplicar. */
+const PUSH_API = "/api/push";
+const PUSH_OPTIN = "galeria-push-optin-";
+const PUSH_DONO = "galeria-push-dono";
+const PUSH_TIPOS = ["photo", "text", "story", "chat", "like", "comment"];
+let pushAtivo = false, pushOcupado = false, pushUltimoErro = null, pushCuraEm = 0;
+function pushLs(k, v) {
+  try {
+    if (v === undefined) return localStorage.getItem(k);
+    if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v);
+  } catch (e) {}
+  return null;
+}
+function pushIOS() {
+  const ua = navigator.userAgent || "";
+  return /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+}
+function pushInstalado() {
+  return navigator.standalone === true || !!(window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+}
+function pushSuporte() {
+  if (pushIOS() && !pushInstalado()) return "ios-instalar";
+  if (!("serviceWorker" in navigator) || !("Notification" in window) || !("PushManager" in window)) return "nao";
+  return "ok";
+}
+function pushPlataforma() {
+  const ua = navigator.userAgent || "";
+  if (pushIOS()) return "ios";
+  if (/Android/i.test(ua)) return "android";
+  if (/Windows|Macintosh|Linux|CrOS/.test(ua)) return "desktop";
+  return "other";
+}
+function pushDeB64u(s) {
+  const b = atob(String(s).replace(/-/g, "+").replace(/_/g, "/"));
+  const out = new Uint8Array(b.length);
+  for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i);
+  return out;
+}
+function pushParaB64u(buf) {
+  const bytes = new Uint8Array(buf);
+  let b = "";
+  for (let i = 0; i < bytes.length; i++) b += String.fromCharCode(bytes[i]);
+  return btoa(b).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function pushErro(codigo, status) { const e = new Error(codigo); e.codigo = codigo; e.status = status || 0; return e; }
+async function pushApi(corpo, opts) {
+  const o = opts || {};
+  const idToken = o.token || await comPrazo(GaleriaSync.getIdToken(), 15000);
+  if (!idToken) throw pushErro("sessao", 401);
+  const headers = { "Content-Type": "application/json", Authorization: "Bearer " + idToken };
+  /* App Check (frente de segurança): se ela expuser GaleriaSync.appCheckToken(),
+     o token vai junto para a Function repassar ao Firestore. Sem isso, no-op. */
+  if (typeof GaleriaSync.appCheckToken === "function") {
+    try { const ac = await comPrazo(GaleriaSync.appCheckToken(), 3000); if (ac) headers["X-Firebase-AppCheck"] = ac; } catch (e) {}
+  }
+  let r;
+  try {
+    r = await fetchComPrazo(PUSH_API, {
+      method: "POST", cache: "no-store", credentials: "same-origin", keepalive: !!o.keepalive,
+      headers,
+      body: JSON.stringify(corpo),
+    }, o.ms || 15000);
+  } catch (e) { throw pushErro("rede"); }
+  let json = null;
+  try { json = await r.json(); } catch (e) {}
+  if (!r.ok) throw pushErro((json && json.error) || "http", r.status);
+  return json || {};
+}
+async function pushChavePublica() {
+  let r;
+  try { r = await fetchComPrazo(PUSH_API, { cache: "no-store", credentials: "same-origin" }, 10000); }
+  catch (e) { throw pushErro("rede"); }
+  if (!r.ok) throw pushErro("config", r.status);
+  const j = await r.json().catch(() => null);
+  if (!j || typeof j.vapidPublicKey !== "string" || !/^[A-Za-z0-9_-]{80,100}$/.test(j.vapidPublicKey)) throw pushErro("config");
+  return j.vapidPublicKey;
+}
+function pushMotivo(e) {
+  const st = (e && e.status) || 0, c = (e && e.codigo) || "";
+  if (c === "negado") return "permissão bloqueada no aparelho";
+  if (c === "sem-permissao") return "permissão não concedida";
+  if (c === "rede") return "sem conexão";
+  if (st === 503) return "servidor de avisos ainda não configurado";
+  if (st === 404) return "indisponível neste endereço do app";
+  if (st === 401 || st === 403 || c === "sessao") return "sessão — entre de novo";
+  if (st === 429) return "muitas tentativas, aguarde alguns segundos";
+  return "erro inesperado";
+}
+/* Garante a inscrição deste aparelho para quem está logado. pedir=true só
+   no toque (requestPermission é a 1ª coisa assíncrona: continua no gesto). */
+async function pushGarantir(pedir) {
+  const papel = profile.role;
+  if (pedir && Notification.permission === "default") {
+    const p = await Notification.requestPermission();
+    if (p !== "granted") throw pushErro(p === "denied" ? "negado" : "sem-permissao");
+  }
+  if (!authorized || !papel || !window.GaleriaSync || !GaleriaSync.getIdToken) throw pushErro("sessao", 401);
+  if (Notification.permission !== "granted") throw pushErro(Notification.permission === "denied" ? "negado" : "sem-permissao");
+  const chave = await pushChavePublica();
+  const reg = await comPrazo(navigator.serviceWorker.ready, 10000);
+  if (!reg || !reg.pushManager) throw pushErro("sw");
+  let sub = await reg.pushManager.getSubscription();
+  const dono = pushLs(PUSH_DONO);
+  let chaveIgual = true;
+  try {
+    const k = sub && sub.options && sub.options.applicationServerKey;
+    if (k) chaveIgual = pushParaB64u(k) === chave;
+  } catch (e) { chaveIgual = false; }
+  if (sub && ((dono && dono !== papel) || !chaveIgual)) { await sub.unsubscribe().catch(() => {}); sub = null; }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushDeB64u(chave) });
+  const j = sub.toJSON();
+  await pushApi({
+    action: "subscribe", platform: pushPlataforma(),
+    subscription: {
+      endpoint: j.endpoint,
+      expirationTime: typeof j.expirationTime === "number" ? Math.round(j.expirationTime) : null,
+      keys: { p256dh: j.keys && j.keys.p256dh, auth: j.keys && j.keys.auth },
+    },
+  });
+  pushLs(PUSH_DONO, papel);
+  pushLs(PUSH_OPTIN + papel, "1");
+  pushAtivo = true;
+  pushUltimoErro = null;
+}
+/* motivo "usuario" tira o opt-in; "logout" mantém (volta sozinho quando a
+   MESMA pessoa entrar de novo). token: pego antes de travar no logout. */
+async function pushDesativar(motivo, token) {
+  const papel = pushLs(PUSH_DONO) || profile.role;
+  let sub = null, servidorOk = true;
+  try {
+    if ("serviceWorker" in navigator) {
+      const reg = await comPrazo(navigator.serviceWorker.getRegistration(), 3000);
+      sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+    }
+  } catch (e) {}
+  if (sub) {
+    servidorOk = false;
+    try { await pushApi({ action: "unsubscribe", endpoint: sub.endpoint }, { token, ms: 5000, keepalive: true }); servidorOk = true; } catch (e) {}
+    try { await sub.unsubscribe(); } catch (e) {}
+  }
+  pushLs(PUSH_DONO, null);
+  if (motivo === "usuario" && papel) pushLs(PUSH_OPTIN + papel, null);
+  pushAtivo = false;
+  pushUi();
+  return servidorOk;
+}
+async function pushAutoCura() {
+  if (!authorized || !profile.role || pushOcupado) return;
+  const papel = profile.role, dono = pushLs(PUSH_DONO);
+  if (pushSuporte() !== "ok") { pushAtivo = false; pushUi(); return; }
+  if (dono && dono !== papel) {
+    /* Outra pessoa entrou neste aparelho e a saída anterior não limpou:
+       cancela a inscrição do dono antigo aqui (o endpoint morre e o
+       servidor apaga o registro no próximo envio). */
+    try {
+      const reg = await comPrazo(navigator.serviceWorker.getRegistration(), 3000);
+      const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+      if (sub) await sub.unsubscribe();
+    } catch (e) {}
+    pushLs(PUSH_DONO, null);
+    pushAtivo = false;
+  }
+  if (Notification.permission !== "granted" || pushLs(PUSH_OPTIN + papel) !== "1") { pushAtivo = false; pushUi(); return; }
+  if (Date.now() - pushCuraEm < 60000) return;
+  pushCuraEm = Date.now();
+  pushOcupado = true; pushUi();
+  try { await pushGarantir(false); } catch (e) { pushAtivo = false; pushUltimoErro = e; }
+  finally { pushOcupado = false; pushUi(); }
+}
+/* Push pretendido e sem erro conhecido: o aviso local de 12 s fica de fora
+   (inclusive nos segundos entre abrir o app e a auto-cura confirmar). */
+function pushCobre() {
+  return pushAtivo || (!pushUltimoErro && !!profile.role && pushSuporte() === "ok" &&
+    Notification.permission === "granted" && pushLs(PUSH_OPTIN + profile.role) === "1");
+}
+function pushUi() {
+  const btn = $("prefPushBtn"), st = $("prefPushState"), teste = $("prefPushTestBtn");
+  if (!btn || !st) return;
+  const sup = pushSuporte();
+  let txt;
+  if (sup === "ios-instalar") txt = "no iPhone: adicione o app à Tela de Início (Compartilhar → Adicionar à Tela de Início) e abra pelo ícone";
+  else if (sup !== "ok") txt = "não suportado neste navegador";
+  else if (Notification.permission === "denied") txt = "bloqueadas — libere nas configurações do aparelho e toque de novo";
+  else if (pushOcupado) txt = "conferindo…";
+  else if (pushAtivo) txt = "ativadas neste aparelho ✓ — toque para desativar";
+  else if (pushUltimoErro) txt = "não ativou (" + pushMotivo(pushUltimoErro) + ") — toque para tentar de novo";
+  else txt = "toque para ativar";
+  st.textContent = txt;
+  btn.setAttribute("aria-pressed", pushAtivo ? "true" : "false");
+  if (teste) teste.hidden = !pushAtivo;
+}
+function pushIniciarUi() {
+  const btn = $("prefPushBtn"), teste = $("prefPushTestBtn");
+  pushUi();
+  if (btn) btn.addEventListener("click", () => {
+    if (pushOcupado) return;
+    if (pushAtivo) {
+      pushOcupado = true; pushUi();
+      pushDesativar("usuario").then((ok) => snackbar(ok
+        ? "Notificações desativadas neste aparelho."
+        : "Desativei neste aparelho; o servidor confirma na próxima conexão."))
+        .finally(() => { pushOcupado = false; pushUi(); });
+      return;
+    }
+    const sup = pushSuporte();
+    if (sup === "ios-instalar") { snackbar("No iPhone, as notificações só funcionam com o app instalado: Compartilhar → Adicionar à Tela de Início, abra pelo ícone e ative aqui.", 9000); return; }
+    if (sup !== "ok") { snackbar("Notificações não suportadas neste navegador."); return; }
+    if (Notification.permission === "denied") { snackbar("Notificações bloqueadas: libere nas configurações do aparelho (ou do navegador) para este app e toque de novo.", 8000); return; }
+    pushOcupado = true; pushUltimoErro = null;
+    const p = pushGarantir(true); // permissão pedida dentro do toque
+    pushUi();
+    p.then(() => snackbar("Notificações ativadas neste aparelho 📲"))
+      .catch((e) => { pushAtivo = false; pushUltimoErro = e; snackbar("Não consegui ativar: " + pushMotivo(e) + ". Toque para tentar de novo.", 7000); })
+      .finally(() => { pushOcupado = false; pushUi(); });
+  });
+  if (teste) teste.addEventListener("click", () => {
+    teste.disabled = true;
+    pushApi({ action: "test" }, { ms: 15000 })
+      .then((r) => snackbar(r && r.sent > 0
+        ? "Teste enviado ✓ — deve chegar em alguns segundos."
+        : "Nenhum aparelho seu ativo no servidor — desative e ative de novo."))
+      .catch((e) => snackbar("Teste não saiu: " + pushMotivo(e) + "."))
+      .finally(() => { teste.disabled = false; });
+  });
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("message", (e) => {
+      if (e.data && e.data.type === "galeria-push-renovada") { pushCuraEm = 0; pushAutoCura(); }
+    });
+  }
+}
+/* Mesmos eventos do e-mail. Sem bloquear nada: prazo curto + keepalive. */
+function notifyPartnerPush(type) {
+  try {
+    if (!authorized || !PUSH_TIPOS.includes(type) || navigator.onLine === false) return;
+    if (!window.GaleriaSync || !GaleriaSync.getIdToken) return;
+    pushApi({ action: "send", type }, { ms: 8000, keepalive: true }).catch(() => {});
+  } catch (e) { /* push é extra: nunca quebra o app */ }
+}
+/* Sair da conta: pega o token (cache, ≤1,5 s), trava NA HORA (v62) e só
+   depois apaga a inscrição deste aparelho no servidor e no navegador. */
+async function sairDaConta() {
+  const temPush = pushAtivo || !!pushLs(PUSH_DONO);
+  let token = "";
+  if (temPush && window.GaleriaSync && GaleriaSync.getIdToken) {
+    try { token = await comPrazo(GaleriaSync.getIdToken(), 1500); } catch (e) {}
+  }
+  GaleriaSync.logout();
+  if (temPush) pushDesativar("logout", token).catch(() => {});
+}
 
 /* ---------------- Backup automático por e-mail a cada login ----------------
    Ao entrar (1x por sessão do aparelho), espera a sincronização assentar
@@ -4735,7 +5001,7 @@ function bind() {
   const logoutAccount = () => {
     if (!confirm("Sair da conta? Você voltará para a tela de login.")) return;
     closeProfile();
-    if (comSync("logout")) GaleriaSync.logout();
+    if (comSync("logout")) sairDaConta();
   };
   $("googleLogoutBtn").addEventListener("click", logoutAccount);
   const switchAccount = () => {
@@ -4760,7 +5026,7 @@ function bind() {
     }
   });
   $("gateLogoutBtn").addEventListener("click", () => {
-    if (comSync("logout")) GaleriaSync.logout();
+    if (comSync("logout")) sairDaConta();
   });
   const emailLinkBtn = $("gateEmailLinkBtn");
   if (emailLinkBtn) emailLinkBtn.addEventListener("click", () => {
@@ -5612,7 +5878,7 @@ function cfgAction(action) {
       (pending ? " " + pending + " item(ns) aguardando sincronizar sobem no próximo login." : "") +
       " Fotos e textos NÃO são apagados.")) return;
     closeCfg();
-    if (comSync("logout")) GaleriaSync.logout();
+    if (comSync("logout")) sairDaConta();
   }
 }
 document.addEventListener("DOMContentLoaded", () => {
@@ -6506,20 +6772,19 @@ document.addEventListener("DOMContentLoaded", () => {
   } else if(artImgs.length){
     if("requestIdleCallback" in window) requestIdleCallback(loadArt,{timeout:3000}); else setTimeout(loadArt,1200);
   }
-  var btn=document.getElementById("prefPushBtn"), state=document.getElementById("prefPushState");
-  function pushState(){ if(!state) return; if(!("Notification" in window)) state.textContent="não suportado neste navegador"; else if(Notification.permission==="granted") state.textContent="ativadas neste aparelho ✓"; else if(Notification.permission==="denied") state.textContent="bloqueadas — libere nas configurações do app"; else state.textContent="toque para ativar no Android"; }
-  pushState();
-  if(btn) btn.addEventListener("click",function(){ if(!("Notification" in window)){snackbar("Notificações não suportadas aqui.");return;} Notification.requestPermission().then(function(p){ pushState(); snackbar(p==="granted"?"Notificações ativadas 📲":"Permissão não concedida."); }); });
+  /* v72: botão real de push (Configurações → Notificações); ver pushIniciarUi. */
+  pushIniciarUi();
   var lastNotified=0; try{lastNotified=Number(localStorage.getItem("galeria-notif-aparelho")||0);}catch(e){}
   setInterval(function(){
     try{
-      if(!authorized||!("Notification" in window)||Notification.permission!=="granted"||!document.hidden||!profile.role) return;
+      /* v72: só fallback — com push real ativo neste aparelho, não duplica */
+      if(!authorized||!("Notification" in window)||pushCobre()||Notification.permission!=="granted"||!document.hidden||!profile.role) return;
       var list=notifications().filter(function(n){return (n.createdAt||0)>lastNotified;});
       if(!list.length) return;
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=72",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=73",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

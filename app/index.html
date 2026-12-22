@@ -65,10 +65,10 @@
 <script>try{var _p=JSON.parse(localStorage.getItem("galeria-prefs")||"{}");if(_p.dark){document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#050b1d";}}catch(e){}</script>
 <meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
 <title>Vitor &amp; Lenara — Galeria 🌻</title>
-<link rel="manifest" href="../manifest.webmanifest?v=72">
-<link rel="icon" href="../icons/icon.svg?v=72" type="image/svg+xml">
-<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=72">
-<link rel="stylesheet" href="../styles.css?v=72">
+<link rel="manifest" href="../manifest.webmanifest?v=73">
+<link rel="icon" href="../icons/icon.svg?v=73" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=73">
+<link rel="stylesheet" href="../styles.css?v=73">
 </head>
 <body class="locked">
 <canvas id="starlightCanvas" aria-hidden="true"></canvas>
@@ -96,7 +96,7 @@
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v72</p></div>
+  <p class="app-version">versão v73</p></div>
 </section>
 
 <div class="sky" aria-hidden="true">
@@ -320,13 +320,14 @@
     <div id="cfgNotif" class="cfg-expand" hidden>
       <label class="cfg-toggle"><span>Sino no app</span><input id="prefBell" type="checkbox" checked></label>
       <label class="cfg-toggle"><span>Aviso por e-mail (máx. 1 a cada 30 min)</span><input id="prefEmail" type="checkbox" checked></label>
+      <button class="cfg-row" type="button" id="prefPushBtn" data-search="notificacoes aparelho celular permissao push"><span class="cfg-ico" aria-hidden="true">📲</span><span class="cfg-label">Notificações no aparelho<small id="prefPushState" aria-live="polite">toque para ativar</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
+      <button id="prefPushTestBtn" class="google-btn" type="button" hidden>Enviar notificação de teste</button>
       <button id="cfgNotifOpen" class="google-btn" type="button">Ver notificações</button>
     </div>
     <button class="cfg-row" type="button" data-cfg="sound" data-search="som ambiente musica creditos"><span class="cfg-ico" aria-hidden="true">🎵</span><span class="cfg-label">Som ambiente<small>toque no 🎵 do topo para tocar/pausar</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <div id="cfgSound" class="cfg-expand" hidden><p>🎵 Sem barra na tela: o botão 🎵 do topo toca e pausa. Créditos das faixas:</p><div id="ambCredits"></div></div>
     <button class="cfg-row" type="button" data-cfg="appearance" data-search="modo escuro tema aparencia noite dark"><span class="cfg-ico" aria-hidden="true">🌙</span><span class="cfg-label">Modo escuro</span><span class="cfg-value" id="cfgDarkValue">Desligado</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <div id="cfgAppearance" class="cfg-expand" hidden>
-      <button class="cfg-row" type="button" id="prefPushBtn" data-search="notificacoes aparelho android permissao push"><span class="cfg-ico" aria-hidden="true">📲</span><span class="cfg-label">Notificações no aparelho<small id="prefPushState">toque para ativar no Android</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
       <label class="cfg-toggle"><span>🌙 Modo escuro</span><input id="prefDark" type="checkbox"></label>
       <p>Escurece cartões e telas. A escolha fica lembrada neste aparelho.</p>
     </div>
@@ -338,7 +339,7 @@
     <button class="cfg-row" type="button" data-cfg="switch" data-search="trocar conta outro email"><span class="cfg-ico" aria-hidden="true">⇄</span><span class="cfg-label">Trocar de conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico" aria-hidden="true">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico" aria-hidden="true">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
-    <p class="cfg-version">V&amp;L · versão v72 🌻</p>
+    <p class="cfg-version">V&amp;L · versão v73 🌻</p>
   </div>
 </section>
 
@@ -594,14 +595,14 @@
 
 <div id="snackbar" class="snackbar" role="status" hidden></div>
 
-<script src="../vendor/firebase-app-compat.js?v=72"></script>
-<script src="../vendor/firebase-auth-compat.js?v=72"></script>
-<script src="../vendor/firebase-firestore-compat.js?v=72"></script>
-<script src="../firebase-config.js?v=72"></script>
-<script src="../firebase-sync.js?v=72"></script>
-<script src="../camera-fx.js?v=72"></script>
-<script src="../camera.js?v=72"></script>
-<script src="../starlight.js?v=72"></script>
-<script src="../app.js?v=72"></script>
+<script src="../vendor/firebase-app-compat.js?v=73"></script>
+<script src="../vendor/firebase-auth-compat.js?v=73"></script>
+<script src="../vendor/firebase-firestore-compat.js?v=73"></script>
+<script src="../firebase-config.js?v=73"></script>
+<script src="../firebase-sync.js?v=73"></script>
+<script src="../camera-fx.js?v=73"></script>
+<script src="../camera.js?v=73"></script>
+<script src="../starlight.js?v=73"></script>
+<script src="../app.js?v=73"></script>
 </body>
 </html>

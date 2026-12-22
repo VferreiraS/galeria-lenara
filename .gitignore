@@ -20,3 +20,7 @@ quality-tests/
 docs/
 PROMPT-*.md
 prints-*.mjs
+
+# v72 — segredos locais (VAPID etc.) nunca no repo; api/ É público (Function)
+.env
+.env*
