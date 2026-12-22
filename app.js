@@ -3882,7 +3882,7 @@ function onAuth(email, ok) {
       ? "Conta atual não autorizada. Toque em Trocar de conta."
       : "Nenhuma conta autorizada neste aparelho.";
     if (gateMsg) gateMsg.textContent = (email
-      ? "⛔ Essa conta não está autorizada. Toque em “Trocar de conta / Entrar com outro e-mail”."
+      ? "⛔ Essa conta não está autorizada. Toque em “Usar outra conta” e escolha o e-mail certo."
       : "Entre com o Google usando o e-mail autorizado de vocês.") +
       (navigator.onLine === false
         ? " Sem internet agora — o login precisa de conexão; tente de novo ao reconectar." : "");
@@ -3945,9 +3945,9 @@ async function autoCuraCacheMisto() {
 }
 /* v68: handlers do gate nunca ficam mudos. Se o firebase-sync.js não
    carregou (cache velho, rede, bloqueio), o toque explica o que houve e
-   aponta o "Atualizar app" em vez de não fazer nada. */
+   aponta o "Atualizar o app" em vez de não fazer nada. */
 function semSyncAviso() {
-  const msg = "⚠️ O login ainda não carregou neste aparelho (app desatualizado ou sem internet). Toque em “Atualizar app (corrige tela antiga)” aqui embaixo; suas fotos e textos locais ficam guardados.";
+  const msg = "⚠️ O login ainda não carregou neste aparelho (app desatualizado ou sem internet). Toque em “Atualizar o app” (em “Precisa de ajuda?”, aqui embaixo); suas fotos e textos locais ficam guardados.";
   const gateMsg = $("gateMsg");
   if (gateMsg) gateMsg.textContent = msg;
   try { syncStatus(msg, "⚠️ Login não carregou"); } catch (e) {}
@@ -5039,6 +5039,7 @@ function bind() {
   });
   const updateBtn = $("gateUpdateBtn");
   if (updateBtn) updateBtn.addEventListener("click", updateApp);
+  bindGateExtras(emailInput, emailLinkBtn);
   $("cancelProfileBtn").addEventListener("click", () => closeProfile());
   $("profileVitor").addEventListener("click", () => chooseProfile("Vitor"));
   $("profileLenara").addEventListener("click", () => chooseProfile("Lenara"));
@@ -5276,6 +5277,60 @@ document.addEventListener("keydown", (e) => {
   const id = openReactionFor; openReactionFor = null;
   renderNow(); focusAfterRender("react|" + id);
 });
+/* v72 (nova tela de login): uma ação principal visível, resto sob demanda.
+   - Plano B (e-mail) recolhido; abre pelo “Entrar por e-mail”, sozinho
+     quando a URL veio do link do e-mail (mode=signIn/oobCode) e no
+     navegador de app (WhatsApp/Instagram), onde o Google não funciona.
+   - “Precisa de ajuda?” (details) guarda Sair/Atualizar.
+   - Mensagem do #gateMsg nunca aponta para botão escondido: se cita
+     “Atualizar o app” abre a ajuda; se cita o Plano B abre o Plano B;
+     se cita “Usar outra conta” ele vira botão contornado em destaque.
+   Tudo aqui é extra com guarda: os handlers de login (popup síncrono)
+   continuam no bind, intocados. */
+function gateLinkNaUrl() {
+  try {
+    const q = new URLSearchParams(location.search);
+    return q.get("mode") === "signIn" || q.has("oobCode");
+  } catch { return false; }
+}
+function bindGateExtras(emailInput, emailLinkBtn) {
+  const gate = $("authGate");
+  const planB = $("gatePlanB");
+  const toggle = $("gateEmailToggle");
+  const help = $("gateHelp");
+  const msg = $("gateMsg");
+  const banner = $("inAppBanner");
+  const setPlanB = (open, focar) => {
+    if (!planB || !toggle) return;
+    planB.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(!!open));
+    if (open && focar && emailInput) emailInput.focus();
+  };
+  const rotuloEmail = () => {
+    if (!emailLinkBtn) return;
+    const v = emailInput ? String(emailInput.value || "").trim() : "";
+    const t = /^https?:\/\//i.test(v) ? "Entrar com o link colado"
+      : gateLinkNaUrl() ? "Concluir entrada" : "Enviar link para meu e-mail";
+    if (emailLinkBtn.textContent !== t) emailLinkBtn.textContent = t;
+  };
+  if (toggle) toggle.addEventListener("click", () => setPlanB(!!planB?.hidden, true));
+  if (emailInput) emailInput.addEventListener("input", rotuloEmail);
+  const reagir = () => {
+    const t = msg ? msg.textContent || "" : "";
+    if (gate) gate.classList.toggle("gate-promote-switch", /Usar outra conta/.test(t));
+    if (help && /Atualizar o app|Sair desta conta/.test(t)) help.open = true;
+    if (/Entrar por e-mail|Enviar link para meu e-mail|Concluir entrada|link colado|e-mail autorizado aqui|Digite seu e-mail|digite seu e-mail/.test(t)) setPlanB(true, false);
+    rotuloEmail();
+  };
+  if (msg && "MutationObserver" in window)
+    new MutationObserver(reagir).observe(msg, { childList: true, characterData: true, subtree: true });
+  if (banner && !banner.hidden) {
+    if (gate) gate.classList.add("gate-inapp");
+    setPlanB(true, false);
+  }
+  if (gateLinkNaUrl()) setPlanB(true, false);
+  reagir();
+}
 /* v18/v57: versão nova do service worker recarrega a página de forma
    controlada: espera o usuário terminar (publicando, câmera, chat com texto,
    digitando) e nunca entra em loop (trava com horário em sessionStorage, que
@@ -5331,7 +5386,7 @@ function registerServiceWorker(path) {
     })
     .catch(() => {});
 }
-/* Botão “Atualizar app (corrige tela antiga)”: limpa cache do service
+/* Botão “Atualizar o app” (gate, em “Precisa de ajuda?”): limpa cache do service
    worker e a sessão velha, sem apagar fotos/textos locais
    (IndexedDB NÃO é tocado). */
 async function updateApp() {
@@ -6005,8 +6060,7 @@ document.addEventListener("DOMContentLoaded", () => {
      de GPU), entao mexer nele a cada frame repinta o fundo de tela cheia.
      O ceu ja se move pelo .sky-svg (v49, camada propria). So desktop. */
   const layers = fine ? [
-    { el: document.querySelector(".sky-art"), k: 0.03, max: 18, s: 1.08 },
-    { el: document.querySelector(".auth-gate-art"), k: 0.04, max: 20, s: 1.1 }
+    { el: document.querySelector(".sky-art"), k: 0.03, max: 18, s: 1.08 }
   ].filter(function (l) { return l.el; }) : [];
   if (layers.length) {
     FxSched.add(function (ev) {
@@ -6784,7 +6838,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=73",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=74",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

@@ -2370,9 +2370,8 @@ html[data-theme="dark"] .showcase-stage.sc-fotos .showcase-shade {
   opacity: .45;
 }
 html[data-theme="dark"] #starlightCanvas { opacity: .6; }
-body.locked #starlightCanvas { opacity: .88; }
-body.locked .auth-gate-art { filter: brightness(.45) saturate(.8); opacity: .22; }
-html[data-theme="dark"] body.locked #starlightCanvas { opacity: .92; }
+body.locked #starlightCanvas { opacity: .5; } /* v72: era .88 (gate novo, menos poluição) */
+html[data-theme="dark"] body.locked #starlightCanvas { opacity: .7; } /* v72: era .92 */
 div.sky { z-index: -3; }
 section.auth-gate { z-index: auto; }
 .auth-gate .auth-card { position: relative; z-index: 1; }
@@ -2428,6 +2427,339 @@ img.mem-off{color:transparent;font-size:0;background:rgba(127,127,127,.08)}
 .sheet-choices:has(> :nth-child(4)){grid-template-columns:repeat(3,1fr)}
 @media (max-width:360px){.sheet-choices:has(> :nth-child(4)){grid-template-columns:1fr 1fr}}
 @media (prefers-reduced-motion:reduce){.video-play{transition:none;box-shadow:none}}
+/* v72 — nova tela de login (decisão do General Vitor, 22/12/2026):
+   uma ação principal visível (Google), resto sob demanda. Arte nítida
+   em moldura (sem fundo borrado, sem vidro, sem tilt/brilho), medalhão
+   V&L, título + 1 linha, mensagem acima do botão, Plano B recolhido e
+   “Precisa de ajuda?” fechado. Tudo escopado em body.locked .auth-gate:
+   .google-btn/.auth-logout-btn globais (perfil/config) não mudam.
+   Fundo sempre noite (texto não depende da arte): contraste >= 4.5:1. */
+html body.locked { background: linear-gradient(180deg, #1d3a74 0%, #14264c 48%, #0d1a36 100%) fixed; }
+html[data-theme="dark"] body.locked { background: linear-gradient(180deg, #0c1a3c 0%, #08122a 50%, #050b1d 100%) fixed; }
+body.locked .sky { display: none; }
+body.locked .auth-gate {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  padding:
+    max(16px, env(safe-area-inset-top))
+    max(18px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom))
+    max(18px, env(safe-area-inset-left));
+  background: transparent;
+  color: #fff8e6;
+  text-align: center;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+body.locked .auth-gate::after,
+body.locked .auth-gate::before { content: none; display: none; }
+body.locked .auth-gate .sunfx-flower { display: none; }
+body.locked .auth-gate .gate-wrap {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 400px);
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+body.locked .auth-gate .gate-hero,
+body.locked .auth-gate .gate-body { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+body.locked .auth-gate .gate-body { gap: 10px; align-items: stretch; }
+body.locked .auth-gate [hidden] { display: none !important; }
+
+/* 1. Arte em moldura nítida */
+body.locked .auth-gate .gate-frame {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 24px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 248, 230, .55);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .45);
+  background: linear-gradient(135deg, #e3a92b, #8a5a12 55%, #2c4a7c);
+}
+body.locked .auth-gate .auth-gate-art {
+  position: static;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 0;
+  box-shadow: none;
+  opacity: 1;
+  filter: none;
+  transform: none !important;
+  will-change: auto;
+  z-index: auto;
+}
+
+/* 2. Medalhão + título + subtítulo */
+body.locked .auth-gate .gate-medal {
+  position: relative;
+  z-index: 1;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #14264c;
+  border: 2px solid #f5c542;
+  box-shadow: 0 0 0 3px rgba(20, 38, 76, .9), 0 6px 18px rgba(0, 0, 0, .4);
+  font-family: 'Grand Hotel', cursive;
+  font-size: 22px;
+  line-height: 1;
+  color: #ffe08a;
+}
+body.locked .auth-gate .gate-title {
+  margin: 6px 0 0;
+  font-family: 'Grand Hotel', cursive;
+  font-weight: 400;
+  font-size: 34px;
+  line-height: 1.15;
+  letter-spacing: 0;
+  color: #fff8e6;
+}
+body.locked .auth-gate .gate-sub { margin: 2px 0 0; font-size: 15.5px; line-height: 1.4; color: #d6e3ff; }
+
+body.locked .auth-gate :is(.gate-title, .gate-sub, .auth-gate-msg, .gate-link, .gate-help > summary, .app-version) { text-shadow: 0 1px 8px rgba(5, 11, 29, .85); }
+/* 3. Mensagem acima do botão (cresce sem truncar) */
+body.locked .auth-gate .auth-gate-msg {
+  margin: 0;
+  max-width: none;
+  min-height: 1.45em;
+  font-size: 14.5px;
+  line-height: 1.45;
+  color: #ffe9a8;
+  overflow-wrap: anywhere;
+}
+body.locked .auth-gate .auth-gate-msg:empty { min-height: 0; }
+
+/* 4. Único botão cheio: Google, branco nos dois temas */
+body.locked .auth-gate .google-btn.gate-google,
+html[data-theme="dark"] body.locked .auth-gate .google-btn.gate-google {
+  position: relative;
+  width: 100%;
+  min-height: 56px;
+  margin: 0;
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: 1px solid #dadce0;
+  border-radius: 16px;
+  background: #fff;
+  color: #1f1f1f;
+  font-size: 16.5px;
+  font-weight: 700;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .28);
+  cursor: pointer;
+  transition: background-color .15s ease, box-shadow .15s ease;
+}
+body.locked .auth-gate .google-btn.gate-google:hover { background: #f4f6fa; }
+body.locked .auth-gate .google-btn.gate-google:active { background: #e9edf3; }
+body.locked .auth-gate .google-btn::after { content: none; display: none; }
+body.locked .auth-gate .gate-g { flex: none; width: 20px; height: 20px; }
+
+/* 5. Secundários como links (alvo 48px) */
+body.locked .auth-gate .gate-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 8px; }
+body.locked .auth-gate .gate-link,
+body.locked .auth-gate .gate-help > summary {
+  min-height: 48px;
+  min-width: 48px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: #ffe2a3;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: rgba(255, 226, 163, .45);
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+body.locked .auth-gate .gate-link:hover { text-decoration-color: currentcolor; }
+body.locked .auth-gate .gate-link[aria-expanded="true"] { text-decoration: none; color: #fff8e6; }
+/* 9. Conta errada: “Usar outra conta” vira botão contornado, largura total */
+body.locked .auth-gate.gate-promote-switch .auth-switch-btn {
+  flex: 1 0 100%;
+  order: -1;
+  min-height: 52px;
+  border: 1.5px solid rgba(255, 248, 230, .8);
+  border-radius: 16px;
+  color: #fff8e6;
+  text-decoration: none;
+}
+/* 8. Navegador de app: some o Google (não funciona lá), Plano B fica */
+body.locked .auth-gate.gate-inapp .gate-google,
+body.locked .auth-gate.gate-inapp:not(.gate-promote-switch) .auth-switch-btn { display: none; }
+body.locked .auth-gate .inapp-banner {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 14px;
+  border-radius: 16px;
+  background: #fff3cd;
+  color: #3d2c00;
+  font-size: 15px;
+  line-height: 1.45;
+}
+body.locked .auth-gate .inapp-banner p { margin: 0 0 10px; }
+body.locked .auth-gate .gate-copy-btn {
+  width: 100%;
+  min-height: 48px;
+  border: 0;
+  border-radius: 12px;
+  background: #14264c;
+  color: #fff8e6;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* 6. Plano B (abre abaixo, sem card de vidro) */
+body.locked .auth-gate .gate-planb {
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid rgba(255, 248, 230, .22);
+  border-radius: 18px;
+  background: rgba(8, 16, 38, .55);
+  text-align: left;
+}
+body.locked .auth-gate .gate-planb .email-link-label { font-size: 14px; font-weight: 700; color: #e4ecff; text-align: left; }
+body.locked .auth-gate .gate-planb .email-link-input,
+html[data-theme="dark"] body.locked .auth-gate .gate-planb .email-link-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 52px;
+  padding: 0 16px;
+  border: 1.5px solid #c9bfa5;
+  border-radius: 14px;
+  background: #fff;
+  color: #14264c;
+  font-size: 16px;
+}
+html[data-theme="dark"] body.locked .auth-gate .gate-planb .email-link-input {
+  border-color: rgba(255, 248, 230, .45);
+  background: #0a1730;
+  color: #fff8e6;
+}
+body.locked .auth-gate .gate-planb .email-link-input::placeholder { color: #5b687d; opacity: 1; }
+html[data-theme="dark"] body.locked .auth-gate .gate-planb .email-link-input::placeholder { color: #a9b8d4; }
+body.locked .auth-gate .gate-help-text { margin: 0; font-size: 13.5px; line-height: 1.45; color: #cfdcf5; }
+body.locked .auth-gate .gate-gold-btn {
+  width: 100%;
+  min-height: 52px;
+  margin-top: 2px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 14px;
+  background: #f5b921;
+  color: #14264c;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+}
+body.locked .auth-gate .gate-gold-btn:hover { background: #ffc93c; }
+
+/* 7. Ajuda recolhida + versão discreta */
+body.locked .auth-gate .gate-help { width: 100%; }
+body.locked .auth-gate .gate-help > summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto;
+  width: max-content;
+  max-width: 100%;
+  list-style: none;
+  font-size: 14px;
+  color: #c9d8f5;
+  text-decoration: none;
+}
+body.locked .auth-gate .gate-help-label { text-decoration: underline; text-decoration-color: rgba(201, 216, 245, .45); text-underline-offset: 4px; }
+body.locked .auth-gate .gate-help > summary:hover .gate-help-label { text-decoration-color: currentcolor; }
+body.locked .auth-gate .gate-help > summary::-webkit-details-marker { display: none; }
+body.locked .auth-gate .gate-help > summary::after { content: "▾"; display: inline-block; margin-left: 6px; text-decoration: none; }
+body.locked .auth-gate .gate-help[open] > summary::after { content: "▴"; }
+body.locked .auth-gate .gate-help-body { display: flex; flex-direction: column; margin-top: 4px; border-top: 1px solid rgba(255, 248, 230, .18); }
+body.locked .auth-gate .gate-row {
+  min-height: 48px;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 248, 230, .18);
+  background: transparent;
+  color: #fff8e6;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+body.locked .auth-gate .gate-row:hover { background: rgba(255, 248, 230, .06); }
+body.locked .auth-gate .gate-row:disabled { opacity: .7; cursor: progress; }
+body.locked .auth-gate .gate-help-note { margin: 8px 0 0; font-size: 13px; color: #c3d3f2; }
+body.locked .auth-gate .app-version { margin: 2px 0 0; font-size: 12px; font-weight: 700; letter-spacing: .06em; color: #9fb7e3; }
+
+/* Foco visível forte: anel duplo (escuro + dourado) em tudo, incl. input */
+body.locked .auth-gate :is(button, summary, input, a):focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px #0d1a36, 0 0 0 5px #ffd75e;
+}
+body.locked .auth-gate .google-btn.gate-google:focus-visible,
+html[data-theme="dark"] body.locked .auth-gate .google-btn.gate-google:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: 0 0 0 2px #0d1a36, 0 0 0 5px #ffd75e, 0 6px 18px rgba(0, 0, 0, .28);
+}
+body.locked .auth-gate .gate-planb .email-link-input:focus { outline: 2px solid transparent; box-shadow: 0 0 0 2px #0d1a36, 0 0 0 5px #ffd75e; }
+
+/* 10. Telas baixas: arte e título menores (sem rolagem em 375x667) */
+@media (max-height: 760px) {
+  body.locked .auth-gate .gate-wrap { gap: 12px; }
+  body.locked .auth-gate .gate-frame { aspect-ratio: 16 / 9; }
+  body.locked .auth-gate .gate-title { font-size: 31px; }
+}
+@media (max-height: 640px) {
+  body.locked .auth-gate .gate-wrap { gap: 10px; }
+  body.locked .auth-gate .gate-body { gap: 8px; }
+  body.locked .auth-gate .gate-frame { aspect-ratio: 2 / 1; border-radius: 20px; }
+  body.locked .auth-gate .gate-medal { width: 48px; height: 48px; margin-top: -24px; font-size: 19px; }
+  body.locked .auth-gate .gate-title { font-size: 28px; margin-top: 4px; }
+  body.locked .auth-gate .gate-sub { font-size: 14.5px; }
+}
+/* Paisagem no celular: arte à esquerda, ações à direita */
+@media (orientation: landscape) and (max-height: 540px) {
+  body.locked .auth-gate .gate-wrap {
+    width: min(100%, 760px);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 20px;
+  }
+  body.locked .auth-gate .gate-frame { aspect-ratio: 16 / 9; }
+  body.locked .auth-gate .gate-title { font-size: 26px; }
+  body.locked .auth-gate .gate-sub { font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.locked .auth-gate * { transition: none !important; animation: none !important; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  body.locked .auth-gate .gate-planb { background: #0a1730; }
+  body.locked #starlightCanvas { opacity: .2; }
+}
+@media (forced-colors: active) {
+  body.locked .auth-gate :is(button, summary, input):focus-visible { outline: 3px solid CanvasText; }
+}
 
 /* v72: folha de senha do backup cifrado (reusa .sheet/.field/.primary-btn/.ghost-btn) */
 .backup-form{margin:0}

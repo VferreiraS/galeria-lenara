@@ -55,8 +55,8 @@
     var code = (e && e.code) || "";
     var map = {
       "auth/popup-blocked": isIOS() ? "O iPhone bloqueou a janela do Google. Libere assim: Ajustes → Safari → desligue “Bloquear Pop-ups”. Depois volte e toque em Entrar com Google." : "O navegador bloqueou a janela do Google. Libere pop-ups para este site e toque de novo.",
-      "auth/popup-closed-by-user": "A janela do Google fechou antes de concluir. Toque em Trocar de conta e escolha o e-mail certo; se fechar de novo, abra o link no Chrome (não no app instalado).",
-      "auth/cancelled-popup-request": "Toque em Trocar de conta para concluir o login.",
+      "auth/popup-closed-by-user": "A janela do Google fechou antes de concluir. Toque em “Usar outra conta” e escolha o e-mail certo; se fechar de novo, abra o link no Chrome (não no app instalado).",
+      "auth/cancelled-popup-request": "Toque em “Usar outra conta” para concluir o login.",
       "auth/operation-not-supported-in-this-environment": "Este navegador não aceita esse tipo de login. Abra o link no Chrome atualizado.",
       "auth/unauthorized-continue-uri": "Endereço de retorno não autorizado no Firebase.",
       "auth/unauthorized-domain": "Este endereço ainda não está autorizado no Firebase. Confira em Authentication → Domínios autorizados: " + location.hostname,
@@ -65,17 +65,17 @@
       "auth/web-storage-unsupported": "Este navegador bloqueou o armazenamento do login. Abra no Chrome/Safari, fora de aba anônima.",
       "auth/internal-error": "O Google não concluiu o login. Toque de novo; se repetir, feche e abra o app.",
       "auth/disallowed-useragent": "Abra esta página no Chrome para entrar. O login do Google não funciona dentro do WhatsApp/Instagram/Facebook.",
-      "auth/user-cancelled": "Login cancelado. Toque em Trocar de conta e escolha o e-mail certo.",
+      "auth/user-cancelled": "Login cancelado. Toque em “Usar outra conta” e escolha o e-mail certo.",
       "auth/too-many-requests": "Muitas tentativas seguidas. Espere um minuto e toque de novo.",
-      "auth/account-exists-with-different-credential": "Esse e-mail já entrou de outro jeito. Toque em Trocar de conta e escolha o e-mail certo.",
-      "auth/credential-already-in-use": "Essa conta já está em uso. Toque em Trocar de conta e escolha o e-mail certo.",
+      "auth/account-exists-with-different-credential": "Esse e-mail já entrou de outro jeito. Toque em “Usar outra conta” e escolha o e-mail certo.",
+      "auth/credential-already-in-use": "Essa conta já está em uso. Toque em “Usar outra conta” e escolha o e-mail certo.",
       "auth/invalid-email": "Esse e-mail não parece válido. Confira e toque de novo.",
       "auth/missing-email": "Digite seu e-mail autorizado para receber o link.",
-      "auth/invalid-action-code": "Esse link de e-mail já foi usado ou expirou. Peça um link novo em “Entrar pelo e-mail”.",
-      "auth/expired-action-code": "Esse link de e-mail expirou. Peça um link novo em “Entrar pelo e-mail”.",
+      "auth/invalid-action-code": "Esse link de e-mail já foi usado ou expirou. Peça um link novo em “Entrar por e-mail”.",
+      "auth/expired-action-code": "Esse link de e-mail expirou. Peça um link novo em “Entrar por e-mail”.",
       "auth/quota-exceeded": "Muitos links pedidos seguidos. Espere alguns minutos e tente de novo."
     };
-    return "⚠️ " + (map[code] || "Não consegui entrar. Toque em Trocar de conta e escolha o e-mail certo.") + (code ? " (código: " + code + ")" : "");
+    return "⚠️ " + (map[code] || "Não consegui entrar. Toque em “Usar outra conta” e escolha o e-mail certo.") + (code ? " (código: " + code + ")" : "");
   }
   function isStandalone() {
     return (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
@@ -127,14 +127,14 @@
     });
   }
   /* v61: contrato com a frente do HTML/SW — SDK compat 10.12.2 vendor
-     local em ../vendor/ primeiro (mesmo ?v=73 do precache), CDN gstatic
+     local em ../vendor/ primeiro (mesmo ?v=74 do precache), CDN gstatic
      só como reserva se o arquivo local faltar/falhar. ATENÇÃO: se a CSP
      da página não listar www.gstatic.com em script-src, o navegador
      bloqueia a reserva CDN e só o vendor funciona (ver relatório). */
   async function loadSdkPart(file, pronto) {
     if (pronto()) return;
     try {
-      await loadScript("../vendor/" + file + "?v=73");
+      await loadScript("../vendor/" + file + "?v=74");
       if (pronto()) return;
       throw { code: "local/sdk-missing" };
     } catch (eVendor) {
@@ -1075,7 +1075,7 @@
           return;
         }
         listenDead = true; // reabre ao voltar para o app (visibilitychange)
-        status("⚠️ Sem acesso à sincronização em " + col + " (código: " + ((e && e.code) || "desconhecido") + "; " + diag() + "). Toque em Atualizar app e entre de novo.", "⚠️ Sync: " + ((e && e.code) || "sem acesso"));
+        status("⚠️ Sem acesso à sincronização em " + col + " (código: " + ((e && e.code) || "desconhecido") + "; " + diag() + "). Toque em “Atualizar o app” e entre de novo.", "⚠️ Sync: " + ((e && e.code) || "sem acesso"));
       }));
     });
   }
@@ -1157,13 +1157,13 @@
         if (!coupleOk(u.email)) {
           user = null; // bloqueado: sem listen/flush, mas mantém a sessão para Trocar/Sair funcionar
           notifyAuth(u.email, false);
-          status("⛔ Essa conta não é autorizada. Toque em “Trocar de conta / Entrar com outro e-mail” e escolha o e-mail certo do Vitor ou da Lenara.", "⛔ E-mail não autorizado");
+          status("⛔ Essa conta não é autorizada. Toque em “Usar outra conta” e escolha o e-mail certo do Vitor ou da Lenara.", "⛔ E-mail não autorizado");
           return;
         }
         if (u.emailVerified === false) {
           user = null;
           notifyAuth(u.email, false);
-          status("⚠️ Esse e-mail ainda não está verificado na conta Google. Verifique o e-mail na conta Google e toque em Trocar de conta.", "⚠️ E-mail não verificado");
+          status("⚠️ Esse e-mail ainda não está verificado na conta Google. Verifique o e-mail na conta Google e toque em “Usar outra conta”.", "⚠️ E-mail não verificado");
           return;
         }
         /* v59: provedor conferido também no cliente (regras já conferem).
@@ -1215,7 +1215,7 @@
             return;
           }
           var code = (e && e.code) || "";
-          travarGate("⚠️ Não consegui confirmar sua sessão" + (code ? " (código: " + code + ")" : "") + ". Toque em Trocar de conta e entre de novo para abrir a galeria.", "⚠️ Sessão não confirmada");
+          travarGate("⚠️ Não consegui confirmar sua sessão" + (code ? " (código: " + code + ")" : "") + ". Toque em “Usar outra conta” e entre de novo para abrir a galeria.", "⚠️ Sessão não confirmada");
         });
       });
       /* Volta de redirect e link do e-mail continuam depois da
@@ -1287,7 +1287,7 @@
     if (!pending || !auth || typeof auth.getRedirectResult !== "function") return;
     auth.getRedirectResult().then(function (r) {
       if (!(r && r.user) && !auth.currentUser)
-        status("⚠️ O navegador não devolveu o login do Google. Tente “Entrar com Google” de novo ou use o Plano B: entrar pelo link no e-mail.", "⚠️ Login não concluiu");
+        status("⚠️ O navegador não devolveu o login do Google. Tente “Entrar com Google” de novo ou use “Entrar por e-mail” (link sem senha).", "⚠️ Login não concluiu");
     }, function (e) {
       if (!(e && e.code === "auth/no-auth-event")) status(erroLogin(e), "⚠️ Login não concluiu");
     });
@@ -1299,7 +1299,7 @@
     saindo = false; // entrar de novo, por vontade da pessoa
     if ((loggingIn || switching) && Date.now() - loginStartedAt < LOGIN_STALE_MS) {
       /* v68: toque durante a tentativa não fica mudo */
-      status("⏳ A janela do Google já está aberta: conclua lá (ou feche e toque de novo em instantes). Se ela não apareceu, use “Entrar pelo e-mail”.", "🔐 Entrando");
+      status("⏳ A janela do Google já está aberta: conclua lá (ou feche e toque de novo em instantes). Se ela não apareceu, use “Entrar por e-mail”.", "🔐 Entrando");
       return;
     }
     if (!configured) {
@@ -1385,7 +1385,7 @@
         return;
       }
       if (!saved || !coupleOk(saved)) {
-        status("✉️ Primeiro digite seu e-mail autorizado e toque em “Entrar pelo e-mail” para receber um link novo neste aparelho.", "✉️ Falta o e-mail");
+        status("✉️ Primeiro digite seu e-mail autorizado e toque em “Enviar link para meu e-mail” para receber um link novo neste aparelho.", "✉️ Falta o e-mail");
         return;
       }
       emailLinking = true;
@@ -1416,7 +1416,7 @@
        neste aparelho, o mesmo botão conclui a entrada. */
     if (auth.isSignInWithEmailLink(location.href)) {
       completeEmailLink(email).then(finish, function(e){
-        if(isLinkExpired(e)){ cleanEmailLinkFromUrl(); try{localStorage.removeItem("galeria-email-link");}catch(_){} status("⚠️ Esse link expirou. Toque em “Entrar pelo e-mail” de novo para receber um novo.","⚠️ Link expirado"); finish(); }
+        if(isLinkExpired(e)){ cleanEmailLinkFromUrl(); try{localStorage.removeItem("galeria-email-link");}catch(_){} status("⚠️ Esse link expirou. Toque em “Enviar link para meu e-mail” para receber um novo.","⚠️ Link expirado"); finish(); }
         else fail(e);
       });
       return;
@@ -1434,7 +1434,7 @@
       try { localStorage.setItem("galeria-email-link", email); } catch (e) {}
       lastLinkEmail = email; lastLinkAt = Date.now();
       status(isStandalone()
-        ? "✉️ Link enviado para " + email + ". No app instalado: no e-mail, segure o dedo no botão do link, toque em “Copiar” e cole aqui no campo do e-mail, depois toque em “Entrar pelo e-mail”. (Se tocar direto, ele entra só no navegador.)"
+        ? "✉️ Link enviado para " + email + ". No app instalado: no e-mail, segure o dedo no botão do link, toque em “Copiar” e cole aqui no campo do e-mail, depois toque em “Entrar com o link colado”. (Se tocar direto, ele entra só no navegador.)"
         : "✉️ Link enviado para " + email + ". Abra o e-mail neste aparelho e toque no link para entrar.", "✉️ Confira seu e-mail");
       finish();
     }, fail);
@@ -1459,7 +1459,7 @@
         status(erroLogin(e), "⚠️ Login não concluiu");
       });
     } else {
-      status("✉️ Você abriu pelo link do e-mail. Digite o mesmo e-mail autorizado aqui embaixo e toque em “Entrar pelo e-mail” para concluir.", "✉️ Quase lá");
+      status("✉️ Você abriu pelo link do e-mail. Digite o mesmo e-mail autorizado aqui embaixo e toque em “Concluir entrada”.", "✉️ Quase lá");
     }
   }
   /* Botão “Atualizar app”: limpa sessão velha sem tocar nas
