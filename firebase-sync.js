@@ -24,7 +24,10 @@
   /* v57: tentativa atual de login. Se a janela do Google nunca responder
      (comum no PWA instalado do iPhone), depois de LOGIN_STALE_MS o botão
      volta a funcionar e respostas da tentativa velha são ignoradas. */
-  var loginSeq = 0, loginStartedAt = 0, LOGIN_STALE_MS = 10000;
+  /* v68: 10 s cancelava a janela do Google enquanto a pessoa ainda
+     escolhia a conta/digitava a senha (segundo toque abria outro popup e
+     derrubava o primeiro). 90 s dá tempo real de concluir. */
+  var loginSeq = 0, loginStartedAt = 0, LOGIN_STALE_MS = 90000;
   var lastLinkEmail = "", lastLinkAt = 0;
   /* v62 (F2-01): geração da sessão. Cada onAuthStateChanged (entrar,
      sair, trocar de conta) e cada trava local incrementam authGen e
@@ -123,14 +126,14 @@
     });
   }
   /* v61: contrato com a frente do HTML/SW — SDK compat 10.12.2 vendor
-     local em ../vendor/ primeiro (mesmo ?v=67 do precache), CDN gstatic
+     local em ../vendor/ primeiro (mesmo ?v=68 do precache), CDN gstatic
      só como reserva se o arquivo local faltar/falhar. ATENÇÃO: se a CSP
      da página não listar www.gstatic.com em script-src, o navegador
      bloqueia a reserva CDN e só o vendor funciona (ver relatório). */
   async function loadSdkPart(file, pronto) {
     if (pronto()) return;
     try {
-      await loadScript("../vendor/" + file + "?v=67");
+      await loadScript("../vendor/" + file + "?v=68");
       if (pronto()) return;
       throw { code: "local/sdk-missing" };
     } catch (eVendor) {
@@ -219,6 +222,9 @@
      normalizado (só itens hex de 64). Sem hashes, fallback legado em
      claro (coupleEmails: fixtures de teste e rollback). Posições são
      preservadas para o papel bater com a ordem da config. */
+  /* v68: aceita hash OU claro (transição: a config voltou a trazer
+     coupleEmails junto dos hashes). Hash é conferido primeiro; se não
+     bater, tenta a lista em claro. Posição continua sendo o papel. */
   function coupleIndex(email) {
     var e = normEmail(email);
     if (!e) return -1;
@@ -229,7 +235,6 @@
         var x = String(hashes[i] || "").trim().toLowerCase();
         if (/^[0-9a-f]{64}$/.test(x) && x === h) return i;
       }
-      return -1;
     }
     var list = Array.isArray(cfg.coupleEmails) ? cfg.coupleEmails : [];
     for (var k = 0; k < list.length; k++) {
@@ -852,16 +857,18 @@
         await loadSdk();
         if (!ensureAuthSync()) throw { code: "auth/internal-error" };
       }
-      try { await auth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL); } catch (e) {}
+      /* v68: setPersistence e enablePersistence são DISPARADOS aqui
+         (nesta ordem, antes de qualquer uso do Firestore), mas o
+         onAuthStateChanged é registrado logo em seguida, SEM esperar por
+         eles. Antes, no iPhone com IndexedDB lento, a sessão só era
+         conferida depois de até 6 s de espera — o gate parecia morto. */
+      var persAuth = Promise.resolve();
+      try { persAuth = Promise.resolve(auth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL)).catch(function () {}); } catch (e) {}
       /* v57: no WebKit (iPhone) o IndexedDB às vezes trava e enablePersistence
          nunca responde; sem limite de tempo o login nem aparecia. Segue sem
          cache offline do Firestore se demorar (a fila pendingSync continua). */
-      try {
-        var pers = db.enablePersistence({ synchronizeTabs: true }).catch(function () {});
-        await Promise.race([pers, new Promise(function (r) { setTimeout(r, 6000); })]);
-      } catch (e) {}
-      handleRedirectReturn();
-      tryCompleteEmailLinkOnLoad();
+      var pers = Promise.resolve();
+      try { pers = Promise.resolve(db.enablePersistence({ synchronizeTabs: true })).catch(function () {}); } catch (e) {}
       auth.onAuthStateChanged(function (u) {
         /* v62 (F2-01): toda mudança de sessão começa uma geração nova.
            Sair/trocar invalida qualquer getIdTokenResult/refresh/listen/
@@ -944,6 +951,11 @@
           travarGate("⚠️ Não consegui confirmar sua sessão" + (code ? " (código: " + code + ")" : "") + ". Toque em Trocar de conta e entre de novo para abrir a galeria.", "⚠️ Sessão não confirmada");
         });
       });
+      /* Volta de redirect e link do e-mail continuam depois da
+         persistência (com o mesmo limite de 6 s de antes). */
+      try { await Promise.race([Promise.all([persAuth, pers]), new Promise(function (r) { setTimeout(r, 6000); })]); } catch (e) {}
+      handleRedirectReturn();
+      tryCompleteEmailLinkOnLoad();
       window.addEventListener("online", function () {
         blockedRetried = false; // v61: reconectou, bloqueados tentam uma vez
         /* v62: reconectar revalida antes de sincronizar — sessão que
@@ -1018,7 +1030,11 @@
   function startLoginAttempt(kind, waitText) {
     if (framed()) return; // v67: sem popup de login dentro de frame alheio
     saindo = false; // entrar de novo, por vontade da pessoa
-    if ((loggingIn || switching) && Date.now() - loginStartedAt < LOGIN_STALE_MS) return;
+    if ((loggingIn || switching) && Date.now() - loginStartedAt < LOGIN_STALE_MS) {
+      /* v68: toque durante a tentativa não fica mudo */
+      status("⏳ A janela do Google já está aberta: conclua lá (ou feche e toque de novo em instantes). Se ela não apareceu, use “Entrar pelo e-mail”.", "🔐 Entrando");
+      return;
+    }
     if (!configured) {
       status("⏳ Ainda falta a configuração do Firebase.", "⏳ Sincronização aguarda configuração");
       return;

@@ -2868,6 +2868,45 @@ window.addEventListener("online", () => {
   if (window.GaleriaSync) GaleriaSync.flush();
   maybeLoadOlderPhotos();
 });
+const AUTOCURA_KEY = "galeria-autocura-v68";
+function cacheMisto() {
+  const cfg = window.GALERIA_FIREBASE || {};
+  const temHashes = Array.isArray(cfg.coupleEmailHashes) && cfg.coupleEmailHashes.length > 0;
+  return temHashes && !!window.GaleriaSync && typeof window.GaleriaSync.coupleRole !== "function";
+}
+async function autoCuraCacheMisto() {
+  if (window.__galeriaFramed || !cacheMisto() || !navigator.onLine) return false;
+  try { if (localStorage.getItem(AUTOCURA_KEY)) return false; localStorage.setItem(AUTOCURA_KEY, String(Date.now())); }
+  catch (e) { return false; } // sem localStorage não dá para garantir "uma vez só": não arrisca laço
+  const gateMsg = $("gateMsg");
+  if (gateMsg) gateMsg.textContent = "Atualizando o app… suas fotos e textos ficam guardados. 🌻";
+  try {
+    if ("caches" in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter((k) => k.startsWith("galeria-lenara-")).map((k) => caches.delete(k)));
+    }
+  } catch (e) {}
+  try {
+    const srcs = [...document.scripts].map((s) => s.src).filter((u) => /firebase-(?:config|sync)\.js|app\.js/.test(u || ""));
+    await Promise.all(srcs.map((u) => fetch(u, { cache: "reload" }).catch(() => {})));
+  } catch (e) {}
+  location.reload();
+  return true;
+}
+/* v68: handlers do gate nunca ficam mudos. Se o firebase-sync.js não
+   carregou (cache velho, rede, bloqueio), o toque explica o que houve e
+   aponta o "Atualizar app" em vez de não fazer nada. */
+function semSyncAviso() {
+  const msg = "⚠️ O login ainda não carregou neste aparelho (app desatualizado ou sem internet). Toque em “Atualizar app (corrige tela antiga)” aqui embaixo; suas fotos e textos locais ficam guardados.";
+  const gateMsg = $("gateMsg");
+  if (gateMsg) gateMsg.textContent = msg;
+  try { syncStatus(msg, "⚠️ Login não carregou"); } catch (e) {}
+}
+function comSync(fn) {
+  if (window.GaleriaSync && typeof GaleriaSync[fn] === "function") return true;
+  semSyncAviso();
+  return false;
+}
 function syncStatus(text, seal) {
   const gateMsg = $("gateMsg");
   if (gateMsg && !authorized) gateMsg.textContent = text;
@@ -3602,24 +3641,24 @@ function bind() {
     sendChat(text);
   });
   $("googleLoginBtn").addEventListener("click", () => {
-    if (window.GaleriaSync) GaleriaSync.login();
+    if (comSync("login")) GaleriaSync.login();
   });
   $("gateLoginBtn").addEventListener("click", () => {
     const gateMsg = $("gateMsg");
     if (gateMsg) gateMsg.textContent = "Abrindo o login do Google…";
-    if (window.GaleriaSync) GaleriaSync.login();
+    if (comSync("login")) GaleriaSync.login();
   });
   const logoutAccount = () => {
     if (!confirm("Sair da conta? Você voltará para a tela de login.")) return;
     closeProfile();
-    if (window.GaleriaSync) GaleriaSync.logout();
+    if (comSync("logout")) GaleriaSync.logout();
   };
   $("googleLogoutBtn").addEventListener("click", logoutAccount);
   const switchAccount = () => {
     closeProfile();
     const gateMsg = $("gateMsg");
     if (gateMsg) gateMsg.textContent = "Escolha o e-mail certo…";
-    if (window.GaleriaSync) GaleriaSync.switchAccount();
+    if (comSync("switchAccount")) GaleriaSync.switchAccount();
   };
   $("gateSwitchBtn").addEventListener("click", switchAccount);
   $("googleSwitchBtn").addEventListener("click", switchAccount);
@@ -3637,12 +3676,12 @@ function bind() {
     }
   });
   $("gateLogoutBtn").addEventListener("click", () => {
-    if (window.GaleriaSync) GaleriaSync.logout();
+    if (comSync("logout")) GaleriaSync.logout();
   });
   const emailLinkBtn = $("gateEmailLinkBtn");
   if (emailLinkBtn) emailLinkBtn.addEventListener("click", () => {
     const input = $("gateEmailInput");
-    if (window.GaleriaSync) GaleriaSync.emailLink(input ? input.value : "");
+    if (comSync("emailLink")) GaleriaSync.emailLink(input ? input.value : "");
   });
   const emailInput = $("gateEmailInput");
   if (emailInput) emailInput.addEventListener("keydown", (e) => {
@@ -4056,6 +4095,12 @@ function setupPullRefresh() {
   /* v67: dentro de frame (outra página embutindo a galeria) não inicia
      login/sync — o gate segue travado e o inline do <head> troca o body
      pela mensagem anti-frame. */
+  /* v68: auto-cura da mistura de cache (config nova só com hashes +
+     firebase-sync.js antigo, sem coupleRole). Uma vez por versão, com
+     internet: apaga só os caches do service worker, rebusca os scripts
+     ignorando o cache HTTP e recarrega. IndexedDB (fotos/textos) e a
+     sessão de login NÃO são tocados. */
+  if (await autoCuraCacheMisto()) return;
   if (window.GaleriaSync && !window.__galeriaFramed) GaleriaSync.init({
     getItems: () => items,
     saveItem: (item) => idbPut(item),
@@ -4439,7 +4484,7 @@ function cfgAction(action) {
   else if (action === "appearance") expand("cfgAppearance");
   else if (action === "poesia") { closeCfg(); setView("home"); window.scrollTo({ top: 0, behavior: "smooth" }); }
   else if (action === "privacy") expand("cfgPrivacy");
-  else if (action === "switch") { if (window.GaleriaSync) GaleriaSync.switchAccount(); }
+  else if (action === "switch") { if (comSync("switchAccount")) GaleriaSync.switchAccount(); }
   else if (action === "update") {
     if (confirm("Atualizar o app? Você sai da conta e entra de novo. Fotos e textos locais NÃO são apagados.")) updateApp();
   }
@@ -4449,7 +4494,7 @@ function cfgAction(action) {
       (pending ? " " + pending + " item(ns) aguardando sincronizar sobem no próximo login." : "") +
       " Fotos e textos NÃO são apagados.")) return;
     closeCfg();
-    if (window.GaleriaSync) GaleriaSync.logout();
+    if (comSync("logout")) GaleriaSync.logout();
   }
 }
 document.addEventListener("DOMContentLoaded", () => {
@@ -5356,7 +5401,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=67",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=68",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

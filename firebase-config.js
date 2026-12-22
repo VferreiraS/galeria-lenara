@@ -26,14 +26,25 @@ window.GALERIA_FIREBASE = {
        com emulador + migração (frente própria).
      - authorEmail continua gravado em claro nos documentos do chat,
        por compatibilidade com as regras.
-     Rollback: coupleEmails (em claro) ainda é aceito por coupleOk
-     quando coupleEmailHashes estiver ausente/vazio.
+     v68: coupleEmails (em claro) voltou junto dos hashes (ver abaixo);
+     coupleOk aceita qualquer um dos dois.
      apiKey e demais campos são identificadores públicos do app web
      Firebase (normais no cliente); removê-los quebraria o login. */
   /* Notificação por e-mail ligada: URL pública do Web App do
      Apps Script (apps-script/Code.gs). Sem senha; o script valida
      o token do Firebase e só avisa a outra pessoa do casal. */
   notifyEmailUrl: "https://script.google.com/macros/s/AKfycbxWUxKd-qykA62WpZXL62bVcif8KM87sp6FD5mEnyXd2-P_ildeI0u3JCiOThenkc-v/exec",
+  /* v68 (correção urgente do login pós-v67): coupleEmails em claro
+     VOLTA, ALÉM dos hashes, por compatibilidade de transição. Aparelho
+     com firebase-sync.js antigo em cache (que só lê coupleEmails) junto
+     com esta config nova recusava o e-mail do casal. coupleIndex() aceita
+     hash OU claro. Não é trava: a trava real é Firebase Auth +
+     firestore.rules (que já têm estes e-mails em claro). Mesma ordem:
+     0 = Vitor, 1 = Lenara. */
+  coupleEmails: [
+    "vitorhugoferreirasilva820@gmail.com",
+    "santoslenara71@gmail.com"
+  ],
   coupleEmailHashes: [
     "277a30cb923503003d6537222e237767b99c8bc9fc798bf14d0dd063e7343869",
     "fa74358b08c0b3bdfa618d435d7b89c1c79c3d332e57627577f0facaa202c620"
