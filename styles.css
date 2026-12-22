@@ -2388,3 +2388,43 @@ body.locked .auth-gate .auth-card { backdrop-filter: blur(5px) saturate(170%); -
    ícone quebrado; a caixa segue reservada por --ar/width/height e o alt
    continua para o leitor de tela. */
 img.mem-off{color:transparent;font-size:0;background:rgba(127,127,127,.08)}
+/* v70: vídeo — capa + ▶ + duração; toca inline só ao tocar (um por vez).
+   Alvo do ▶ ≥ 44px; contraste do selo de duração em fundo escuro. */
+.video-box{position:relative;width:100%;height:100%;background:#0d1a36;cursor:pointer;overflow:hidden}
+.video-box .video-poster,.video-box video{width:100%;height:100%;object-fit:cover;display:block;background:#0d1a36}
+.video-box video{position:absolute;inset:0;object-fit:contain}
+#gallery.feed .post-media-video,.post-media-video{aspect-ratio:var(--ar,4/5)}
+.video-play{position:absolute;top:50%;left:50%;width:64px;height:64px;min-width:44px;min-height:44px;margin:-32px 0 0 -32px;border:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:26px;line-height:64px;padding:0 0 0 4px;cursor:pointer;box-shadow:0 4px 18px rgba(0,0,0,.35)}
+.video-play:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+.video-box.playing .video-play{opacity:0;pointer-events:none}
+.video-duration{position:absolute;right:10px;bottom:10px;background:rgba(0,0,0,.65);color:#fff;border-radius:8px;padding:2px 8px;font-size:13px;font-weight:800;pointer-events:none}
+.video-status{position:absolute;left:10px;bottom:10px;max-width:calc(100% - 90px);background:rgba(0,0,0,.65);color:#fff;border-radius:8px;padding:2px 8px;font-size:13px;pointer-events:none}
+.video-status[hidden]{display:none}
+.carousel-slide-video{position:relative}
+.thumb-play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:34px;height:34px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:14px;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.ig-hl-ring{position:relative}
+.ig-hl-ring .thumb-play{width:24px;height:24px;font-size:11px;border:0;background:rgba(0,0,0,.55)}
+.thumb-dur{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.65);color:#fff;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:800;pointer-events:none}
+.preview-tile{position:relative;flex:0 0 auto}
+.preview-tile img{display:block}
+.preview-play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:28px;height:28px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.preview-dur{position:absolute;left:5px;bottom:5px;background:rgba(0,0,0,.65);color:#fff;border-radius:6px;padding:0 5px;font-size:11px;font-weight:800;pointer-events:none}
+.preview-remove{position:absolute;top:-8px;right:-8px;width:40px;height:40px;border:2px solid #fff;border-radius:50%;background:#14264c;color:#fff;font-size:15px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
+.preview-remove:disabled{opacity:.4;cursor:default}
+.preview-row{padding-top:18px;padding-right:10px}
+.publish-progress{margin:12px 0 4px;display:grid;gap:8px}
+.publish-progress[hidden]{display:none}
+.publish-progress p{margin:0;font-size:14px;line-height:1.4}
+.publish-progress progress{width:100%;height:10px;accent-color:var(--sun)}
+#lbVideo{display:block;max-width:100%;max-height:80dvh;width:100%;object-fit:contain;background:#000;border-radius:12px;margin:0 auto}
+#lbVideo[hidden]{display:none}
+.lb-video-status{color:#fff8e6;margin:8px 0 0;font-size:14px}
+#chatVideo{max-width:100%;max-height:82dvh;border-radius:14px;background:#000}
+#chatVideo[hidden],.chat-photo-viewer img[hidden]{display:none}
+.chat-video-btn{position:relative;min-width:120px;min-height:90px;background:#0d1a36;border-radius:14px}
+.chat-video-play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:48px;height:48px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:20px;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.chat-video-dur{position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,.65);color:#fff;border-radius:6px;padding:1px 6px;font-size:12px;font-weight:800;pointer-events:none}
+.story-video-status{position:absolute;left:50%;bottom:18%;transform:translateX(-50%);margin:0;background:rgba(0,0,0,.6);color:#fff;border-radius:10px;padding:6px 12px;font-size:14px;max-width:90%;text-align:center}
+.sheet-choices:has(> :nth-child(4)){grid-template-columns:repeat(3,1fr)}
+@media (max-width:360px){.sheet-choices:has(> :nth-child(4)){grid-template-columns:1fr 1fr}}
+@media (prefers-reduced-motion:reduce){.video-play{transition:none;box-shadow:none}}

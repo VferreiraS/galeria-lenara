@@ -2,8 +2,9 @@
    Auth Google + Firestore (photos, chat — coleções liberadas nas regras publicadas), onSnapshot em
    tempo real e fila offline (pendingSync) que reenvia sozinha ao voltar
    a conexão. SEM Storage (exigiria Blaze): fotos e stories de foto vão
-   comprimidos (até ~900 KB) dentro do documento do Firestore; story de
-   vídeo fica só neste aparelho.
+   comprimidos (até ~900 KB) dentro do documento do Firestore.
+   v70: vídeo (feed, story e chat, até 60 s / ~12 MB) vai em pedaços
+   base64 na subcoleção chunks do próprio item; download sob demanda.
    v61 (frente sync): item recusado não trava a fila (fica "blocked" e os
    próximos seguem); exclusão (tombstone) vence edição offline; listener
    photos paginado (limit 300 + loadOlderPhotos); token sem rede abre o
@@ -126,14 +127,14 @@
     });
   }
   /* v61: contrato com a frente do HTML/SW — SDK compat 10.12.2 vendor
-     local em ../vendor/ primeiro (mesmo ?v=69 do precache), CDN gstatic
+     local em ../vendor/ primeiro (mesmo ?v=70 do precache), CDN gstatic
      só como reserva se o arquivo local faltar/falhar. ATENÇÃO: se a CSP
      da página não listar www.gstatic.com em script-src, o navegador
      bloqueia a reserva CDN e só o vendor funciona (ver relatório). */
   async function loadSdkPart(file, pronto) {
     if (pronto()) return;
     try {
-      await loadScript("../vendor/" + file + "?v=69");
+      await loadScript("../vendor/" + file + "?v=70");
       if (pronto()) return;
       throw { code: "local/sdk-missing" };
     } catch (eVendor) {
@@ -355,7 +356,9 @@
      "deleted","mediaType","lat","lng","expiresAt","createdAt","updatedAt","thumb","targetId","readBy","seenAt",
      "dataUrl","mime","bio","spotifyUrl","spotifyTitle","musicIdx","archived","hideLikes","commentsOff","pinned","pinnedAt","carouselId","carouselIndex","replyTo","replyText","replyAuthor","kind","durationMs","fileName","fileSize",
      /* v60: vínculo da resposta e emoji da reação (sem eles o outro aparelho recebe um comentário solto ou uma reação vazia) */
-     "parentId","emoji"].forEach(function (k) {
+     "parentId","emoji",
+     /* v70: manifesto do vídeo (os bytes vão em photos|chat/{id}/chunks/NNNN) */
+     "videoChunks","videoReady"].forEach(function (k) {
        if (item[k] !== undefined) out[k] = item[k];
      });
     if (out.mime !== undefined) out.mime = normalizeMime(out.mime);
@@ -415,6 +418,19 @@
       data.place = ""; data.lat = null; data.lng = null; data.replyText = ""; data.bio = "";
       /* v60: tombstone de resposta/reação não guarda emoji nem vínculo na nuvem */
       data.emoji = ""; data.parentId = ""; data.replyAuthor = "";
+      /* v70: tombstone de vídeo limpa o manifesto e guarda SÓ o número de
+         pedaços (videoChunks), para qualquer aparelho conseguir limpar
+         os chunks depois. */
+      if (item.mediaType === "video" || item.videoChunks) {
+        data.videoReady = false; data.mime = ""; data.fileName = ""; data.fileSize = 0; data.durationMs = 0;
+        data.videoChunks = item.videoChunks || item.videoUploaded || 0;
+      }
+    } else if (item.mediaType === "video") {
+      /* v70: vídeo nunca vai em dataUrl (só a capa em thumb). Aparelho que
+         ainda não tem o vídeo pronto na nuvem não manda videoReady/
+         videoChunks: um "false" velho não desvira o "true" de quem subiu. */
+      data.dataUrl = "";
+      if (!item.videoReady) { delete data.videoReady; delete data.videoChunks; }
     } else if (data.dataUrl && item.kind !== "audio" && item.mediaType !== "file") {
       data.dataUrl = await compressDataUrl(data.dataUrl);
     }
@@ -431,6 +447,154 @@
       err.code = "local/too-large"; throw err;
     }
     return data;
+  }
+  /* ---------------- v70: vídeo em pedaços (chunks) ----------------
+     Sem Storage (Blaze): o arquivo vai em base64 em documentos da
+     SUBCOLEÇÃO do item pai — photos/{id}/chunks/NNNN ou
+     chat/{id}/chunks/NNNN. As regras publicadas (photos|chat/{document=**})
+     já cobrem a subcoleção; coleção nova de topo seria negada.
+     Pedaço: até 800 mil caracteres base64 (600 mil bytes) por documento,
+     bem abaixo de 1 MiB; no máximo 20 pedaços (12 MB de arquivo).
+     Ordem: pedaços primeiro (retomável pelo progresso local
+     videoUploaded, que NÃO sincroniza), pai por último com
+     videoReady:true. Quem baixa confere índice, contagem e tamanho
+     total antes de tocar. Hash não é usado: a trava é login + regras. */
+  var VIDEO_CHUNK_CHARS = 800000;
+  var VIDEO_CHUNK_BYTES = VIDEO_CHUNK_CHARS / 4 * 3; // 600.000
+  var VIDEO_MAX_CHUNKS = 20;
+  var VIDEO_MAX_BYTES = VIDEO_CHUNK_BYTES * VIDEO_MAX_CHUNKS; // 12.000.000
+  var VIDEO_MIMES = ["video/mp4", "video/webm"];
+  var VIDEO_CHUNK_TIMEOUT_MS = 60000;
+  function chunkId(i) { return ("000" + i).slice(-4); }
+  function videoChunkCount(size) { return Math.ceil((size || 0) / VIDEO_CHUNK_BYTES); }
+  function erroVideo(code, msg, idx) {
+    var e = new Error(msg); e.code = code; if (idx !== undefined) e.idx = idx; return e;
+  }
+  /* Base64 de um pedaço do Blob (sem o prefixo data:). */
+  function pedacoVideoB64(blob, i) {
+    return new Promise(function (resolve, reject) {
+      var parte = blob.slice(i * VIDEO_CHUNK_BYTES, (i + 1) * VIDEO_CHUNK_BYTES);
+      var r = new FileReader();
+      r.onload = function () {
+        var s = String(r.result || ""), v = s.indexOf(",");
+        resolve(v >= 0 ? s.slice(v + 1) : "");
+      };
+      r.onerror = function () { reject(erroVideo("local/video-read", "não consegui ler o vídeo guardado")); };
+      r.readAsDataURL(parte);
+    });
+  }
+  function base64ParaBytes(b64) {
+    var bin = atob(b64), out = new Uint8Array(bin.length);
+    for (var k = 0; k < bin.length; k++) out[k] = bin.charCodeAt(k);
+    return out;
+  }
+  /* Manifesto remoto confiável antes de baixar um byte sequer. */
+  function videoManifestoOk(item) {
+    if (!item || item.mediaType !== "video" || item.deleted || item.videoReady !== true) return false;
+    var n = item.videoChunks, size = item.fileSize;
+    if (VIDEO_MIMES.indexOf(normalizeMime(item.mime)) === -1) return false;
+    if (typeof n !== "number" || Math.floor(n) !== n || n < 1 || n > VIDEO_MAX_CHUNKS) return false;
+    if (typeof size !== "number" || Math.floor(size) !== size || size < 1 || size > VIDEO_MAX_BYTES) return false;
+    return (n - 1) * VIDEO_CHUNK_BYTES < size && size <= n * VIDEO_CHUNK_BYTES;
+  }
+  /* Remonta o vídeo a partir dos documentos de chunk (qualquer ordem,
+     duplicado tolerado). Faltante/corrompido/tamanho errado = erro com
+     código e índice — nunca entrega vídeo quebrado em silêncio. */
+  function montarVideo(docs, total, fileSize, mime) {
+    mime = normalizeMime(mime);
+    if (VIDEO_MIMES.indexOf(mime) === -1) throw erroVideo("video/mime", "formato de vídeo não aceito");
+    if (!(total >= 1 && total <= VIDEO_MAX_CHUNKS)) throw erroVideo("video/manifesto", "número de pedaços inválido");
+    var porIdx = {};
+    (docs || []).forEach(function (d) {
+      if (!d || typeof d.idx !== "number" || d.id !== chunkId(d.idx)) return;
+      if (typeof d.data !== "string" || !d.data.length || d.data.length > VIDEO_CHUNK_CHARS || d.data.length % 4) return;
+      if (!porIdx[d.idx]) porIdx[d.idx] = d;
+    });
+    var partes = [], soma = 0;
+    for (var i = 0; i < total; i++) {
+      var d = porIdx[i];
+      if (!d) throw erroVideo("video/chunk-faltando", "falta o pedaço " + (i + 1) + " de " + total, i);
+      var bytes;
+      try { bytes = base64ParaBytes(d.data); }
+      catch (e) { throw erroVideo("video/chunk-corrompido", "pedaço " + (i + 1) + " corrompido", i); }
+      if (i < total - 1 && bytes.length !== VIDEO_CHUNK_BYTES)
+        throw erroVideo("video/chunk-corrompido", "pedaço " + (i + 1) + " com tamanho errado", i);
+      soma += bytes.length; partes.push(bytes);
+    }
+    if (soma !== fileSize) throw erroVideo("video/tamanho", "vídeo incompleto (" + soma + " de " + fileSize + " bytes)");
+    return new Blob(partes, { type: mime });
+  }
+  function comPrazoSync(p, ms) {
+    var t = null;
+    return Promise.race([p, new Promise(function (_, rej) {
+      t = setTimeout(function () { rej(erroVideo("deadline-exceeded", "a nuvem demorou demais")); }, ms);
+    })]).then(function (v) { clearTimeout(t); return v; }, function (e) { clearTimeout(t); throw e; });
+  }
+  function chunksRef(col, id) { return db.collection(col).doc(id).collection("chunks"); }
+  /* Sobe os pedaços que faltam (a partir de item.videoUploaded). Devolve
+     "ok" | "pausado" (item pequeno chegou na fila: cede a vez, mantém o
+     progresso) | "excluido" (apagado no meio) | "sessao" (sessão trocou). */
+  async function enviarChunksVideo(item, col, sessaoAtual, deveCeder) {
+    var total = videoChunkCount(item.blob && item.blob.size);
+    if (total < 1 || total > VIDEO_MAX_CHUNKS)
+      throw erroVideo("local/too-large", "vídeo maior que o limite (" + Math.round(VIDEO_MAX_BYTES / 1e6) + " MB)");
+    if (item.videoChunks !== total) { item.videoChunks = total; item.videoUploaded = 0; }
+    item.fileSize = item.blob.size;
+    var ref = chunksRef(col, item.id);
+    var inicio = Math.max(0, item.videoUploaded || 0);
+    for (var i = inicio; i < total; i++) {
+      if (!sessaoAtual()) return "sessao";
+      if (item.deleted) return "excluido";
+      /* pelo menos 1 pedaço por rodada (sempre avança), depois cede a vez */
+      if (i > inicio && deveCeder()) return "pausado";
+      var data = await pedacoVideoB64(item.blob, i);
+      await comPrazoSync(ref.doc(chunkId(i)).set({
+        id: chunkId(i), idx: i, data: data, author: item.author, createdAt: item.createdAt || Date.now()
+      }), VIDEO_CHUNK_TIMEOUT_MS);
+      if (!sessaoAtual()) return "sessao";
+      item.videoUploaded = i + 1;
+      await hooks.saveItem(item);
+    }
+    return item.deleted ? "excluido" : "ok";
+  }
+  /* Delete real dos pedaços (exclusão/expiração). Documento inexistente
+     é inofensivo (só conta na cota). Batch de até 20, bem abaixo de 500. */
+  async function apagarChunksVideo(col, id, n) {
+    n = Math.min(VIDEO_MAX_CHUNKS, Math.max(0, n || 0));
+    if (!n || !db) return 0;
+    var ref = chunksRef(col, id);
+    if (typeof db.batch === "function") {
+      var b = db.batch();
+      for (var i = 0; i < n; i++) b.delete(ref.doc(chunkId(i)));
+      await comPrazoSync(b.commit(), VIDEO_CHUNK_TIMEOUT_MS);
+    } else {
+      for (var j = 0; j < n; j++) await comPrazoSync(ref.doc(chunkId(j)).delete(), VIDEO_CHUNK_TIMEOUT_MS);
+    }
+    return n;
+  }
+  /* Download sob demanda (toque no ▶): pedaços em ordem, refs diretas
+     (sem query/listener), progresso honesto, remontagem validada. */
+  async function baixarVideo(item, onProgress) {
+    if (!configured || !db || !user || !geracaoAtual(authGen, authUid))
+      throw erroVideo("video/sem-sync", "entre com a conta do casal para baixar o vídeo");
+    if (!videoManifestoOk(item)) throw erroVideo("video/manifesto", "vídeo incompleto ou inválido na nuvem");
+    if (navigator.onLine === false) throw erroVideo("unavailable", "sem internet para baixar o vídeo");
+    var col = item.type === "chat" ? "chat" : "photos";
+    var ref = chunksRef(col, item.id), docs = [], total = item.videoChunks;
+    var gen = authGen, uid = authUid;
+    for (var i = 0; i < total; i++) {
+      if (onProgress) { try { onProgress(i, total); } catch (e) {} }
+      var snap = null;
+      for (var tentativa = 0; tentativa < 2 && !snap; tentativa++) {
+        try { snap = await comPrazoSync(ref.doc(chunkId(i)).get(), VIDEO_CHUNK_TIMEOUT_MS); }
+        catch (e) { if (tentativa) throw e; }
+      }
+      if (!geracaoAtual(gen, uid)) throw erroVideo("video/sessao", "a sessão trocou durante o download");
+      if (!snap || !snap.exists) throw erroVideo("video/chunk-faltando", "falta o pedaço " + (i + 1) + " de " + total, i);
+      docs.push(snap.data());
+    }
+    if (onProgress) { try { onProgress(total, total); } catch (e) {} }
+    return montarVideo(docs, total, item.fileSize, item.mime);
   }
   var retryTimer = null, blockedRetried = false;
   function ehTemporario(code) {
@@ -455,7 +619,8 @@
       "resource-exhausted": "A nuvem pediu uma pausa (limite temporário) — tento de novo em alguns minutos.",
       "invalid-argument": "Um item ficou grande demais para sincronizar e está guardado neste aparelho.",
       "local/too-large": "Um item ficou grande demais para sincronizar (limite de ~1 MB) e está guardado neste aparelho.",
-      "local/decode": "Não consegui ler uma foto guardada neste aparelho para sincronizar."
+      "local/decode": "Não consegui ler uma foto guardada neste aparelho para sincronizar.",
+      "local/video-read": "Não consegui ler um vídeo guardado neste aparelho para enviar."
     };
     var detalhe = " " + fila + " item(ns) na fila";
     if (bloqueados) detalhe += ", " + bloqueados + " bloqueado(s) aguardando correção ou novo login (tenta de novo ao reabrir o app, reconectar ou editar o item)";
@@ -542,16 +707,31 @@
             (i.syncBlockedVer === undefined || i.syncBlockedVer === (i.updatedAt || 0))) return false;
         return (i.syncNextRetryAt || 0) <= agora;
       });
+      /* v70: vídeo com pedaços a subir é o item mais lento — vai por
+         último, para chat/foto/curtida não esperarem atrás dele. */
+      var sobeVideo = function (i) { return i.mediaType === "video" && !i.deleted && !!i.blob && !i.videoReady; };
+      devidos.sort(function (a, b) { return (sobeVideo(a) ? 1 : 0) - (sobeVideo(b) ? 1 : 0); });
       for (var n = 0; n < devidos.length; n++) {
         if (!sessaoAtual()) { sessaoTrocou = true; break; }
         var item = devidos[n];
         try {
-          if (item.mediaType === "video") {
-            item.pendingSync = false; item.localOnly = true;
-            await hooks.saveItem(item); continue;
-          }
           var col = item.type === "chat" ? "chat" : "photos";
           var ver = item.updatedAt;
+          /* v70 (antes: vídeo virava localOnly e nunca saía do aparelho):
+             pedaços primeiro, pai depois com videoReady:true. Legenda,
+             favorito e "visto" de vídeo já pronto NÃO reenviam pedaços. */
+          if (sobeVideo(item)) {
+            var lista = devidos;
+            var etapa = await enviarChunksVideo(item, col, sessaoAtual, function () {
+              return hooks.getItems().some(function (i) {
+                return i.pendingSync && i.mediaType !== "video" && lista.indexOf(i) === -1;
+              });
+            });
+            if (etapa === "sessao") { sessaoTrocou = true; break; }
+            if (etapa === "pausado") continue; // segue na fila sem erro; retoma do pedaço seguinte
+            if (etapa === "ok") item.videoReady = true;
+            /* "excluido": cai no ramo do tombstone abaixo (apaga os pedaços já enviados) */
+          }
           var data = await prepareForRemote(item);
           if (!sessaoAtual()) { sessaoTrocou = true; break; }
           if (item.type === "chat" && !item.authorEmail) data.authorEmail = user.email;
@@ -564,6 +744,13 @@
             data.updatedAt = Math.max(item.updatedAt || 0, Date.now());
             await ref.set(data, { merge: true });
             if (!sessaoAtual()) { sessaoTrocou = true; break; }
+            /* v70: tombstone primeiro, depois delete real dos pedaços. Se o
+               delete falhar, o item segue na fila (erro do item, não da
+               fila) e a limpeza é refeita na próxima rodada. */
+            if (item.mediaType === "video" || item.videoChunks) {
+              await apagarChunksVideo(col, item.id, item.videoChunks || item.videoUploaded || 0);
+              if (!sessaoAtual()) { sessaoTrocou = true; break; }
+            }
             if (item.updatedAt === ver) item.updatedAt = data.updatedAt;
           } else if (precisaConferirRemoto(item)) {
             var resultado = await enviarConferindoTombstone(ref, item, data);
@@ -578,6 +765,11 @@
               item.emoji = ""; item.parentId = ""; item.replyAuthor = "";
               item.syncAttempts = 0; item.syncLastErrorCode = ""; item.syncNextRetryAt = 0;
               item.syncState = ""; item.syncBlockedVer = 0;
+              if (item.mediaType === "video") {
+                /* v70: pedaços que este aparelho subiu não ficam órfãos */
+                try { await apagarChunksVideo(col, item.id, item.videoChunks || item.videoUploaded || 0); } catch (e) {}
+                item.blob = null; item.videoReady = false;
+              }
               exclusoesRespeitadas++;
               await hooks.saveItem(item);
               continue;
@@ -1265,7 +1457,11 @@
     },
     getIdToken: getIdTokenAutorizado,
     /* v67: papel pelo índice na lista de hashes (0 Vitor, 1 Lenara, "" fora) */
-    coupleRole: coupleRole
+    coupleRole: coupleRole,
+    /* v70: vídeo sob demanda (toque no ▶) e limites dos pedaços */
+    baixarVideo: baixarVideo,
+    videoManifestoOk: videoManifestoOk,
+    VIDEO: { CHUNK_CHARS: VIDEO_CHUNK_CHARS, CHUNK_BYTES: VIDEO_CHUNK_BYTES, MAX_CHUNKS: VIDEO_MAX_CHUNKS, MAX_BYTES: VIDEO_MAX_BYTES, MIMES: VIDEO_MIMES.slice() }
   };
   /* v62: gancho mínimo de teste (funções puras, sem dado nenhum) para
      quality-tests/v62-gate.spec.mjs provar a classificação de erro de
@@ -1275,6 +1471,9 @@
     decisaoErroToken: decisaoErroToken,
     geracao: function () { return { gen: authGen, uid: authUid }; },
     /* v67: v67-p2p3.spec.mjs prova hash/casal/papel com config fixture */
-    coupleOk: coupleOk, coupleRole: coupleRole, sha256Hex: sha256Hex
+    coupleOk: coupleOk, coupleRole: coupleRole, sha256Hex: sha256Hex,
+    /* v70: v70-video.spec.mjs prova fatiar/remontar sem Firebase */
+    pedacoVideoB64: pedacoVideoB64, montarVideo: montarVideo, chunkId: chunkId,
+    videoChunkCount: videoChunkCount, videoManifestoOk: videoManifestoOk
   };
 })();

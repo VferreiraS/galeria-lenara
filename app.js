@@ -279,6 +279,11 @@ async function photoToDataUrls(file) {
 }
 function mensagemErroPublicar(e, idx, total, file) {
   const code = String((e && (e.code || e.name)) || "desconhecido");
+  /* v70: vídeo tem mensagens próprias (limite, conversão, cancelado) */
+  if (file && isVideoFile(file)) {
+    if (code === "local/video-long") return e.message + " (código: " + code + ")";
+    return (total > 1 ? "Vídeo " + (idx + 1) + " de " + total + ": " : "") + mensagemErroVideo(e);
+  }
   const foto = total > 1 ? " a foto " + (idx + 1) + " de " + total : " a foto";
   const heic = file && /heic|heif/i.test((file.type || "") + " " + (file.name || ""));
   let msg;
@@ -296,6 +301,9 @@ function mensagemErroPublicar(e, idx, total, file) {
   return msg + " (código: " + code + ")";
 }
 function mediaSrc(item) {
+  /* v70: vídeo NUNCA vai para <img> — aqui só a capa (thumb); o arquivo
+     toca por videoSrc() num <video>. */
+  if (item.mediaType === "video") return safeImgUrl(item.thumb);
   const d = safeImgUrl(item.dataUrl); if (d) return d;
   if (item.blob) { if (!item._objUrl) item._objUrl = URL.createObjectURL(item.blob); return item._objUrl; }
   return safeImgUrl(item.thumb);
@@ -379,6 +387,354 @@ function syncRetryBadge(list) {
   return b;
 }
 
+/* ---------------- v70: vídeo (feed, story e chat) ----------------
+   Limite honesto: até 60 s e arquivo final até ~12 MB (20 pedaços de
+   600 mil bytes, ver firebase-sync.js). MP4/WebM dentro do limite sobe
+   ORIGINAL (qualidade máxima); maior, .mov/HEVC ou outro formato é
+   convertido no aparelho (canvas ≤1280 px + MediaRecorder, em tempo
+   real: leva o tempo do vídeo). Capa (thumb JPEG ≤60 mil) é o que
+   feed/grade/story/chat mostram — o vídeo só baixa quando tocam ▶. */
+const VIDEO_MAX_MS = 60000;
+const VIDEO_CHUNK_BYTES = 600000; // = firebase-sync.js (spec v70 confere)
+const VIDEO_MAX_CHUNKS = 20;
+const VIDEO_MAX_BYTES = VIDEO_CHUNK_BYTES * VIDEO_MAX_CHUNKS; // 12.000.000
+const VIDEO_TARGET_BYTES = 10 * 1000 * 1000; // alvo da conversão (folga p/ o encoder)
+const VIDEO_MAX_SIDE = 1280;
+const VIDEO_LIMIT_TEXT = "até 60 segundos e ~12 MB";
+const VIDEO_EXT = /\.(mp4|m4v|mov|qt|webm|3gp)$/i;
+const isVideoFile = (f) => !!f && ((f.type || "").startsWith("video/") || VIDEO_EXT.test(f.name || ""));
+function fmtDur(ms) {
+  const s = Math.max(0, Math.round((ms || 0) / 1000));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+function durFalada(ms) {
+  const s = Math.max(1, Math.round((ms || 0) / 1000));
+  return s < 60 ? s + (s === 1 ? " segundo" : " segundos") : Math.floor(s / 60) + " min " + (s % 60) + " s";
+}
+/* Fonte tocável: só o blob local (original de quem postou ou baixado). */
+/* URL blob: guardada fora do item (Map) para nunca ir ao IndexedDB —
+   depois de recarregar, uma blob: antiga não vale mais. */
+const videoObjUrls = new Map();
+function videoSrc(item) {
+  if (!item || !item.blob) return "";
+  const atual = videoObjUrls.get(item.id);
+  if (atual && atual.blob === item.blob) return atual.url;
+  if (atual) { try { URL.revokeObjectURL(atual.url); } catch (e) {} }
+  const url = URL.createObjectURL(item.blob);
+  videoObjUrls.set(item.id, { blob: item.blob, url });
+  return url;
+}
+function soltarObjUrl(item) {
+  const atual = item && videoObjUrls.get(item.id);
+  if (atual) { try { URL.revokeObjectURL(atual.url); } catch (e) {} videoObjUrls.delete(item.id); }
+}
+function esperarEvento(el, ok, ms, iniciar) {
+  return new Promise((resolve, reject) => {
+    let t = null;
+    const fim = (fn, v) => { clearTimeout(t); el.removeEventListener(ok, onOk); el.removeEventListener("error", onErr); fn(v); };
+    const onOk = () => fim(resolve);
+    const onErr = () => fim(reject, erroLocal("local/video-decode", "vídeo ilegível neste aparelho"));
+    el.addEventListener(ok, onOk); el.addEventListener("error", onErr);
+    t = setTimeout(() => fim(reject, erroLocal("local/video-decode", "vídeo não abriu a tempo")), ms);
+    if (iniciar) iniciar();
+  });
+}
+async function irParaQuadro(v, t) {
+  if (Math.abs(v.currentTime - t) > 0.01) await esperarEvento(v, "seeked", 8000, () => { v.currentTime = t; });
+  /* sem esperar o quadro ser apresentado, a capa sai preta no iOS */
+  if (v.requestVideoFrameCallback) {
+    await new Promise((res) => { const to = setTimeout(res, 350); v.requestVideoFrameCallback(() => { clearTimeout(to); res(); }); });
+  }
+}
+function quadroDoVideo(v, maxSide) {
+  const w = v.videoWidth, h = v.videoHeight;
+  if (!w || !h) throw erroLocal("local/video-decode", "vídeo sem imagem");
+  const scale = Math.min(1, maxSide / Math.max(w, h));
+  const c = document.createElement("canvas");
+  c.width = Math.max(2, Math.round(w * scale)); c.height = Math.max(2, Math.round(h * scale));
+  const ctx = c.getContext("2d");
+  if (!ctx) { freeCanvas(c); throw erroLocal("local/canvas", "canvas indisponível"); }
+  ctx.fillStyle = "#0d1a36"; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(v, 0, 0, c.width, c.height); // orientação de exibição (rotação já aplicada)
+  return c;
+}
+function luminanciaMedia(c) {
+  try {
+    const ctx = c.getContext("2d"), { data } = ctx.getImageData(0, 0, c.width, c.height);
+    let soma = 0, n = 0;
+    for (let i = 0; i < data.length; i += 4 * 16) { soma += data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114; n++; }
+    return n ? soma / n : 0;
+  } catch (e) { return 255; }
+}
+/* Capa: quadro em ~0,5–1 s; quadro quase preto tenta 25% e 50% da duração. */
+async function capaDoVideo(v, durS) {
+  const tempos = [Math.min(0.8, durS / 2), durS * 0.25, durS * 0.5].map((t) => Math.max(0, Math.min(t, Math.max(0, durS - 0.05))));
+  let melhor = null;
+  for (const t of tempos) {
+    try { await irParaQuadro(v, t); } catch (e) { continue; }
+    const c = quadroDoVideo(v, 480);
+    const lum = luminanciaMedia(c);
+    if (!melhor || lum > melhor.lum) { if (melhor) freeCanvas(melhor.c); melhor = { c, lum }; } else freeCanvas(c);
+    if (lum > 18) break;
+  }
+  if (!melhor) throw erroLocal("local/video-decode", "não consegui tirar a capa do vídeo");
+  try {
+    for (const [side, q] of [[480, 0.8], [360, 0.72], [240, 0.6]]) {
+      let c = melhor.c;
+      if (side < 480) { c = document.createElement("canvas"); const s = side / Math.max(melhor.c.width, melhor.c.height);
+        c.width = Math.max(2, Math.round(melhor.c.width * s)); c.height = Math.max(2, Math.round(melhor.c.height * s));
+        c.getContext("2d").drawImage(melhor.c, 0, 0, c.width, c.height); }
+      try { const out = canvasToJpeg(c, q); if (out.length <= THUMB_MAX_CHARS) return out; }
+      finally { if (c !== melhor.c) freeCanvas(c); }
+    }
+  } finally { freeCanvas(melhor.c); }
+  throw erroLocal("local/video-decode", "capa do vídeo grande demais");
+}
+/* Sonda: duração, dimensões e capa via <video> + canvas. Duração
+   Infinity (WebM do MediaRecorder) é resolvida com seek forçado. */
+async function sondarVideo(file) {
+  const url = URL.createObjectURL(file);
+  const v = document.createElement("video");
+  v.muted = true; v.playsInline = true; v.setAttribute("playsinline", ""); v.preload = "auto";
+  try {
+    await esperarEvento(v, "loadeddata", 15000, () => { v.src = url; });
+    let dur = v.duration;
+    if (!Number.isFinite(dur)) {
+      await new Promise((res) => {
+        const to = setTimeout(res, 4000);
+        const dc = () => { if (Number.isFinite(v.duration)) { clearTimeout(to); v.removeEventListener("durationchange", dc); res(); } };
+        v.addEventListener("durationchange", dc); v.currentTime = 1e101;
+      });
+      dur = v.duration;
+      try { await irParaQuadro(v, 0); } catch (e) {}
+    }
+    if (!Number.isFinite(dur) || dur <= 0) throw erroLocal("local/video-decode", "vídeo sem duração legível");
+    if (!v.videoWidth || !v.videoHeight) throw erroLocal("local/video-decode", "vídeo sem imagem");
+    const info = { durationMs: Math.round(dur * 1000), width: v.videoWidth, height: v.videoHeight, thumb: "" };
+    if (info.durationMs > VIDEO_MAX_MS + 500) return info; // recusado antes de gastar com capa
+    info.thumb = await capaDoVideo(v, dur);
+    return info;
+  } finally {
+    try { v.removeAttribute("src"); v.load(); } catch (e) {}
+    URL.revokeObjectURL(url);
+  }
+}
+/* Recusa honesta ANTES de gravar qualquer coisa (null = aceito). */
+function videoRecusado(file, info) {
+  if (!file || !file.size) return "Esse vídeo está vazio — nada foi publicado.";
+  if (info && info.durationMs > VIDEO_MAX_MS + 500)
+    return "Esse vídeo tem " + fmtDur(info.durationMs) + " — o limite é " + VIDEO_LIMIT_TEXT + ". Corte um pedaço no app de fotos e tente de novo 🌻 Nada foi publicado.";
+  return null;
+}
+function videoPassaDireto(file, info) {
+  const m = cleanMime(file.type);
+  return (m === "video/mp4" || m === "video/webm") && file.size <= VIDEO_MAX_BYTES && info.durationMs <= VIDEO_MAX_MS + 500;
+}
+function mimeGravador() {
+  if (!window.MediaRecorder || typeof MediaRecorder.isTypeSupported !== "function") return "";
+  return ["video/mp4;codecs=avc1.42E01F,mp4a.40.2", "video/mp4;codecs=avc1,mp4a.40.2", "video/mp4",
+    "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"]
+    .find((m) => { try { return MediaRecorder.isTypeSupported(m); } catch (e) { return false; } }) || "";
+}
+/* Conversão no aparelho (tempo real). Áudio por Web Audio sem ligar na
+   saída (o preparo não toca alto). Travou/cancelou/estourou = erro e
+   NADA é publicado; nunca sobe vídeo cortado. */
+async function converterVideo(file, info, onProgress, ctrl) {
+  const mime = mimeGravador();
+  const canvasOk = typeof HTMLCanvasElement !== "undefined" && "captureStream" in HTMLCanvasElement.prototype;
+  if (!mime || !canvasOk) throw erroLocal("local/video-convert", "este aparelho não converte vídeo");
+  const durS = info.durationMs / 1000;
+  const scale = Math.min(1, VIDEO_MAX_SIDE / Math.max(info.width, info.height));
+  const W = Math.max(2, Math.round(info.width * scale / 2) * 2), H = Math.max(2, Math.round(info.height * scale / 2) * 2);
+  const audioBps = durS <= 30 ? 96000 : 64000;
+  const videoBps = Math.round(Math.max(500000, Math.min(2500000, Math.min(2600000, VIDEO_TARGET_BYTES * 8 / Math.max(1, durS)) - audioBps)));
+  const url = URL.createObjectURL(file);
+  const v = document.createElement("video");
+  v.playsInline = true; v.setAttribute("playsinline", ""); v.preload = "auto";
+  const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  let ac = null, stream = null, rec = null, raf = 0, lock = null;
+  try {
+    await esperarEvento(v, "loadeddata", 15000, () => { v.src = url; });
+    stream = canvas.captureStream(30);
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      ac = new AC();
+      const dest = ac.createMediaStreamDestination();
+      ac.createMediaElementSource(v).connect(dest); // NÃO conecta em ac.destination
+      dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
+      if (ac.state === "suspended") await ac.resume().catch(() => {});
+    } catch (e) { v.muted = true; /* sem Web Audio: sai sem som, mas não toca alto */ }
+    try { if (navigator.wakeLock) lock = await navigator.wakeLock.request("screen"); } catch (e) {}
+    const partes = []; let bytes = 0;
+    rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: videoBps, audioBitsPerSecond: audioBps });
+    const parou = new Promise((resolve, reject) => {
+      rec.ondataavailable = (e) => {
+        if (e.data && e.data.size) { partes.push(e.data); bytes += e.data.size; }
+        if (bytes > VIDEO_MAX_BYTES && rec.state !== "inactive") { ctrl.erro = erroLocal("local/video-big", "vídeo convertido passou do limite"); rec.stop(); }
+      };
+      rec.onstop = () => resolve();
+      rec.onerror = () => reject(erroLocal("local/video-convert", "o gravador do aparelho falhou"));
+    });
+    const desenhar = () => {
+      try { ctx.drawImage(v, 0, 0, W, H); } catch (e) {}
+      if (onProgress) onProgress(Math.min(1, v.currentTime / Math.max(0.1, durS)));
+      if (rec && rec.state === "recording") raf = v.requestVideoFrameCallback ? v.requestVideoFrameCallback(desenhar) : requestAnimationFrame(desenhar);
+    };
+    let ultimo = -1, parado = 0;
+    const vigia = setInterval(() => {
+      if (ctrl.cancelado && !ctrl.erro) ctrl.erro = erroLocal("local/cancelled", "cancelado");
+      if (Math.abs(v.currentTime - ultimo) < 0.01 && !v.ended) parado += 500; else parado = 0;
+      ultimo = v.currentTime;
+      if (parado >= 4000 && !ctrl.erro) ctrl.erro = erroLocal("local/video-stall", "o preparo travou (app em segundo plano?)");
+      if (ctrl.erro && rec.state !== "inactive") rec.stop();
+    }, 500);
+    v.addEventListener("ended", () => { if (rec.state !== "inactive") rec.stop(); }, { once: true });
+    rec.start(1000);
+    desenhar();
+    try { await v.play(); } catch (e) {
+      v.muted = true; // autoplay com som barrado: ao menos a imagem
+      try { await v.play(); } catch (e2) { ctrl.erro = erroLocal("local/video-convert", "não consegui reproduzir o vídeo para converter"); rec.stop(); }
+    }
+    await parou;
+    clearInterval(vigia);
+    if (ctrl.erro) throw ctrl.erro;
+    const blob = new Blob(partes, { type: cleanMime(mime) });
+    if (!blob.size) throw erroLocal("local/video-convert", "conversão vazia");
+    if (blob.size > VIDEO_MAX_BYTES) throw erroLocal("local/video-big", "vídeo convertido passou do limite");
+    return { blob, mime: cleanMime(mime), converted: true };
+  } finally {
+    try { if (v.cancelVideoFrameCallback) v.cancelVideoFrameCallback(raf); else cancelAnimationFrame(raf); } catch (e) {}
+    try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) {}
+    try { if (stream) stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+    try { if (ac) ac.close(); } catch (e) {}
+    try { if (lock) lock.release(); } catch (e) {}
+    freeCanvas(canvas); URL.revokeObjectURL(url);
+  }
+}
+/* Original quando dá (qualidade máxima); senão converte. */
+async function prepararVideo(file, info, onProgress, ctrl) {
+  if (videoPassaDireto(file, info)) return { blob: file, mime: cleanMime(file.type), converted: false };
+  return converterVideo(file, info, onProgress, ctrl || {});
+}
+/* Campos do item de vídeo (manifesto + blob local, que não sincroniza). */
+function videoCampos(prep, info) {
+  return { mediaType: "video", dataUrl: "", thumb: info.thumb || "", mime: prep.mime,
+    durationMs: Math.min(VIDEO_MAX_MS, info.durationMs || 0), fileSize: prep.blob.size, fileName: "",
+    blob: prep.blob, videoChunks: Math.ceil(prep.blob.size / VIDEO_CHUNK_BYTES), videoReady: false, videoUploaded: 0 };
+}
+function mensagemErroVideo(e) {
+  const code = String((e && (e.code || e.name)) || "desconhecido");
+  const map = {
+    "local/video-decode": "Não consegui abrir esse vídeo neste aparelho (formato não suportado aqui). Tente outro arquivo ou grave de novo 🌻",
+    "local/video-convert": "Este aparelho não conseguiu converter o vídeo. Tente um MP4 de até 60 s e ~12 MB (no iPhone: Ajustes → Câmera → Formatos → Mais Compatível).",
+    "local/video-big": "Mesmo convertido, o vídeo passou de ~12 MB. Tente um vídeo mais curto.",
+    "local/video-stall": "O preparo do vídeo parou (app foi para segundo plano?). Deixe o app aberto nesta tela e tente de novo.",
+    "local/cancelled": "Cancelado — nada desse vídeo foi publicado.",
+    "local/too-large": "O vídeo passou do limite de " + VIDEO_LIMIT_TEXT + ".",
+    "QuotaExceededError": "O armazenamento deste aparelho está cheio, então não guardei o vídeo. Apague algo e tente de novo.",
+    "video/sem-sync": "Entre com a conta do casal para baixar este vídeo.",
+    "video/manifesto": "Este vídeo ainda não terminou de subir no outro aparelho (ou está incompleto). Tente mais tarde 🌻",
+    "video/chunk-faltando": "O vídeo não está inteiro na nuvem (pode ter sido apagado ou não terminou de subir).",
+    "video/chunk-corrompido": "Um pedaço do vídeo veio corrompido. Tente de novo.",
+    "video/tamanho": "O vídeo veio incompleto. Tente de novo.",
+    "unavailable": "Sem internet para baixar o vídeo agora. Tente quando reconectar.",
+  };
+  return (map[code] || "Algo falhou com o vídeo. Tente de novo.") + " (código: " + code + ")";
+}
+/* Download sob demanda: um por vez por item; guarda em item.blob no
+   IndexedDB (cache local) sem pôr na fila de sync. */
+const videoDownloads = new Map();
+function ensureVideoBlob(p, onProgress) {
+  const it = items.find((i) => i.id === p.id) || p;
+  if (it.blob) return Promise.resolve(it.blob);
+  if (!window.GaleriaSync || typeof GaleriaSync.baixarVideo !== "function")
+    return Promise.reject(erroLocal("video/sem-sync", "sem sincronização"));
+  if (!videoDownloads.has(it.id)) {
+    const job = GaleriaSync.baixarVideo(it, onProgress).then(async (blob) => {
+      if (it.deleted) throw erroLocal("video/chunk-faltando", "vídeo apagado");
+      it.blob = blob;
+      try { await idbPut(it); } catch (e) { /* toca da memória mesmo sem espaço */ }
+      return blob;
+    }).finally(() => videoDownloads.delete(it.id));
+    videoDownloads.set(it.id, job);
+  }
+  return videoDownloads.get(it.id);
+}
+/* Player inline do feed: um vídeo por vez, sem autoplay (economia de
+   dados/bateria). Pausa ao sair da tela, abrir modal, ocultar a aba ou
+   trocar de aba. */
+let videoAtual = null;
+function pausarVideos(exceto) {
+  document.querySelectorAll(".video-box video").forEach((v) => { if (v !== exceto && !v.paused) { try { v.pause(); } catch (e) {} } });
+  if (videoAtual && videoAtual !== exceto) videoAtual = null;
+}
+function pararVideoEm(root) {
+  if (!root || !root.querySelectorAll) return;
+  root.querySelectorAll(".video-box video").forEach((v) => {
+    try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) {}
+    if (vidIO) vidIO.unobserve(v.parentElement);
+    v.remove();
+  });
+}
+const vidIO = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => {
+  entries.forEach((e) => {
+    if (!e.target.isConnected) { vidIO.unobserve(e.target); return; }
+    if (e.intersectionRatio < 0.3) { const v = e.target.querySelector("video"); if (v && !v.paused) v.pause(); }
+  });
+}, { threshold: [0, 0.3] }) : null;
+function videoBox(p) {
+  const box = document.createElement("div"); box.className = "video-box";
+  const poster = document.createElement("img"); poster.className = "video-poster";
+  poster.decoding = "async"; poster.loading = "lazy"; poster.width = 1080; poster.height = 1350;
+  poster.alt = p.caption || "Capa do vídeo de " + (p.author || "Vitor e Lenara");
+  const capa = safeImgUrl(p.thumb); if (capa) poster.src = capa;
+  const play = document.createElement("button"); play.type = "button"; play.className = "video-play";
+  play.setAttribute("aria-label", "Tocar vídeo de " + (p.author || "Vitor e Lenara") + ", " + durFalada(p.durationMs));
+  const ico = document.createElement("span"); ico.setAttribute("aria-hidden", "true"); ico.textContent = "▶"; play.appendChild(ico);
+  const dur = document.createElement("span"); dur.className = "video-duration"; dur.setAttribute("aria-hidden", "true");
+  dur.textContent = fmtDur(p.durationMs);
+  const st = document.createElement("span"); st.className = "video-status"; st.setAttribute("aria-live", "polite"); st.hidden = true;
+  box.append(poster, play, dur, st);
+  box.addEventListener("click", (e) => { e.stopPropagation(); toggleBoxVideo(box, p); });
+  return box;
+}
+async function toggleBoxVideo(box, p) {
+  const play = box.querySelector(".video-play"), st = box.querySelector(".video-status");
+  let v = box.querySelector("video");
+  if (v && v.getAttribute("src")) {
+    if (v.paused) { pausarVideos(v); videoAtual = v; v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }); }
+    else v.pause();
+    return;
+  }
+  if (box.dataset.baixando) return;
+  box.dataset.baixando = "1";
+  st.hidden = false; st.textContent = "preparando vídeo…";
+  try {
+    const blob = await ensureVideoBlob(p, (i, n) => { st.textContent = "baixando vídeo… " + i + "/" + n; });
+    if (!box.isConnected || !blob) return;
+    const it = items.find((x) => x.id === p.id) || p;
+    v = document.createElement("video");
+    v.playsInline = true; v.setAttribute("playsinline", ""); v.setAttribute("webkit-playsinline", "");
+    v.preload = "auto"; v.controls = false;
+    const capa = safeImgUrl(p.thumb); if (capa) v.poster = capa;
+    v.setAttribute("aria-label", "Vídeo de " + (p.author || "Vitor e Lenara"));
+    v.addEventListener("play", () => { box.classList.add("playing"); play.setAttribute("aria-label", "Pausar vídeo"); });
+    v.addEventListener("pause", () => { box.classList.remove("playing"); play.setAttribute("aria-label", "Tocar vídeo de " + (p.author || "Vitor e Lenara") + ", " + durFalada(p.durationMs)); });
+    v.addEventListener("ended", () => { box.classList.remove("playing"); });
+    v.addEventListener("error", () => { st.hidden = false; st.textContent = "⚠️ este aparelho não tocou este vídeo (formato)."; box.classList.remove("playing"); });
+    v.src = videoSrc(it);
+    box.insertBefore(v, play);
+    if (vidIO) vidIO.observe(box);
+    st.hidden = true; st.textContent = "";
+    pausarVideos(v); videoAtual = v;
+    const amb = $("ambAudio"); if (amb && !amb.paused) amb.pause();
+    await v.play().catch(() => { v.muted = true; return v.play().catch(() => {}); });
+  } catch (e) {
+    st.hidden = false; st.textContent = "⚠️ " + mensagemErroVideo(e) + " Toque para tentar de novo.";
+  } finally { delete box.dataset.baixando; }
+}
+
 /* ---------------- Datas / filtros ---------------- */
 const MONTHS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 function parseDate(s) { const d = new Date((s || "") + "T12:00:00"); return isNaN(d) ? null : d; }
@@ -397,7 +753,8 @@ function timelineItems() {
       /* v57: a busca só filtra a aba Buscar (antes o feed da Home
          continuava filtrado depois de voltar) e ignora acentos */
       if (!search || view !== "search") return true;
-      return semAcento((i.caption || "") + " " + (i.text || "") + " " + (i.place || "") + " " + (i.author || ""))
+      return semAcento((i.caption || "") + " " + (i.text || "") + " " + (i.place || "") + " " + (i.author || "") +
+        (i.mediaType === "video" ? " video" : "")) // v70: buscar "vídeo" acha os vídeos
         .includes(semAcento(search));
     })
     .sort((a, b) => (!!b.pinned - !!a.pinned) || (b.pinnedAt || 0) - (a.pinnedAt || 0) ||
@@ -1013,6 +1370,9 @@ function feedIndex() {
    o texto ou a legenda mudam — sem redecodificar a imagem, sem
    salto de rolagem e sem matar o 🌻 do duplo toque. */
 function mediaSig(s) {
+  /* v70: vídeo assina pela capa/duração/prontidão, não pelo blob — baixar o
+     vídeo (blob chega) não pode recriar o card no meio do play. */
+  if (s.mediaType === "video") return s.id + ":v" + (s.durationMs || 0) + ":" + (s.thumb || "").length + ":" + (s.videoReady ? 1 : 0) + ":" + (syncBlocked(s) ? "!" : "") + ":" + (s.caption || "");
   return s.id + ":" + (s.dataUrl ? s.dataUrl.length : s.blob ? "b" + (s.blob.size || 0) : (s.srcUrl || s.thumb || "").length) + ":" + (s.thumb || "").length + ":" + (syncBlocked(s) ? "!" : "") + ":" + (s.caption || "");
 }
 function postSigs(p, thumb, idx) {
@@ -1095,7 +1455,8 @@ let showcaseFotos = [], showcaseFotoIdx = 0, showcaseTimer = null, showcaseChave
 function fotosBoasVindas() {
   if (!authorized) return [];
   const porAutor = { Vitor: [], Lenara: [] };
-  items.filter((i) => i && !i.deleted && i.type === "photo" &&
+  /* v70: vídeo fica fora do fundo (a capa é pequena e ficaria borrada) */
+  items.filter((i) => i && !i.deleted && i.type === "photo" && i.mediaType !== "video" &&
       (i.author === "Vitor" || i.author === "Lenara") && mediaSrc(i))
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
     .forEach((i) => porAutor[i.author].push(i));
@@ -1200,12 +1561,12 @@ function renderNow() {
     if (!el || el._sigB !== sigs.b || (!thumb && !patchCard(el, p, sigs))) {
       const novo = thumb ? (p.type === "text" ? textTile(p) : searchThumb(p)) : postCard(p);
       novo.dataset.key = key; novo._sigB = sigs.b; novo._sigH = sigs.h; novo._sigA = sigs.a;
-      if (el) { preserveCardState(el, novo); el.replaceWith(novo); memForget(el); }
+      if (el) { preserveCardState(el, novo); el.replaceWith(novo); memForget(el); pararVideoEm(el); } // v70: sem áudio órfão
       el = novo;
     }
     if (gallery.children[i] !== el) gallery.insertBefore(el, gallery.children[i] || null);
   });
-  [...gallery.children].forEach((el) => { if (!keep.has(el.dataset.key)) { el.remove(); memForget(el); } }); // v67: unobserve
+  [...gallery.children].forEach((el) => { if (!keep.has(el.dataset.key)) { el.remove(); memForget(el); pararVideoEm(el); } }); // v67: unobserve; v70: solta vídeo
   if (anchorKey) {
     const a = [...gallery.children].find((el) => el.dataset.key === anchorKey);
     const dy = a ? a.getBoundingClientRect().top - anchorTop : 0;
@@ -1288,6 +1649,15 @@ function searchThumb(p) {
   memWatch(img); // v67: grade segue miniatura, só com memória
   b.appendChild(img);
   if (p._slides && p._slides.length > 1) { const bd = document.createElement("span"); bd.className = "thumb-badge"; bd.textContent = "▦ " + p._slides.length; b.appendChild(bd); }
+  /* v70: vídeo na grade = capa + ▶ + duração (nada toca nem baixa aqui) */
+  const vid = (p._slides || [p]).find((s) => s.mediaType === "video");
+  if (vid) {
+    const pl = document.createElement("span"); pl.className = "thumb-play"; pl.setAttribute("aria-hidden", "true"); pl.textContent = "▶";
+    const du = document.createElement("span"); du.className = "thumb-dur"; du.setAttribute("aria-hidden", "true"); du.textContent = fmtDur(vid.durationMs);
+    b.append(pl, du);
+    b.setAttribute("aria-label", "Vídeo de " + (p.author || "Vitor e Lenara") + ", " + durFalada(vid.durationMs) + (p.caption ? ": " + p.caption : ""));
+    img.alt = "";
+  }
   b.addEventListener("click", () => openLightbox(p.id));
   return b;
 }
@@ -1328,6 +1698,14 @@ function postCard(p) {
     card.appendChild(body);
   } else if (p._slides && p._slides.length > 1) {
     card.appendChild(carouselEl(p));
+  } else if (p.mediaType === "video") {
+    /* v70: capa sempre; toque = baixar (se preciso) e play/pause aqui.
+       Sem duplo toque para curtir na superfície do vídeo (curtir no 🌻). */
+    const media = document.createElement("div"); media.className = "post-media post-media-video";
+    const box = videoBox(p);
+    feedAspect(media, box.querySelector(".video-poster"));
+    media.appendChild(box);
+    card.appendChild(media);
   } else {
     const media = document.createElement("div"); media.className = "post-media";
     const img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async";
@@ -1377,7 +1755,7 @@ function renderStories() {
       // story em vídeo não tem miniatura: <img> com blob de vídeo ficava quebrado
       const v = document.createElement("video");
       v.muted = true; v.playsInline = true; v.setAttribute("playsinline", ""); v.preload = "metadata";
-      v.setAttribute("aria-hidden", "true"); v.src = mediaSrc(latest) + (mediaSrc(latest) ? "#t=0.1" : "");
+      v.setAttribute("aria-hidden", "true"); v.src = videoSrc(latest) + (videoSrc(latest) ? "#t=0.1" : ""); // v70: story local antigo (sem capa)
       ring.appendChild(v);
     } else if (latest) {
       const img = document.createElement("img"); img.src = mediaThumbSrc(latest); img.alt = "";
@@ -1465,10 +1843,86 @@ function updateChatBadge() {
 /* ---------------- Publicar (foto / texto / story) ---------------- */
 let sheetGen = 0; // muda ao fechar: prévias async antigas não voltam
 let storyPreviewUrl = "";
+/* v70: metadados dos vídeos escolhidos (sonda) e miniaturas da prévia,
+   por arquivo; videoCtrl existe só enquanto um vídeo é preparado. */
+let pendingMeta = new Map(), pendingPrev = new Map(), storyMeta = null, videoCtrl = null;
 function revokeStoryPreview() {
   if (storyPreviewUrl) { try { URL.revokeObjectURL(storyPreviewUrl); } catch (e) {} storyPreviewUrl = ""; }
 }
+/* v70: prévia com ✕ remover (foto e vídeo) e, no vídeo, capa + ▶ + duração */
+function renderPreviewRow() {
+  const row = $("previewRow"); if (!row) return;
+  row.innerHTML = "";
+  row.hidden = !pendingFiles.length;
+  pendingFiles.forEach((f, i) => {
+    const video = isVideoFile(f);
+    const tile = document.createElement("div"); tile.className = "preview-tile" + (video ? " preview-video" : "");
+    const img = document.createElement("img");
+    const src = pendingPrev.get(f) || "";
+    img.alt = video ? "Capa do vídeo " + (i + 1) : "Prévia da foto " + (i + 1);
+    if (src) img.src = src; else { img.className = "preview-broken"; img.alt = (video ? "Vídeo" : "Foto") + " ilegível neste aparelho"; }
+    tile.appendChild(img);
+    if (video) {
+      const meta = pendingMeta.get(f) || {};
+      const pl = document.createElement("span"); pl.className = "preview-play"; pl.setAttribute("aria-hidden", "true"); pl.textContent = "▶";
+      const du = document.createElement("span"); du.className = "preview-dur"; du.setAttribute("aria-hidden", "true"); du.textContent = fmtDur(meta.durationMs);
+      tile.append(pl, du);
+    }
+    const rm = document.createElement("button"); rm.type = "button"; rm.className = "preview-remove";
+    rm.textContent = "✕"; rm.disabled = publishing;
+    rm.setAttribute("aria-label", "Remover " + (video ? "vídeo " : "foto ") + (i + 1));
+    rm.addEventListener("click", () => {
+      if (publishing) return;
+      pendingFiles = pendingFiles.filter((x) => x !== f);
+      pendingMeta.delete(f); pendingPrev.delete(f);
+      renderPreviewRow(); refreshPublishBtn();
+    });
+    tile.appendChild(rm);
+    row.appendChild(tile);
+  });
+  const note = $("previewNote");
+  if (note) {
+    const vids = pendingFiles.filter(isVideoFile);
+    if (!vids.length) { note.hidden = true; note.textContent = ""; }
+    else {
+      const totalMs = vids.reduce((s, f) => s + ((pendingMeta.get(f) || {}).durationMs || 0), 0);
+      const converte = vids.some((f) => pendingMeta.get(f) && !videoPassaDireto(f, pendingMeta.get(f)));
+      note.hidden = false;
+      note.textContent = "🎬 " + vids.length + (vids.length === 1 ? " vídeo · " : " vídeos · ") + fmtDur(totalMs) +
+        (converte ? " · será convertido aqui no aparelho (leva o tempo do vídeo; deixe o app aberto)" : " · vai o original, qualidade máxima");
+    }
+  }
+}
+function progressoPublicar(texto, frac) {
+  const box = $("publishProgress"); if (!box) return;
+  if (texto === null) { box.hidden = true; return; }
+  box.hidden = false;
+  $("publishProgressText").textContent = texto;
+  const bar = $("publishProgressBar");
+  if (frac === undefined || frac === null) bar.removeAttribute("value"); else bar.value = Math.round(frac * 100);
+}
+/* Preparo com progresso honesto (tempo decorrido/duração) + cancelar. */
+async function prepararComProgresso(f, info, idx, total) {
+  const pre = total > 1 ? "Vídeo " + (idx + 1) + " de " + total + " · " : "";
+  const direto = videoPassaDireto(f, info);
+  videoCtrl = { cancelado: false, erro: null };
+  const cancel = $("publishCancelBtn"); if (cancel) cancel.hidden = direto;
+  progressoPublicar(pre + (direto ? "guardando o vídeo original (qualidade máxima)…"
+    : "preparando… leva o tempo do vídeo (" + fmtDur(info.durationMs) + "), deixe o app aberto nesta tela"), direto ? null : 0);
+  let marco = -1;
+  try {
+    return await prepararVideo(f, info, (fr) => {
+      const pct = Math.round(fr * 100);
+      const bar = $("publishProgressBar"); if (bar) bar.value = pct;
+      if (Math.floor(pct / 25) !== marco) { // leitor de tela: só marcos de 25%
+        marco = Math.floor(pct / 25);
+        $("publishProgressText").textContent = pre + "preparando o vídeo… " + pct + "% — deixe o app aberto nesta tela";
+      }
+    }, videoCtrl);
+  } finally { videoCtrl = null; }
+}
 function openSheet(type) {
+  pausarVideos(); // v70
   if (type) setPublishType(type);
   const jaAberta = !$("publishSheet").hidden;
   $("sheetBackdrop").hidden = false;
@@ -1481,10 +1935,19 @@ function openSheet(type) {
   if (!jaAberta) history.pushState({ sheet: true }, ""); // sem entrada duplicada no histórico
 }
 function closeSheet(fromPop) {
+  /* v70: fechar no meio do preparo do vídeo perderia o trabalho sem
+     explicação — bloqueia (ou, pelo "voltar", cancela de verdade). */
+  if (videoCtrl) {
+    if (!fromPop) { snackbar("Espere terminar de preparar o vídeo — ou toque em Cancelar 🌻"); return; }
+    videoCtrl.cancelado = true;
+  }
   $("sheetBackdrop").hidden = true;
   $("publishSheet").hidden = true;
   sheetGen++;
   pendingFiles = []; storyFile = null; pendingLocation = null; pendingCarouselId = "";
+  pendingMeta = new Map(); pendingPrev = new Map(); storyMeta = null;
+  progressoPublicar(null);
+  const _pn = $("previewNote"); if (_pn) { _pn.hidden = true; _pn.textContent = ""; }
   const _ls = $("locationStatus"); if (_ls) _ls.textContent = "Opcional — só vocês dois veem.";
   const _ts = $("textLocationStatus"); if (_ts) _ts.textContent = "Opcional — só vocês dois veem.";
   const _cl = $("clearLocationBtn"); if (_cl) _cl.hidden = true;
@@ -1493,8 +1956,8 @@ function closeSheet(fromPop) {
   revokeStoryPreview();
   ["captionInput","placeInput","textInput","textPlaceInput","storyCaptionInput"]
     .forEach((id) => { $(id).value = ""; });
-  ["cameraInput","galleryInput","storyCameraInput","storyGalleryInput"]
-    .forEach((id) => { $(id).value = ""; }); // limpa input (correção Claude)
+  ["cameraInput","galleryInput","storyCameraInput","storyGalleryInput","filmInput"]
+    .forEach((id) => { if ($(id)) $(id).value = ""; }); // limpa input (correção Claude)
   if (!fromPop && history.state && history.state.sheet) { overlayPopSkip++; history.back(); }
 }
 function setPublishType(type) {
@@ -1550,55 +2013,80 @@ const IMG_EXT = /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp)$/i;
 const isImageFile = (f) => !!f && ((f.type || "").startsWith("image/") || IMG_EXT.test(f.name || ""));
 async function onFilesChosen(input) {
   const all = Array.from(input.files || []);
-  const files = all.filter(isImageFile);
+  /* v70: galeria aceita foto E vídeo misturados (carrossel até 10) */
+  const files = all.filter((f) => isImageFile(f) || isVideoFile(f));
   input.value = ""; // permite escolher a mesma foto de novo
   if (publishing) { snackbar("Espere terminar de publicar para escolher mais fotos 🌻"); return; }
   if (all.length > files.length)
-    snackbar((all.length - files.length) + " arquivo(s) não são foto e ficaram de fora.", 6000);
+    snackbar((all.length - files.length) + " arquivo(s) não são foto nem vídeo e ficaram de fora.", 6000);
   if (!files.length) return;
   const gen = sheetGen;
   const room = Math.max(0, 10 - pendingFiles.length);
   const chosen = files.slice(0, room);
   if (files.length > chosen.length)
-    snackbar("Carrossel vai até 10 fotos — " + (files.length - chosen.length) + " ficaram de fora.", 6000);
-  pendingFiles = pendingFiles.concat(chosen);
+    snackbar("Carrossel vai até 10 fotos/vídeos — " + (files.length - chosen.length) + " ficaram de fora.", 6000);
   const row = $("previewRow");
   row.hidden = false;
   let ilegivel = 0;
+  const recusas = [];
   for (const f of chosen) {
-    const src = await fileToDataUrl(f, 240).catch(() => "");
-    if (gen !== sheetGen) return; // folha fechada durante a prévia: não deixa prévia fantasma
-    const img = document.createElement("img");
-    img.alt = "Prévia";
-    if (src) img.src = src;
-    else { ilegivel++; img.alt = "Foto ilegível neste aparelho"; img.className = "preview-broken"; }
-    row.appendChild(img);
+    if (isVideoFile(f)) {
+      /* Sonda antes de aceitar: duração/capa. Acima do limite ou ilegível
+         NÃO entra (mensagem honesta, nada gravado). */
+      const note = $("previewNote"); if (note) { note.hidden = false; note.textContent = "🎬 lendo o vídeo…"; }
+      let info = null, motivo = null;
+      try { info = await sondarVideo(f); motivo = videoRecusado(f, info); }
+      catch (e) { motivo = mensagemErroVideo(e) + " Nada foi publicado."; }
+      if (gen !== sheetGen) return; // folha fechada durante a sonda
+      if (motivo) { recusas.push(motivo); renderPreviewRow(); continue; }
+      pendingMeta.set(f, info); pendingPrev.set(f, info.thumb);
+    } else {
+      const src = await fileToDataUrl(f, 240).catch(() => "");
+      if (gen !== sheetGen) return; // folha fechada durante a prévia: não deixa prévia fantasma
+      if (!src) ilegivel++;
+      pendingPrev.set(f, src);
+    }
+    if (pendingFiles.length < 10) pendingFiles.push(f);
+    renderPreviewRow(); refreshPublishBtn();
   }
-  refreshPublishBtn(); vibrate();
-  if (ilegivel) snackbar("⚠️ " + ilegivel + " foto(s) não abriram neste aparelho (prévia em branco) — podem falhar ao publicar. HEIC/iCloud costuma ser o motivo.", 8000);
-  else if (pendingFiles.length > 1) snackbar("▦ Carrossel com " + pendingFiles.length + " fotos — deslize para ver 🌻");
+  renderPreviewRow(); refreshPublishBtn(); vibrate();
+  if (recusas.length) snackbar("⚠️ " + recusas[0], 10000);
+  else if (ilegivel) snackbar("⚠️ " + ilegivel + " foto(s) não abriram neste aparelho (prévia em branco) — podem falhar ao publicar. HEIC/iCloud costuma ser o motivo.", 8000);
+  else if (pendingFiles.length > 1) snackbar("▦ Carrossel com " + pendingFiles.length + " itens — deslize para ver 🌻");
 }
 async function onStoryChosen(input) {
   const f = (input.files || [])[0];
   input.value = "";
   if (!f) return;
   if (publishing) { snackbar("Espere terminar de publicar 🌻"); return; }
-  const video = (f.type || "").startsWith("video/");
-  if (!video && !isImageFile(f)) { snackbar("Escolha uma foto para o story 🌻"); return; }
-  if (f.size > 25 * 1024 * 1024) { snackbar("Story muito grande (máx. 25 MB). Tente um arquivo menor."); return; }
+  const video = isVideoFile(f);
+  if (!video && !isImageFile(f)) { snackbar("Escolha uma foto ou um vídeo para o story 🌻"); return; }
+  if (!video && f.size > 25 * 1024 * 1024) { snackbar("Story muito grande (máx. 25 MB). Tente um arquivo menor."); return; }
   const gen = sheetGen;
+  if (video) {
+    /* v70: story em vídeo sincroniza (pedaços, como no feed): sonda e
+       limite ANTES de aceitar; recusado não substitui o story escolhido. */
+    let info = null, motivo = null;
+    snackbar("🎬 lendo o vídeo…", 4000);
+    try { info = await sondarVideo(f); motivo = videoRecusado(f, info); }
+    catch (e) { motivo = mensagemErroVideo(e) + " Nada foi publicado."; }
+    if (gen !== sheetGen) return;
+    if (motivo) { snackbar("⚠️ " + motivo, 10000); return; }
+    storyMeta = info;
+  } else storyMeta = null;
   storyFile = f;
   const box = $("storyPreview");
   box.innerHTML = ""; box.hidden = false;
   revokeStoryPreview();
   if (video) {
-    /* Vídeo não cabe no Firestore (1 MiB): fica só neste aparelho. */
     const v = document.createElement("video");
     storyPreviewUrl = URL.createObjectURL(f);
     v.src = storyPreviewUrl; v.controls = true; v.playsInline = true; v.muted = true;
     v.setAttribute("playsinline", "");
+    if (storyMeta && storyMeta.thumb) v.poster = storyMeta.thumb;
     box.appendChild(v);
-    snackbar("🎬 Story em vídeo fica só neste aparelho (não sincroniza com o outro celular).", 7000);
+    snackbar("🎬 Story em vídeo (" + fmtDur(storyMeta.durationMs) + ") sincroniza com o outro celular e some em 24 h." +
+      (videoPassaDireto(f, storyMeta) ? "" : " Vai ser convertido aqui (leva o tempo do vídeo)."), 7000);
   } else {
     const src = await fileToDataUrl(f, 480).catch(() => "");
     if (gen !== sheetGen || storyFile !== f) return;
@@ -1640,6 +2128,7 @@ async function publish() {
   publishing = true;
   $("publishBtn").disabled = true;
   $("publishBtn").textContent = "Publicando…";
+  document.querySelectorAll(".preview-remove").forEach((b) => { b.disabled = true; }); // v70
   try {
     if (type === "photo") {
       const caption = $("captionInput").value.trim();
@@ -1655,6 +2144,19 @@ async function publish() {
       for (let idx = 0; idx < files.length; idx++) {
         const f = files[idx];
         try {
+          if (isVideoFile(f)) {
+            /* v70: vídeo vira item do carrossel com manifesto + blob local;
+               os pedaços sobem pela fila (firebase-sync.js). */
+            const info = pendingMeta.get(f) || await sondarVideo(f);
+            const motivo = videoRecusado(f, info);
+            if (motivo) throw erroLocal("local/video-long", motivo);
+            const prep = await prepararComProgresso(f, info, idx, files.length);
+            const item = { ...baseItem("photo"), ...videoCampos(prep, info), caption, place, date, author,
+              carouselId, carouselIndex: startIndex + idx,
+              lat: geo ? geo.lat : null, lng: geo ? geo.lng : null };
+            await idbPut(item); items.push(item); saved++;
+            continue;
+          }
           const { dataUrl, thumb } = await photoToDataUrls(f);
           const item = { ...baseItem("photo"), dataUrl, thumb, caption, place, date, author, mediaType: "image",
             carouselId, carouselIndex: startIndex + idx,
@@ -1663,21 +2165,22 @@ async function publish() {
         } catch (e) {
           console.error("publicar foto", idx + 1, e);
           falhas.push({ file: f, idx, e });
+          if (e && e.code === "local/cancelled") {
+            /* cancelou: o resto também fica na folha, sem publicar */
+            for (let j = idx + 1; j < files.length; j++) falhas.push({ file: files[j], idx: j, e });
+            break;
+          }
         }
       }
+      progressoPublicar(null);
       if (falhas.length && gen === sheetGen) {
         /* Folha continua aberta só com as que falharam: legenda, lugar
            e arquivos preservados para tocar em Publicar de novo. */
         pendingFiles = falhas.map((x) => x.file);
-        const row = $("previewRow");
-        row.innerHTML = ""; row.hidden = false;
         for (const f of pendingFiles) {
-          const img = document.createElement("img");
-          img.alt = "Foto que faltou";
-          img.src = await fileToDataUrl(f, 240).catch(() => "");
-          if (!img.src) img.className = "preview-broken";
-          row.appendChild(img);
+          if (!pendingPrev.has(f) && !isVideoFile(f)) pendingPrev.set(f, await fileToDataUrl(f, 240).catch(() => ""));
         }
+        renderPreviewRow();
       }
     } else if (type === "text") {
       const text = $("textInput").value.trim();
@@ -1696,8 +2199,13 @@ async function publish() {
       const item = { ...baseItem("story"), caption, author,
         expiresAt: Date.now() + 24 * 60 * 60 * 1000 };
       try {
-        if (f.type.startsWith("video/")) {
-          item.mediaType = "video"; item.blob = f; item.mime = cleanMime(f.type);
+        if (isVideoFile(f)) {
+          /* v70: story em vídeo sincroniza (antes: só neste aparelho) */
+          const info = storyMeta || await sondarVideo(f);
+          const motivo = videoRecusado(f, info);
+          if (motivo) throw erroLocal("local/video-long", motivo);
+          Object.assign(item, videoCampos(await prepararComProgresso(f, info, 0, 1), info));
+          progressoPublicar(null);
         } else {
           item.mediaType = "image";
           const urls = await photoToDataUrls(f);
@@ -1708,7 +2216,9 @@ async function publish() {
     }
   } finally {
     publishing = false;
+    progressoPublicar(null);
     refreshPublishBtn();
+    document.querySelectorAll(".preview-remove").forEach((b) => { b.disabled = false; });
   }
   render(); vibrate(25);
   if (saved && !falhas.length && gen === sheetGen) closeSheet();
@@ -1732,6 +2242,11 @@ async function touchItem(item) {
 }
 async function deleteItem(item, msg) {
   if (!confirm(msg)) return;
+  if (item.mediaType === "video") {
+    /* v70: para o vídeo, solta a URL e tira o arquivo deste aparelho; o
+       tombstone guarda videoChunks e o sync apaga os chunks na nuvem. */
+    pausarVideos(); soltarObjUrl(item); item.blob = null;
+  }
   if (window.GaleriaSync && GaleriaSync.configured) {
     item.deleted = true; item.updatedAt = Date.now(); item.pendingSync = true;
     await idbPut(item); GaleriaSync.flush();
@@ -1762,6 +2277,7 @@ function lightboxListFor(id) {
   return it ? groupOf(it).filter((i) => !i.deleted && i.type !== "text") : out;
 }
 function openLightbox(id) {
+  if (typeof pausarVideos === "function") pausarVideos(); // v70: nunca dois vídeos tocando
   lightboxList = lightboxListFor(id);
   lightboxIndex = Math.max(0, lightboxList.findIndex((p) => p.id === id));
   const lb = $("lightbox");
@@ -1776,12 +2292,20 @@ function openLightbox(id) {
   showLightbox();
   if (wasHidden) { try { $("lbClose").focus({ preventScroll: true }); } catch (e) {} }
 }
+/* v70: para o vídeo do lightbox (pausa + solta o src) ao trocar/fechar */
+let lbVideoToken = 0;
+function pararVideoLightbox() {
+  const lbv = $("lbVideo"); if (!lbv) return;
+  try { lbv.pause(); lbv.removeAttribute("src"); lbv.removeAttribute("poster"); lbv.load(); } catch (e) {}
+  lbv.hidden = true;
+}
 function closeLightbox(fromPop) {
   if ($("lightbox").hidden) return;
   $("lightbox").hidden = true;
   document.documentElement.classList.remove("lb-lock");
   $("lbImg").classList.remove("zoomed");
   $("lbImg").removeAttribute("src"); // v67: fechar solta o bitmap da foto cheia
+  lbVideoToken++; pararVideoLightbox(); // v70
   if (!fromPop && history.state && history.state.lightbox) { overlayPopSkip++; history.back(); }
   const op = lbOpener; lbOpener = null;
   if (op && op.isConnected && op.focus) { try { op.focus({ preventScroll: true }); } catch (e) {} }
@@ -1791,11 +2315,35 @@ function showLightbox() {
   if (!p) { closeLightbox(); return; }
   const img = $("lbImg");
   img.decoding = "async"; img.setAttribute("fetchpriority", "high"); // v67
-  img.src = mediaSrc(p);
+  const tokenVideo = ++lbVideoToken;
+  pararVideoLightbox();
+  const ehVideo = p.mediaType === "video" && !!$("lbVideo");
+  img.hidden = ehVideo;
+  $("lightbox").setAttribute("aria-label", ehVideo ? "Vídeo ampliado" : "Foto ampliada");
+  if (ehVideo) img.removeAttribute("src");
+  else img.src = mediaSrc(p);
   img.alt = p.caption || "Foto de Vitor e Lenara";
   img.classList.remove("zoomed"); img.style.transformOrigin = "";
   const cap = $("lbCaption");
   cap.textContent = p.caption || "🌻";
+  if (ehVideo) {
+    /* v70: <video controls playsinline>; abrir o vídeo é o pedido explícito
+       de assistir, então baixa aqui (sob demanda) com progresso honesto. */
+    const lbv = $("lbVideo"), st = document.createElement("small");
+    lbv.hidden = false;
+    const capa = safeImgUrl(p.thumb); if (capa) lbv.poster = capa;
+    lbv.setAttribute("aria-label", "Vídeo de " + (p.author || "Vitor e Lenara") + ", " + durFalada(p.durationMs));
+    st.className = "lb-video-status"; st.setAttribute("aria-live", "polite");
+    st.textContent = "🎬 " + fmtDur(p.durationMs) + " · preparando o vídeo…";
+    cap.appendChild(st);
+    ensureVideoBlob(p, (i, n) => { if (tokenVideo === lbVideoToken) st.textContent = "🎬 baixando vídeo… " + i + "/" + n; })
+      .then(() => {
+        if (tokenVideo !== lbVideoToken || $("lightbox").hidden) return;
+        lbv.src = videoSrc(items.find((x) => x.id === p.id) || p);
+        st.textContent = "🎬 " + fmtDur(p.durationMs) + " · toque ▶ para assistir";
+      })
+      .catch((e) => { if (tokenVideo === lbVideoToken) st.textContent = "⚠️ " + mensagemErroVideo(e); });
+  }
   const small = document.createElement("small");
   if (hasGeo(p) || p.place) {
     const b = document.createElement("button");
@@ -1858,6 +2406,7 @@ function resumeStory() {
   if (storyRunning) storyTickFrom(storyToken);
 }
 function openStory(idx, list) {
+  pausarVideos(); // v70
   storyList = list && list.length ? list : activeStories();
   if (!storyList.length) return;
   storyIndex = Math.max(0, Math.min(idx || 0, storyList.length - 1));
@@ -1906,23 +2455,40 @@ function showStory() {
     if (!storyPaused) storyTickFrom(token);
   };
   if (s.mediaType === "video") {
-    const v = document.createElement("video");
-    v.setAttribute("playsinline", ""); v.setAttribute("webkit-playsinline", "");
-    v.playsInline = true; v.autoplay = true; v.controls = false; v.preload = "auto";
-    v.addEventListener("loadedmetadata", () => {
-      const d = isFinite(v.duration) && v.duration > 0 ? v.duration : 5;
-      startProgress(Math.min(60000, Math.max(3000, d * 1000)));
-    });
-    v.addEventListener("ended", () => { if (token === storyToken) nextStory(); });
-    v.addEventListener("error", () => startProgress(3000));
-    v.src = mediaSrc(s);
-    media.appendChild(v);
-    const p = v.play();
-    if (p && p.catch) p.catch(() => {
-      if (token !== storyToken || storyPaused) return;
-      v.muted = true;
-      v.play().catch(() => startProgress(5000));
-    });
+    const tocar = (fonte) => {
+      const v = document.createElement("video");
+      v.setAttribute("playsinline", ""); v.setAttribute("webkit-playsinline", "");
+      v.playsInline = true; v.autoplay = !storyPaused; v.controls = false; v.preload = "auto";
+      const capa = safeImgUrl(fonte.thumb); if (capa) v.poster = capa;
+      v.addEventListener("loadedmetadata", () => {
+        const d = isFinite(v.duration) && v.duration > 0 ? v.duration : (fonte.durationMs || 5000) / 1000;
+        startProgress(Math.min(60000, Math.max(3000, d * 1000))); // barra respeita a duração (teto 60 s)
+      });
+      v.addEventListener("ended", () => { if (token === storyToken) nextStory(); });
+      v.addEventListener("error", () => startProgress(3000));
+      v.src = videoSrc(fonte); // v70: arquivo local ou baixado (nunca <img>)
+      media.appendChild(v);
+      if (storyPaused) return;
+      const p = v.play();
+      if (p && p.catch) p.catch(() => {
+        if (token !== storyToken || storyPaused) return;
+        v.muted = true;
+        v.play().catch(() => startProgress(5000));
+      });
+    };
+    const fonte = items.find((x) => x.id === s.id) || s;
+    if (fonte.blob) tocar(fonte);
+    else {
+      /* v70: story do outro aparelho — capa + "baixando…"; a barra só
+         começa quando o vídeo abre (download sob demanda). */
+      const capa = safeImgUrl(s.thumb);
+      if (capa) { const img = document.createElement("img"); img.decoding = "async"; img.src = capa; img.alt = s.caption || "Capa do story"; media.appendChild(img); }
+      const st = document.createElement("p"); st.className = "story-video-status"; st.setAttribute("aria-live", "polite");
+      st.textContent = "🎬 preparando o vídeo…"; media.appendChild(st);
+      ensureVideoBlob(fonte, (i, n) => { if (token === storyToken) st.textContent = "🎬 baixando vídeo… " + i + "/" + n; })
+        .then(() => { if (token !== storyToken) return; media.innerHTML = ""; tocar(fonte); })
+        .catch((e) => { if (token !== storyToken) return; st.textContent = "⚠️ " + mensagemErroVideo(e); startProgress(5000); });
+    }
   } else {
     const img = document.createElement("img");
     img.decoding = "async";
@@ -1994,8 +2560,11 @@ function exportItem(i) {
     favorite: !!i.favorite, archived: !!i.archived, hideLikes: !!i.hideLikes,
     commentsOff: !!i.commentsOff, pinned: !!i.pinned, pinnedAt: i.pinnedAt || 0,
     mediaType: i.mediaType || "", kind: i.kind || "", mime: cleanMime(i.mime),
-    dataUrl: cleanDataUrlMime(i.dataUrl || (i.type === "photo" || !i.type ? i.thumb || "" : "")),
+    /* v70: vídeo vai só como manifesto + capa (sem os bytes); ▶ baixa da nuvem */
+    dataUrl: i.mediaType === "video" ? "" : cleanDataUrlMime(i.dataUrl || (i.type === "photo" || !i.type ? i.thumb || "" : "")),
     thumb: i.thumb || "",
+    videoChunks: i.mediaType === "video" ? (i.videoChunks || 0) : 0,
+    videoReady: i.mediaType === "video" && !!i.videoReady,
     carouselId: i.carouselId || "", carouselIndex: i.carouselIndex || 0,
     targetId: i.targetId || "", parentId: i.parentId || "", replyAuthor: i.replyAuthor || "",
     emoji: i.emoji || "", bio: i.bio || "",
@@ -2010,10 +2579,12 @@ function exportItem(i) {
 function copySummary() {
   const list = exportableItems();
   const conta = (t) => list.filter((i) => (i.type || "photo") === t).length;
+  const videos = list.filter((i) => i.mediaType === "video").length;
   return "Neste aparelho: " + conta("photo") + " foto(s), " + conta("text") + " texto(s), " +
     conta("chat") + " mensagem(ns) do chat, " + conta("comment") + " comentário(s), " +
     conta("like") + " curtida(s), " + conta("reaction") + " reação(ões) e " +
-    conta("profile") + " perfil(is) para exportar. Stories não vão na cópia (duram 24h).";
+    conta("profile") + " perfil(is) para exportar. Stories não vão na cópia (duram 24h)." +
+    (videos ? " ⚠️ " + videos + " vídeo(s): a cópia leva só a capa e os dados — o vídeo em si fica na nuvem do casal e baixa ao tocar ▶." : "");
 }
 function fmtSize(bytes) {
   if (bytes < 1024) return bytes + " B";
@@ -2032,6 +2603,7 @@ async function exportCopy() {
   const size = new Blob([json]).size;
   if (!confirm("Exportar cópia completa com " + list.length + (list.length === 1 ? " item" : " itens") +
       " (" + fmtSize(size) + ")?\n\nInclui fotos, textos, chat, comentários, curtidas, reações e perfis. " +
+      (list.some((i) => i.mediaType === "video") ? "Vídeos vão só com capa e dados (o arquivo do vídeo NÃO entra na cópia; continua na nuvem do casal). " : "") +
       "Mande o arquivo para o outro celular e importe lá.")) return;
   const name = "galeria-lenara-" + todayLocal() + ".json";
   const file = new File([json], name, { type: "application/json" });
@@ -2078,6 +2650,11 @@ function importItemValido(i) {
   if (type === "story") return (importNum(i.expiresAt, 1e14) || 0) > Date.now() &&
     !!(importImg(i.dataUrl) || importImg(i.thumb));
   if (type === "text") return !!importStr(i.text, 5000).trim();
+  /* v70: vídeo entra só como manifesto pronto (capa + mime da lista fechada) */
+  if (i.mediaType === "video") return (type === "photo" || (type === "chat" && PAIR_ROLES.includes(i.author))) &&
+    !!importImg(i.thumb) && /^video\/(mp4|webm)$/.test(cleanMime(i.mime)) && i.videoReady === true &&
+    Number.isInteger(i.videoChunks) && i.videoChunks >= 1 && i.videoChunks <= 20 &&
+    typeof i.fileSize === "number" && i.fileSize > 0 && i.fileSize <= 12000000;
   if (type === "photo") return !!(importImg(i.dataUrl) || importImg(i.thumb));
   if (type === "comment") return !!importIdOk(i.targetId) && !!importStr(i.text, 300).trim() && PAIR_ROLES.includes(i.author);
   if (type === "like") return !!importIdOk(i.targetId) && PAIR_ROLES.includes(i.author);
@@ -2145,7 +2722,7 @@ async function importCopy(input) {
       author: autor, favorite: !!r.favorite, archived: !!r.archived,
       hideLikes: !!r.hideLikes, commentsOff: !!r.commentsOff,
       pinned: !!r.pinned, pinnedAt: importNum(r.pinnedAt, 1e14) || 0,
-      mediaType: ["image", "audio", "file"].includes(r.mediaType) ? r.mediaType : (type === "photo" ? "image" : ""),
+      mediaType: ["image", "audio", "file", "video"].includes(r.mediaType) ? r.mediaType : (type === "photo" ? "image" : ""),
       kind: r.kind === "audio" ? "audio" : "",
       mime: cleanMime(r.mime),
       dataUrl: type === "text" || type === "like" || type === "reaction" || type === "comment" ? ""
@@ -2172,6 +2749,10 @@ async function importCopy(input) {
     if (type === "profile" && !item.dataUrl) item.dataUrl = item.thumb;
     if (type === "story") item.expiresAt = importNum(r.expiresAt, 1e14) || 0;
     if (type === "chat" && item.kind === "audio") item.mediaType = "audio";
+    if (item.mediaType === "video") { // v70: manifesto validado; bytes vêm da nuvem no ▶
+      item.dataUrl = ""; item.fileName = ""; item.videoReady = true; item.videoChunks = r.videoChunks;
+      item.durationMs = Math.min(60000, item.durationMs);
+    }
     try { await idbPut(item); items.push(item); added++; }
     catch (e) { console.error("importar", e); falhou++; if (e && e.name === "QuotaExceededError") break; }
   }
@@ -2185,7 +2766,20 @@ async function importCopy(input) {
 function purgeExpiredStories() {
   const now = Date.now();
   let changed = false;
+  const comSync = !!(window.GaleriaSync && GaleriaSync.configured);
   items = items.filter((i) => {
+    if (isStory(i) && (i.expiresAt || 0) <= now && i.mediaType === "video" && comSync && i.author === profile.role &&
+        (i.videoChunks || i.videoUploaded) && (!i.deleted || i.pendingSync)) {
+      /* v70: story de vídeo expirado vira tombstone na fila — o sync apaga
+         os chunks na nuvem. Fica escondido (deleted) até a nuvem confirmar. */
+      soltarObjUrl(i);
+      if (!i.deleted) {
+        i.deleted = true; i.blob = null; i.pendingSync = true; i.updatedAt = now;
+        Promise.resolve().then(() => idbPut(i)).catch(() => {});
+        changed = true;
+      }
+      return true;
+    }
     if (isStory(i) && (i.expiresAt || 0) <= now) {
       // v57: não deixa rejeição solta e libera o blob do vídeo expirado
       Promise.resolve().then(() => idbDelete(i.id)).catch(() => {});
@@ -2195,6 +2789,8 @@ function purgeExpiredStories() {
     return true;
   });
   if (changed) render();
+  if (changed && comSync && items.some((i) => i.deleted && i.pendingSync && i.mediaType === "video"))
+    setTimeout(() => { try { GaleriaSync.flush(); } catch (e) {} }, 0);
 }
 
 /* ---------------- Chat do casal + sincronização ---------------- */
@@ -2209,6 +2805,7 @@ function replyAuthorLabel(a) {
 function chatQuoteText(m) {
   if (m.kind === "audio") return "🎤 Áudio";
   if (m.mediaType === "image") return m.text || "📷 Foto";
+  if (m.mediaType === "video") return "🎬 Vídeo";
   if (m.mediaType === "file") return "📎 " + (m.fileName || "Arquivo");
   return m.text || "Mensagem";
 }
@@ -2318,6 +2915,7 @@ function openChatPhoto(m) {
 function closeChatPhoto() {
   $("chatPhotoViewer").hidden = true;
   $("chatPhotoImg").removeAttribute("src");
+  if (typeof pararChatVideo === "function") pararChatVideo(); // v70
 }
 const chatIsIOS = /iP(hone|ad|od)/.test(navigator.userAgent || "") ||
   (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -2508,6 +3106,23 @@ function renderChat() {
       pb.appendChild(img); pb.onclick = () => openChatPhoto(m);
       el.appendChild(pb);
       if (m.text) el.appendChild(document.createTextNode(m.text));
+    } else if (m.mediaType === "video") {
+      /* v70: capa + ▶ + duração; o vídeo só baixa ao tocar */
+      el.classList.add("has-photo");
+      const vb = document.createElement("button");
+      vb.type = "button"; vb.className = "chat-photo-btn chat-video-btn";
+      vb.setAttribute("aria-label", "Tocar vídeo de " + durFalada(m.durationMs));
+      const capa = safeImgUrl(m.thumb);
+      if (capa) {
+        const img = document.createElement("img");
+        img.src = capa; img.alt = ""; img.loading = "lazy"; img.decoding = "async";
+        vb.appendChild(img);
+      }
+      const play = document.createElement("span"); play.className = "chat-video-play"; play.textContent = "▶"; play.setAttribute("aria-hidden", "true");
+      const dur = document.createElement("span"); dur.className = "chat-video-dur"; dur.textContent = fmtDur(m.durationMs); dur.setAttribute("aria-hidden", "true");
+      vb.append(play, dur); vb.onclick = () => openChatVideo(m);
+      el.appendChild(vb);
+      if (m.text) el.appendChild(document.createTextNode(m.text));
     } else if (m.mediaType === "file" && m.dataUrl) {
       const card = document.createElement("button");
       card.type = "button"; card.className = "chat-file";
@@ -2609,7 +3224,7 @@ async function sendChatFile(f) {
   if (!profile.role) { openProfile(true); return; }
   if (!f || !f.size) { snackbar("Esse arquivo está vazio."); return; }
   if ((f.type || "").startsWith("image/")) { await sendChatPhotos([f]); return; }
-  if ((f.type || "").startsWith("video/")) { snackbar("Vídeo ainda não sincroniza no chat. Envie uma foto ou um arquivo de até 650 KB."); return; }
+  if (isVideoFile(f)) { await sendChatVideo(f); return; } // v70: vídeo vai em pedaços pela nuvem
   const ext = String(f.name || "").split(".").pop().toLowerCase();
   if (!CHAT_FILE_EXTS.includes(ext)) {
     snackbar("Esse tipo de arquivo não vai pelo chat. Aceito PDF, Word, Excel, PowerPoint, TXT, CSV, ZIP e áudio (MP3/M4A).");
@@ -2631,6 +3246,67 @@ async function sendChatFile(f) {
     fileName: String(f.name || "arquivo").slice(0, 120), fileSize: f.size,
     dataUrl: cleanDataUrlMime(dataUrl), thumb: "", ...replyFields() };
   await pushChatItem(item);
+}
+/* v70: vídeo no chat — mesmo pipeline do feed (até 60 s / ~12 MB; MP4/WebM
+   dentro do limite vai original; o resto converte aqui, ≤720p). */
+let chatVideoBusy = false;
+async function sendChatVideo(f) {
+  if (!authorized) return;
+  if (!profile.role) { openProfile(true); return; }
+  if (chatVideoBusy) { snackbar("Ainda estou preparando o vídeo anterior — espere terminar 🌻"); return; }
+  chatVideoBusy = true;
+  const ctrl = { cancelado: false, erro: null };
+  try {
+    snackbar("🎬 Lendo o vídeo…", 4000);
+    const info = await sondarVideo(f);
+    const recusa = videoRecusado(f, info);
+    if (recusa) { snackbar(recusa, 8000); return; }
+    let marco = -1;
+    if (!videoPassaDireto(f, info)) snackbar("🎬 Preparando o vídeo (leva o tempo dele, " + fmtDur(info.durationMs) + ") — deixe o app aberto nesta tela…", 8000);
+    const prep = await prepararVideo(f, info, (fr) => {
+      const pct = Math.round(fr * 100);
+      if (Math.floor(pct / 25) !== marco) { marco = Math.floor(pct / 25); snackbar("🎬 Preparando o vídeo… " + pct + "%", 4000); }
+    }, ctrl);
+    const legenda = $("chatInput").value.trim(); $("chatInput").value = "";
+    const item = { ...baseItem("chat"), text: legenda, author: profile.role, ...videoCampos(prep, info), ...replyFields() };
+    await pushChatItem(item);
+    snackbar("🎬 Vídeo no chat — sobe para a nuvem em segundo plano (◷ até terminar).", 5000);
+  } catch (e) {
+    snackbar("⚠️ " + mensagemErroVideo(e) + " (código: " + String((e && (e.code || e.name)) || "desconhecido") + ")", 9000);
+  } finally { chatVideoBusy = false; }
+}
+let chatVideoToken = 0;
+function openChatVideo(m) {
+  const v = $("chatVideo");
+  if (!v) return;
+  const token = ++chatVideoToken;
+  pausarVideos();
+  const photoImg = $("chatPhotoImg");
+  const capa = safeImgUrl(m.thumb);
+  if (capa) photoImg.src = capa; else photoImg.removeAttribute("src");
+  photoImg.hidden = false; v.hidden = true;
+  $("chatPhotoCaption").textContent = (m.text ? m.text + " · " : "") + "🎬 preparando o vídeo…";
+  $("chatPhotoViewer").hidden = false;
+  ensureVideoBlob(m, (i, n) => {
+    if (token === chatVideoToken) $("chatPhotoCaption").textContent = "🎬 baixando vídeo… " + i + "/" + n;
+  }).then(() => {
+    if (token !== chatVideoToken || $("chatPhotoViewer").hidden) return;
+    const it = items.find((x) => x.id === m.id) || m;
+    photoImg.hidden = true; photoImg.removeAttribute("src");
+    v.hidden = false; v.src = videoSrc(it);
+    $("chatPhotoCaption").textContent = m.text || "";
+    const amb = $("ambAudio"); if (amb && !amb.paused) amb.pause();
+    v.play().catch(() => { /* toca pelo controle nativo */ });
+  }).catch((e) => {
+    if (token !== chatVideoToken) return;
+    $("chatPhotoCaption").textContent = "⚠️ " + mensagemErroVideo(e);
+  });
+}
+function pararChatVideo() {
+  chatVideoToken++;
+  const v = $("chatVideo");
+  if (v) { try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) {} v.hidden = true; }
+  const img = $("chatPhotoImg"); if (img) img.hidden = false;
 }
 /* ---- Áudio do chat: gravar (máx. 60s), prévia, enviar, ouvir ---- */
 let rec = null, recStream = null, recChunks = [], recBytes = 0, recStart = 0, recTimer = null, recPreview = null;
@@ -2765,6 +3441,7 @@ function chatViewportFit() {
   if (stick && box) box.scrollTop = box.scrollHeight;
 }
 function openChat() {
+  pausarVideos(); // v70
   if (window.loadArt) loadArt(); // arte do fundo do chat, sob demanda
   if (!$("chatPanel").hidden) { chatScrollBottom(); return; }
   $("chatPanel").hidden = false;
@@ -2931,6 +3608,13 @@ async function applyRemoteCore(remote) {
   if (remote.kind === "audio") remote.dataUrl = /^data:audio\//.test(remote.dataUrl || "") ? cleanDataUrlMime(remote.dataUrl) : "";
   else if (remote.mediaType === "file") remote.dataUrl = /^data:(application\/|text\/|audio\/|image\/(jpeg|png|webp|gif))/.test(remote.dataUrl || "") ? cleanDataUrlMime(remote.dataUrl) : "";
   else remote.dataUrl = safeImgUrl(remote.dataUrl);
+  /* v70: vídeo vem só como manifesto + capa; os bytes ficam nos chunks e
+     só descem quando alguém toca ▶. Mime fora da lista fechada vira "". */
+  if (remote.mediaType === "video") {
+    remote.dataUrl = "";
+    if (!/^video\/(mp4|webm)$/.test(remote.mime || "")) remote.mime = "";
+    delete remote.blob; delete remote.videoUploaded;
+  }
   if (remote.spotifyUrl) remote.spotifyUrl = safeSpotifyUrl(remote.spotifyUrl);
   /* v60: vínculo e reação vindos da nuvem só com valores conhecidos (texto nunca vira HTML) */
   if ("parentId" in remote) remote.parentId = (typeof remote.parentId === "string" && ID_RE.test(remote.parentId) && remote.parentId !== remote.id) ? remote.parentId : "";
@@ -2949,6 +3633,11 @@ async function applyRemoteCore(remote) {
   const merged = { ...(local || {}), ...remote, pendingSync: keepPending };
   if (local && local.dataUrl && !merged.dataUrl) merged.dataUrl = local.dataUrl;
   if (local && local.blob && !merged.blob) merged.blob = local.blob;
+  /* v70: apagado na nuvem → o vídeo baixado sai deste aparelho também. */
+  if (merged.deleted && merged.mediaType === "video") {
+    if (local && typeof soltarObjUrl === "function") soltarObjUrl(local);
+    merged.blob = null;
+  }
   if (merged.type === "chat" && merged.dataUrl) merged.mediaSynced = true;
   if (local) Object.assign(local, merged); else items.push(merged);
   await idbPut(merged);
@@ -3030,6 +3719,9 @@ function renderNotif() {
     let [icon, label] = NOTIF_TYPES[n.type];
     if (n.type === "chat" && n.kind === "audio") { icon = "🎤"; label = "mandou um áudio no chat"; }
     else if (n.type === "chat" && n.mediaType === "image") { icon = "📷"; label = "mandou uma foto no chat"; }
+    else if (n.type === "chat" && n.mediaType === "video") { icon = "🎬"; label = "mandou um vídeo no chat"; }
+    else if (n.type === "photo" && n.mediaType === "video") { icon = "🎬"; label = "publicou um vídeo"; }
+    else if (n.type === "story" && n.mediaType === "video") { icon = "⭕"; label = "postou um story em vídeo"; }
     else if (n.type === "chat" && n.mediaType === "file") { icon = "📎"; label = "mandou um arquivo no chat"; }
     const row = document.createElement("button"); row.type = "button";
     row.className = "notif-row" + ((n.createdAt || 0) > seen ? " unread" : "");
@@ -3114,9 +3806,12 @@ async function notifyPartnerEmail(type) {
    Se passar do teto, reduz: sem dataUrl (fica thumb), depois sem thumb. */
 const BACKUP_MAX_BYTES = 8 * 1024 * 1024;
 function backupPayload(nivel) {
-  const list = items.filter((i) => !i.deleted && (!isStory(i) || storyAlive(i)) && i.mediaType !== "video").map((i) => {
+  /* v70: vídeo entra como manifesto + capa (sem bytes: blob e dataUrl fora) */
+  const list = items.filter((i) => !i.deleted && (!isStory(i) || storyAlive(i))).map((i) => {
     const o = { ...i };
     delete o.blob; delete o._objUrl; delete o.srcUrl; delete o.localOnly; delete o.syncAttempts;
+    delete o.videoUploaded;
+    if (o.mediaType === "video") o.dataUrl = "";
     delete o.pendingSync; delete o.syncState; delete o.syncBlockedVer;
     delete o.syncNextRetryAt; delete o.syncLastErrorCode; delete o.mediaSynced;
     if (o.mime) o.mime = cleanMime(o.mime);
@@ -3564,6 +4259,13 @@ function bind() {
     (file) => onStoryChosen({ files: [file], value: "" }), "storyCameraInput"));
   $("cameraInput").addEventListener("change", (e) => onFilesChosen(e.target));
   $("galleryInput").addEventListener("change", (e) => onFilesChosen(e.target));
+  /* v70: 🎬 Filmar (câmera de vídeo do aparelho) e Cancelar do preparo */
+  const filmInput = $("filmInput");
+  if (filmInput) filmInput.addEventListener("change", (e) => onFilesChosen(e.target));
+  const publishCancelBtn = $("publishCancelBtn");
+  if (publishCancelBtn) publishCancelBtn.addEventListener("click", () => {
+    if (videoCtrl) { videoCtrl.cancelado = true; progressoPublicar("cancelando…", null); }
+  });
   $("storyCameraInput").addEventListener("change", (e) => onStoryChosen(e.target));
   $("storyGalleryInput").addEventListener("change", (e) => onStoryChosen(e.target));
   $("textInput").addEventListener("input", refreshPublishBtn);
@@ -3600,7 +4302,12 @@ function bind() {
   const onChatPhotos = (input) => {
     const files = [...(input.files || [])]; input.value = "";
     $("chatAttachMenu").hidden = true;
-    if (files.length) sendChatPhotos(files);
+    /* v70: vídeos da galeria vão um a um pelo pipeline de vídeo */
+    const fotos = files.filter((f) => !isVideoFile(f)), videos = files.filter(isVideoFile);
+    (async () => {
+      if (fotos.length) await sendChatPhotos(fotos);
+      for (const v of videos) await sendChatVideo(v);
+    })();
   };
   const chatRetroCameraBtn = $("chatRetroCameraBtn");
   if (chatRetroCameraBtn) chatRetroCameraBtn.addEventListener("click", () => {
@@ -3630,6 +4337,10 @@ function bind() {
     if (e.target.id === "chatPhotoViewer") closeChatPhoto();
   });
   document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { // v70: app em segundo plano pausa qualquer vídeo
+      pausarVideos();
+      ["lbVideo", "chatVideo"].forEach((id) => { const v = $(id); if (v && !v.paused) v.pause(); });
+    }
     if (document.hidden && rec && rec.state === "recording") stopRecording();
     if (!document.hidden && !$("chatPanel").hidden) { renderChat(); markChatSeen(); }
   });
@@ -3736,7 +4447,7 @@ function bind() {
   $("lbDelete").addEventListener("click", async () => {
     const p = currentPhoto(); if (!p) return;
     closeLightbox();
-    await deleteItem(p, "Apagar esta foto da galeria?");
+    await deleteItem(p, p.mediaType === "video" ? "Apagar este vídeo da galeria?" : "Apagar esta foto da galeria?");
   });
   $("lbShare").addEventListener("click", async () => {
     const p = currentPhoto(); if (!p) return;
@@ -3752,6 +4463,8 @@ function bind() {
   const lb = $("lightbox");
   lb.addEventListener("touchstart", (e) => {
     if (e.touches.length > 1) { lbMulti = true; return; }
+    /* v70: arrastar a barra do vídeo não troca de foto nem fecha */
+    if (e.target && e.target.closest && e.target.closest("#lbVideo")) { lbMulti = true; return; }
     lbMulti = false;
     startX = e.changedTouches[0].clientX; startY = e.changedTouches[0].clientY;
   }, { passive: true });
@@ -3883,6 +4596,7 @@ function bind() {
 }
 function setView(v) {
   const apply = () => {
+    pausarVideos(); // v70: trocar de aba pausa o vídeo
     view = v; openReactionFor = null;
     $("tabHome").classList.toggle("active", v === "home");
     $("tabSearch").classList.toggle("active", v === "search");
@@ -4246,6 +4960,14 @@ function carouselEl(p) {
   const slides = p._slides;
   slides.forEach((sl, slideIndex) => {
     const d = document.createElement("div"); d.className = "carousel-slide";
+    if (sl.mediaType === "video") {
+      /* v70: vídeo como item do carrossel (capa + ▶ + duração, toca no lugar) */
+      d.classList.add("carousel-slide-video");
+      const box = videoBox(sl);
+      if (slideIndex === 0) feedAspect(wrap, box.querySelector(".video-poster"));
+      d.appendChild(box); track.appendChild(d);
+      return;
+    }
     const img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async";
     img.width = 1080; img.height = 1350; // reserva 4:5; 1ª foto define --ar do carrossel (v58)
     if (slideIndex === 0) feedAspect(wrap, img);
@@ -4274,6 +4996,7 @@ function carouselEl(p) {
       track._idx = i;
       if (i === carLast) return; carLast = i;
       memApply(wrap); // v67: janela de memória acompanha o slide (±1)
+      wrap.querySelectorAll(".video-box video").forEach((v) => { if (!v.paused) v.pause(); }); // v70: trocou de slide, pausa
       count.textContent = (i + 1) + "/" + slides.length;
       dotEls.forEach((d, j) => d.classList.toggle("on", j === i));
     });
@@ -4282,7 +5005,7 @@ function carouselEl(p) {
   track._idx = 0;
   memWatchCarousel(wrap, track); // v67
   wrap.setAttribute("aria-roledescription", "carrossel");
-  wrap.setAttribute("aria-label", slides.length + " fotos");
+  wrap.setAttribute("aria-label", slides.length + (slides.some((s) => s.mediaType === "video") ? " fotos e vídeos" : " fotos"));
   carouselResizeHook();
   return wrap;
 }
@@ -4329,20 +5052,24 @@ function renderIgProfile(who, mine) {
   }
   const box = $("igHighlights"); if (!box) return;
   box.innerHTML = "";
-  const addHl = (label, imgSrc, icon, fn) => {
+  const addHl = (label, imgSrc, icon, fn, video) => {
     const b = document.createElement("button"); b.type = "button"; b.className = "ig-hl";
     const ring = document.createElement("span"); ring.className = "ig-hl-ring";
     if (imgSrc) { const im = document.createElement("img"); im.src = imgSrc; im.alt = ""; ring.appendChild(im); }
     else { const sp = document.createElement("span"); sp.textContent = icon; ring.appendChild(sp); }
+    if (video) { // v70: selo ▶ no destaque de vídeo
+      const pl = document.createElement("span"); pl.className = "thumb-play"; pl.textContent = "▶"; pl.setAttribute("aria-hidden", "true");
+      ring.appendChild(pl); b.setAttribute("aria-label", label + " (vídeo)");
+    }
     const sm = document.createElement("small"); sm.textContent = label;
     b.append(ring, sm); b.addEventListener("click", fn); box.appendChild(b);
   };
   if (own) addHl("Novo", "", "+", () => openSheet("story"));
   const stories = activeStories().filter((s) => s.author === who);
   if (stories.length) addHl("hoje", mediaThumbSrc(stories[stories.length - 1]), "⭕",
-    () => openStory(0, stories));
+    () => openStory(0, stories), stories[stories.length - 1].mediaType === "video");
   groupCarousel(mine.filter((i) => i.favorite && i.type !== "text")).slice(0, 8).forEach((p) =>
-    addHl(p.caption || fmtDate(p.date) || "favorita", mediaThumbSrc(p), "⭐", () => openLightbox(p.id)));
+    addHl(p.caption || fmtDate(p.date) || "favorita", mediaThumbSrc(p), "⭐", () => openLightbox(p.id), p.mediaType === "video"));
 }
 async function saveBio() {
   if (!profile.role) return;
@@ -5402,7 +6129,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=69",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=70",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

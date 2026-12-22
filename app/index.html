@@ -61,10 +61,10 @@
 <script>try{var _p=JSON.parse(localStorage.getItem("galeria-prefs")||"{}");if(_p.dark){document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#050b1d";}}catch(e){}</script>
 <meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
 <title>Vitor &amp; Lenara — Galeria 🌻</title>
-<link rel="manifest" href="../manifest.webmanifest?v=69">
-<link rel="icon" href="../icons/icon.svg?v=69" type="image/svg+xml">
-<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=69">
-<link rel="stylesheet" href="../styles.css?v=69">
+<link rel="manifest" href="../manifest.webmanifest?v=70">
+<link rel="icon" href="../icons/icon.svg?v=70" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=70">
+<link rel="stylesheet" href="../styles.css?v=70">
 </head>
 <body class="locked">
 <canvas id="starlightCanvas" aria-hidden="true"></canvas>
@@ -92,7 +92,7 @@
   </div>
   <button id="gateUpdateBtn" class="auth-logout-btn" type="button">Atualizar app (corrige tela antiga)</button>
   <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
-  <p class="app-version">versão v69</p></div>
+  <p class="app-version">versão v70</p></div>
 </section>
 
 <div class="sky" aria-hidden="true">
@@ -175,7 +175,7 @@
   <div class="search-row">
     <label class="search-box">
       <span aria-hidden="true">🔍</span>
-      <input id="searchInput" type="search" placeholder="Buscar foto, texto ou lugar…" autocomplete="off">
+      <input id="searchInput" type="search" placeholder="Buscar foto, vídeo, texto ou lugar…" autocomplete="off">
     </label>
   </div>
 
@@ -185,7 +185,7 @@
   <section id="emptyState" class="empty" hidden>
     <img class="empty-art" data-art="story" alt="A Noite Estrelada, pintura de Vincent van Gogh" loading="lazy" decoding="async">
     <h2>Nada por aqui ainda</h2>
-    <p>Toque no botão <strong>+</strong> aqui embaixo e publique a primeira foto ou texto de vocês.</p>
+    <p>Toque no botão <strong>+</strong> aqui embaixo e publique a primeira foto, vídeo ou texto de vocês.</p>
     <p class="empty-note">Sem internet? Pode publicar do mesmo jeito — fica guardado neste aparelho.</p>
   </section>
 
@@ -264,8 +264,8 @@
   <div id="chatAttachMenu" class="chat-attach-menu" hidden>
     <button id="chatRetroCameraBtn" class="chat-attach-retro" type="button">📸 Câmera retrô</button>
     <input id="chatCameraInput" type="file" accept="image/*" capture="environment" hidden>
-    <label>🖼️ Galeria<input id="chatGalleryInput" type="file" accept="image/*" multiple hidden></label>
-    <label>📎 Arquivo<input id="chatFileInput" type="file" hidden accept=".pdf,.txt,.md,.csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.mp3,.m4a,.ogg"></label>
+    <label>🖼️ Galeria<input id="chatGalleryInput" type="file" accept="image/*,video/*" multiple hidden></label>
+    <label>📎 Arquivo<input id="chatFileInput" type="file" hidden accept=".pdf,.txt,.md,.csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.mp3,.m4a,.ogg,video/*,.mp4,.mov,.webm"></label>
   </div>
   <div id="chatRecordBar" class="chat-record-bar" hidden>
     <span id="chatRecDot" class="chat-rec-dot" aria-hidden="true">●</span>
@@ -276,15 +276,16 @@
     <button id="chatRecSend" type="button" aria-label="Enviar áudio" hidden>➤</button>
   </div>
   <form id="chatForm" class="chat-form">
-    <button type="button" id="chatAttachBtn" aria-label="Anexar foto ou arquivo" aria-expanded="false">＋</button>
+    <button type="button" id="chatAttachBtn" aria-label="Anexar foto, vídeo ou arquivo" aria-expanded="false">＋</button>
     <input id="chatInput" type="text" maxlength="1000" placeholder="Mensagem para o seu amor… 🌻" autocomplete="off">
     <button type="button" id="chatMicBtn" aria-label="Gravar áudio">🎤</button>
     <button type="submit" aria-label="Enviar mensagem">➤</button>
   </form>
 </section>
-<section id="chatPhotoViewer" class="chat-photo-viewer" hidden aria-label="Foto do chat ampliada">
-  <button id="chatPhotoClose" type="button" aria-label="Fechar foto">✕</button>
+<section id="chatPhotoViewer" class="chat-photo-viewer" hidden aria-label="Foto ou vídeo do chat ampliado">
+  <button id="chatPhotoClose" type="button" aria-label="Fechar">✕</button>
   <img id="chatPhotoImg" alt="Foto enviada no chat">
+  <video id="chatVideo" controls playsinline preload="none" hidden aria-label="Vídeo enviado no chat"></video>
   <p id="chatPhotoCaption"></p>
 </section>
 
@@ -333,7 +334,7 @@
     <button class="cfg-row" type="button" data-cfg="switch" data-search="trocar conta outro email"><span class="cfg-ico" aria-hidden="true">⇄</span><span class="cfg-label">Trocar de conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico" aria-hidden="true">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico" aria-hidden="true">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
-    <p class="cfg-version">V&amp;L · versão v69 🌻</p>
+    <p class="cfg-version">V&amp;L · versão v70 🌻</p>
   </div>
 </section>
 
@@ -361,7 +362,7 @@
   <h2>Publicar 🌻</h2>
 
   <div class="type-tabs" role="tablist" aria-label="Tipo de publicação">
-    <button type="button" role="tab" aria-selected="true" class="type-tab active" data-type="photo">📷 Foto</button>
+    <button type="button" role="tab" aria-selected="true" class="type-tab active" data-type="photo">📷 Foto/Vídeo</button>
     <button type="button" role="tab" aria-selected="false" class="type-tab" data-type="text">✍️ Texto</button>
     <button type="button" role="tab" aria-selected="false" class="type-tab" data-type="story">⭕ Story</button>
   </div>
@@ -377,10 +378,19 @@
       <label class="choice-card">
         <span class="choice-icon" aria-hidden="true">🖼️</span>
         <span>Da galeria</span>
-        <input id="galleryInput" type="file" accept="image/*" multiple hidden>
+        <small>fotos e vídeos</small>
+        <input id="galleryInput" type="file" accept="image/*,video/*" multiple hidden>
+      </label>
+      <label class="choice-card">
+        <span class="choice-icon" aria-hidden="true">🎬</span>
+        <span>Filmar</span>
+        <small>até 60 s</small>
+        <input id="filmInput" type="file" accept="video/*" capture="environment" hidden>
       </label>
     </div>
+    <p class="pane-note">Vídeo: até <strong>60 s</strong> e ~12 MB. Se passar do tamanho, converto aqui no aparelho (até 720p) — leva o tempo do vídeo.</p>
     <div id="previewRow" class="preview-row" hidden></div>
+    <p id="previewNote" class="pane-note" hidden></p>
     <label class="field">Legenda
       <input id="captionInput" type="text" maxlength="140" placeholder="Ex.: nosso dia no parque 🌻">
     </label>
@@ -419,7 +429,7 @@
   </div>
 
   <div id="storyPane" hidden>
-    <p class="pane-note">Story dura <strong>24 horas</strong> e some sozinho. Foto (sincroniza entre vocês).</p>
+    <p class="pane-note">Story dura <strong>24 horas</strong> e some sozinho. Foto ou vídeo de até 60 s (sincroniza entre vocês).</p>
     <div class="sheet-choices">
       <button id="storyRetroCameraBtn" class="choice-card choice-card-retro" type="button" aria-label="Tirar foto do story com a câmera retrô">
         <span class="choice-icon" aria-hidden="true">📸</span>
@@ -430,7 +440,7 @@
       <label class="choice-card">
         <span class="choice-icon" aria-hidden="true">🖼️</span>
         <span>Da galeria</span>
-        <input id="storyGalleryInput" type="file" accept="image/*" hidden>
+        <input id="storyGalleryInput" type="file" accept="image/*,video/*" hidden>
       </label>
     </div>
     <div id="storyPreview" class="story-preview" hidden></div>
@@ -440,6 +450,12 @@
   </div>
 
   <p id="publishAuthor" class="pane-note"></p>
+
+  <div id="publishProgress" class="publish-progress" hidden>
+    <p id="publishProgressText" aria-live="polite"></p>
+    <progress id="publishProgressBar" max="100" value="0" aria-label="Progresso do preparo do vídeo"></progress>
+    <button id="publishCancelBtn" class="ghost-btn" type="button" hidden>Cancelar preparo do vídeo</button>
+  </div>
 
   <button id="publishBtn" class="primary-btn" type="button" disabled>Publicar</button>
   <button id="cancelSheetBtn" class="ghost-btn" type="button">Cancelar</button>
@@ -514,14 +530,15 @@
 </section>
 
 <!-- Foto ampliada -->
-<section id="lightbox" class="lightbox" hidden aria-label="Foto ampliada">
+<section id="lightbox" class="lightbox" hidden aria-label="Foto ou vídeo ampliado">
   <button id="lbClose" class="lb-btn lb-close" type="button" aria-label="Fechar">✕</button>
-  <button id="lbPrev" class="lb-btn lb-prev" type="button" aria-label="Foto anterior">‹</button>
+  <button id="lbPrev" class="lb-btn lb-prev" type="button" aria-label="Mídia anterior">‹</button>
   <figure class="lb-figure">
     <img id="lbImg" alt="">
+    <video id="lbVideo" controls playsinline preload="none" hidden aria-label="Vídeo ampliado"></video>
     <figcaption id="lbCaption"></figcaption>
   </figure>
-  <button id="lbNext" class="lb-btn lb-next" type="button" aria-label="Próxima foto">›</button>
+  <button id="lbNext" class="lb-btn lb-next" type="button" aria-label="Mídia seguinte">›</button>
   <div class="lb-actions">
     <button id="lbFav" type="button">⭐ Favoritar</button>
     <button id="lbShare" type="button">↗ Compartilhar</button>
@@ -547,14 +564,14 @@
 
 <div id="snackbar" class="snackbar" role="status" hidden></div>
 
-<script src="../vendor/firebase-app-compat.js?v=69"></script>
-<script src="../vendor/firebase-auth-compat.js?v=69"></script>
-<script src="../vendor/firebase-firestore-compat.js?v=69"></script>
-<script src="../firebase-config.js?v=69"></script>
-<script src="../firebase-sync.js?v=69"></script>
-<script src="../camera-fx.js?v=69"></script>
-<script src="../camera.js?v=69"></script>
-<script src="../starlight.js?v=69"></script>
-<script src="../app.js?v=69"></script>
+<script src="../vendor/firebase-app-compat.js?v=70"></script>
+<script src="../vendor/firebase-auth-compat.js?v=70"></script>
+<script src="../vendor/firebase-firestore-compat.js?v=70"></script>
+<script src="../firebase-config.js?v=70"></script>
+<script src="../firebase-sync.js?v=70"></script>
+<script src="../camera-fx.js?v=70"></script>
+<script src="../camera.js?v=70"></script>
+<script src="../starlight.js?v=70"></script>
+<script src="../app.js?v=70"></script>
 </body>
 </html>
