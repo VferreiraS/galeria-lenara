@@ -65,16 +65,17 @@
 <script>try{var _p=JSON.parse(localStorage.getItem("galeria-prefs")||"{}");if(_p.dark){document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#050b1d";}}catch(e){}</script>
 <meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
 <title>Vitor &amp; Lenara — Galeria 🌻</title>
-<link rel="manifest" href="../manifest.webmanifest?v=79">
-<link rel="icon" href="../icons/icon.svg?v=79" type="image/svg+xml">
-<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=79">
-<link rel="stylesheet" href="../styles.css?v=79">
+<link rel="manifest" href="../manifest.webmanifest?v=80">
+<link rel="icon" href="../icons/icon.svg?v=80" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=80">
+<link rel="stylesheet" href="../styles.css?v=80">
 </head>
 <body class="locked">
 <canvas id="starlightCanvas" aria-hidden="true"></canvas>
 
 <!-- Entrada obrigatória: só Vitor e Lenara, pelos e-mails autorizados -->
-<section id="authGate" class="auth-gate" aria-labelledby="gateTitle">
+<section id="authGate" class="auth-gate" data-gate-style="split" aria-labelledby="gateTitle">
+  <div id="gateLiquid" class="gate-liquid" aria-hidden="true"></div>
   <div class="gate-wrap">
     <div class="gate-hero">
       <div class="gate-frame">
@@ -112,7 +113,18 @@
           <p class="gate-help-note">Atualizar não apaga suas fotos e textos.</p>
         </div>
       </details>
-      <p class="app-version">versão v79</p>
+      <div class="gate-style-picker" role="group" aria-labelledby="gateStyleLabel">
+        <p id="gateStyleLabel" class="gate-style-label">Visual da entrada</p>
+        <div class="gate-style-options">
+          <button class="gate-style-btn" type="button" data-gate-style-option="split" aria-pressed="true" aria-label="Estilo Dois Lados: girassóis de um lado, entrada do outro">Dois lados</button>
+          <button class="gate-style-btn" type="button" data-gate-style-option="minimal" aria-pressed="false" aria-label="Estilo Tela Limpa: só o essencial">Tela limpa</button>
+          <button class="gate-style-btn" type="button" data-gate-style-option="glass" aria-pressed="false" aria-label="Estilo Vidro do Jardim: painel de vidro sobre os girassóis">Vidro</button>
+          <button class="gate-style-btn" type="button" data-gate-style-option="social" aria-pressed="false" aria-label="Estilo Entrada Rápida: Google em destaque">Rápida</button>
+          <button class="gate-style-btn" type="button" data-gate-style-option="creative" aria-pressed="false" aria-label="Estilo Ateliê: arte de Van Gogh em destaque">Ateliê</button>
+        </div>
+        <p id="gateStyleStatus" class="sr-only" role="status"></p>
+      </div>
+      <p class="app-version">versão v80</p>
     </div>
   </div>
 </section>
@@ -362,7 +374,7 @@
     <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico" aria-hidden="true">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico" aria-hidden="true">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logoutErase" data-search="sair apagar aparelho limpar dados"><span class="cfg-ico" aria-hidden="true">🧹</span><span class="cfg-label">Sair e apagar deste aparelho<small>remove cópia local, preferências e notificações deste celular</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
-    <p class="cfg-version">V&amp;L · versão v79 🌻</p>
+    <p class="cfg-version">V&amp;L · versão v80 🌻</p>
   </div>
 </section>
 
@@ -622,14 +634,14 @@
 
 <div id="snackbar" class="snackbar" role="status" hidden></div>
 
-<script src="../vendor/firebase-app-compat.js?v=79" defer></script>
-<script src="../vendor/firebase-auth-compat.js?v=79" defer></script>
-<script src="../vendor/firebase-firestore-compat.js?v=79" defer></script>
-<script src="../firebase-config.js?v=79" defer></script>
-<script src="../firebase-sync.js?v=79" defer></script>
-<script src="../camera-fx.js?v=79" defer></script>
-<script src="../camera.js?v=79" defer></script>
-<script src="../starlight.js?v=79" defer></script>
-<script src="../app.js?v=79" defer></script>
+<script src="../vendor/firebase-app-compat.js?v=80" defer></script>
+<script src="../vendor/firebase-auth-compat.js?v=80" defer></script>
+<script src="../vendor/firebase-firestore-compat.js?v=80" defer></script>
+<script src="../firebase-config.js?v=80" defer></script>
+<script src="../firebase-sync.js?v=80" defer></script>
+<script src="../camera-fx.js?v=80" defer></script>
+<script src="../camera.js?v=80" defer></script>
+<script src="../starlight.js?v=80" defer></script>
+<script src="../app.js?v=80" defer></script>
 </body>
 </html>

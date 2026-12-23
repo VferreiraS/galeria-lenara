@@ -2940,3 +2940,281 @@ body.locked .auth-gate .gate-body .gate-enter-btn:focus-visible {
   }
 }
 @media (prefers-reduced-motion:reduce){.post-media{animation:none}}
+
+/* ===== v80: 5 visuais da entrada + efeito líquido (20 agentes) =====
+   Vídeo 1 (Split/Minimal/Glass/Social/Creative) e vídeo 2 (liquid)
+   recriados com código próprio na identidade girassóis/Van Gogh.
+   Seletor discreto no gate, escolha salva no aparelho; o acesso
+   (Google real, Entrar v78, outra conta, Plano B) não muda. */
+body.locked .auth-gate .gate-liquid {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  background: linear-gradient(115deg, #f5b921 0%, #e8871e 34%, #2c4a7c 72%, #14264c 100%);
+  clip-path: polygon(0% 0%, 0% 0%, 0% 100%);
+  will-change: clip-path;
+}
+body.locked .auth-gate .gate-wrap { transition: opacity .18s ease; }
+body.locked .auth-gate[data-liquid="1"] .gate-wrap { opacity: .2; }
+body.locked .auth-gate .gate-style-picker { width: 100%; margin-top: 2px; }
+body.locked .auth-gate .gate-style-label {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #c9d8f5;
+  text-shadow: 0 1px 8px rgba(5, 11, 29, .85);
+}
+body.locked .auth-gate .gate-style-options {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+body.locked .auth-gate .gate-style-btn {
+  min-height: 48px;
+  padding: 6px 2px;
+  border: 1.5px solid rgba(255, 248, 230, .45);
+  border-radius: 12px;
+  background: rgba(8, 16, 38, .62);
+  color: #fff8e6;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.15;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+body.locked .auth-gate .gate-style-btn[aria-pressed="true"] {
+  background: #f5b921;
+  border-color: #8a5a12;
+  color: #14264c;
+}
+
+/* 1) Dois lados (Split): arte de um lado, cartão creme do outro */
+body.locked .auth-gate[data-gate-style="split"] .gate-body {
+  padding: 18px;
+  border-radius: 26px;
+  background: #fff8e6;
+  color: #14264c;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .4);
+}
+body.locked .auth-gate[data-gate-style="split"] .auth-gate-msg { color: #6b3d00; text-shadow: none; }
+body.locked .auth-gate[data-gate-style="split"] .gate-link { color: #7c4d0e; text-shadow: none; }
+body.locked .auth-gate[data-gate-style="split"] .gate-link[aria-expanded="true"] { color: #14264c; }
+body.locked .auth-gate[data-gate-style="split"] .gate-help > summary { color: #3d4a63; text-shadow: none; }
+body.locked .auth-gate[data-gate-style="split"] .app-version { color: #4a5872; text-shadow: none; }
+body.locked .auth-gate[data-gate-style="split"] .gate-style-label { color: #4a5872; text-shadow: none; }
+body.locked .auth-gate[data-gate-style="split"] .gate-style-btn {
+  background: #fff;
+  border-color: #c9bfa5;
+  color: #14264c;
+}
+body.locked .auth-gate[data-gate-style="split"] .gate-style-btn[aria-pressed="true"] {
+  background: #f5b921;
+  border-color: #8a5a12;
+  color: #14264c;
+}
+body.locked .auth-gate[data-gate-style="split"] .gate-planb {
+  background: #fff;
+  border-color: #e3d9c2;
+}
+body.locked .auth-gate[data-gate-style="split"] .gate-planb .email-link-label { color: #14264c; }
+body.locked .auth-gate[data-gate-style="split"] .gate-help-text { color: #3d4a63; }
+body.locked .auth-gate[data-gate-style="split"] .gate-help-body { border-top-color: rgba(20, 38, 76, .18); }
+body.locked .auth-gate[data-gate-style="split"] .gate-row {
+  color: #14264c;
+  border-bottom-color: rgba(20, 38, 76, .18);
+}
+@media (min-width: 720px) {
+  body.locked .auth-gate[data-gate-style="split"] .gate-wrap {
+    width: min(100%, 880px);
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);
+    align-items: stretch;
+    gap: 22px;
+  }
+  body.locked .auth-gate[data-gate-style="split"] .gate-hero { justify-content: center; }
+  body.locked .auth-gate[data-gate-style="split"] .gate-frame {
+    flex: 1;
+    aspect-ratio: auto;
+    min-height: 380px;
+    width: 100%;
+  }
+  body.locked .auth-gate[data-gate-style="split"] .gate-body { justify-content: center; }
+}
+
+/* 2) Tela limpa (Minimal): creme, respiro, contraste máximo */
+html body.locked:has(.auth-gate[data-gate-style="minimal"]) {
+  background: linear-gradient(180deg, #fffdf6 0%, #fdf3d8 100%) fixed;
+}
+html[data-theme="dark"] body.locked:has(.auth-gate[data-gate-style="minimal"]) {
+  background: linear-gradient(180deg, #0c1a3c 0%, #050b1d 100%) fixed;
+}
+body.locked:has(.auth-gate[data-gate-style="minimal"]) #starlightCanvas { opacity: .07; }
+body.locked .auth-gate[data-gate-style="minimal"] { color: #14264c; }
+body.locked .auth-gate[data-gate-style="minimal"] .gate-wrap { width: min(100%, 420px); gap: 18px; }
+body.locked .auth-gate[data-gate-style="minimal"] .gate-frame {
+  width: 132px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border-color: #e3d9c2;
+  box-shadow: 0 10px 28px rgba(138, 90, 18, .25);
+}
+body.locked .auth-gate[data-gate-style="minimal"] .gate-medal { display: none; }
+body.locked .auth-gate[data-gate-style="minimal"] .gate-title { color: #14264c; text-shadow: none; margin-top: 10px; }
+body.locked .auth-gate[data-gate-style="minimal"] .gate-sub { color: #3d4a63; text-shadow: none; }
+body.locked .auth-gate[data-gate-style="minimal"] .auth-gate-msg { color: #6b3d00; text-shadow: none; }
+body.locked .auth-gate[data-gate-style="minimal"] .gate-link { color: #7c4d0e; text-shadow: none; }
+body.locked .auth-gate[data-gate-style="minimal"] .gate-link[aria-expanded="true"] { color: #14264c; }
+body.locked .auth-gate[data-gate-style="minimal"] .gate-help > summary { color: #3d4a63; text-shadow: none; }
+body.locked .auth-gate[data-gate-style="minimal"] .app-version { color: #4a5872; text-shadow: none; }
+body.locked .auth-gate[data-gate-style="minimal"] .gate-style-label { color: #4a5872; text-shadow: none; }
+body.locked .auth-gate[data-gate-style="minimal"] .gate-style-btn {
+  background: #fff;
+  border-color: #c9bfa5;
+  color: #14264c;
+}
+body.locked .auth-gate[data-gate-style="minimal"] .gate-style-btn[aria-pressed="true"] {
+  background: #14264c;
+  border-color: #14264c;
+  color: #fff8e6;
+}
+body.locked .auth-gate[data-gate-style="minimal"] .gate-planb { background: #fff; border-color: #e3d9c2; }
+body.locked .auth-gate[data-gate-style="minimal"] .gate-planb .email-link-label { color: #14264c; }
+body.locked .auth-gate[data-gate-style="minimal"] .gate-help-text { color: #3d4a63; }
+body.locked .auth-gate[data-gate-style="minimal"] .gate-help-body { border-top-color: rgba(20, 38, 76, .18); }
+body.locked .auth-gate[data-gate-style="minimal"] .gate-row {
+  color: #14264c;
+  border-bottom-color: rgba(20, 38, 76, .18);
+}
+html[data-theme="dark"] body.locked .auth-gate[data-gate-style="minimal"] { color: #fff8e6; }
+html[data-theme="dark"] body.locked .auth-gate[data-gate-style="minimal"] .gate-title { color: #fff8e6; }
+html[data-theme="dark"] body.locked .auth-gate[data-gate-style="minimal"] .gate-sub { color: #d6e3ff; }
+html[data-theme="dark"] body.locked .auth-gate[data-gate-style="minimal"] .auth-gate-msg { color: #ffe9a8; }
+html[data-theme="dark"] body.locked .auth-gate[data-gate-style="minimal"] .gate-link { color: #ffe2a3; }
+html[data-theme="dark"] body.locked .auth-gate[data-gate-style="minimal"] .gate-help > summary { color: #c9d8f5; }
+html[data-theme="dark"] body.locked .auth-gate[data-gate-style="minimal"] .app-version { color: #9fb7e3; }
+html[data-theme="dark"] body.locked .auth-gate[data-gate-style="minimal"] .gate-style-label { color: #c9d8f5; }
+html[data-theme="dark"] body.locked .auth-gate[data-gate-style="minimal"] .gate-style-btn {
+  background: rgba(8, 16, 38, .62);
+  border-color: rgba(255, 248, 230, .45);
+  color: #fff8e6;
+}
+html[data-theme="dark"] body.locked .auth-gate[data-gate-style="minimal"] .gate-style-btn[aria-pressed="true"] {
+  background: #f5b921;
+  border-color: #8a5a12;
+  color: #14264c;
+}
+html[data-theme="dark"] body.locked .auth-gate[data-gate-style="minimal"] .gate-planb {
+  background: rgba(8, 16, 38, .55);
+  border-color: rgba(255, 248, 230, .22);
+}
+html[data-theme="dark"] body.locked .auth-gate[data-gate-style="minimal"] .gate-planb .email-link-label { color: #e4ecff; }
+html[data-theme="dark"] body.locked .auth-gate[data-gate-style="minimal"] .gate-help-text { color: #cfdcf5; }
+html[data-theme="dark"] body.locked .auth-gate[data-gate-style="minimal"] .gate-row { color: #fff8e6; }
+
+/* 3) Vidro do Jardim (Glass): vidro fosco sobre os girassóis */
+body.locked .auth-gate[data-gate-style="glass"] .gate-wrap {
+  width: min(100%, 440px);
+  padding: 22px;
+  border-radius: 32px;
+  border: 1px solid rgba(255, 248, 230, .38);
+  background: rgba(10, 22, 48, .55);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+}
+body.locked .auth-gate[data-gate-style="glass"] .gate-frame { aspect-ratio: 16 / 7; border-radius: 20px; }
+@media (prefers-reduced-transparency: reduce) {
+  body.locked .auth-gate[data-gate-style="glass"] .gate-wrap { background: rgba(10, 22, 48, .94); }
+}
+
+/* 4) Entrada rápida (Social): Google primeiro e em destaque */
+body.locked .auth-gate[data-gate-style="social"] .gate-frame { aspect-ratio: 21 / 9; }
+body.locked .auth-gate[data-gate-style="social"] .gate-medal { width: 48px; height: 48px; margin-top: -24px; }
+body.locked .auth-gate[data-gate-style="social"] .google-btn.gate-google {
+  min-height: 68px;
+  border: 2px solid #f5b921;
+  border-radius: 99px;
+  font-size: 18px;
+  box-shadow: 0 12px 30px rgba(245, 185, 33, .35);
+}
+body.locked .auth-gate[data-gate-style="social"] .gate-enter-btn { min-height: 68px; border-radius: 99px; font-size: 18px; }
+body.locked .auth-gate[data-gate-style="social"] .gate-links { gap: 8px; }
+body.locked .auth-gate[data-gate-style="social"] .gate-link {
+  border: 1.5px solid rgba(255, 248, 230, .55);
+  border-radius: 99px;
+  padding: 0 18px;
+  text-decoration: none;
+  background: rgba(8, 16, 38, .45);
+}
+
+/* 5) Ateliê (Creative): arco de Van Gogh, título em destaque */
+body.locked .auth-gate[data-gate-style="creative"] .gate-wrap {
+  width: min(100%, 440px);
+  padding: 22px;
+  border-radius: 32px;
+  border: 1px solid rgba(245, 197, 66, .5);
+  background: linear-gradient(165deg, rgba(122, 62, 29, .88) 0%, rgba(20, 38, 76, .94) 58%);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .5);
+}
+body.locked .auth-gate[data-gate-style="creative"] .gate-frame {
+  aspect-ratio: 4 / 3;
+  border-radius: 170px 170px 24px 24px;
+  border: 3px solid #f5c542;
+}
+body.locked .auth-gate[data-gate-style="creative"] .gate-medal {
+  background: #f5b921;
+  color: #14264c;
+  border-color: #fff8e6;
+}
+body.locked .auth-gate[data-gate-style="creative"] .gate-title { font-size: 42px; }
+body.locked .auth-gate[data-gate-style="creative"] .gate-sub {
+  color: #ffe08a;
+  font-weight: 800;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  font-size: 13px;
+}
+
+@media (max-height: 760px) {
+  body.locked .auth-gate[data-gate-style="glass"] .gate-frame,
+  body.locked .auth-gate[data-gate-style="creative"] .gate-frame { aspect-ratio: 16 / 8; }
+  body.locked .auth-gate[data-gate-style="minimal"] .gate-frame { width: 104px; }
+  body.locked .auth-gate[data-gate-style="creative"] .gate-title { font-size: 34px; }
+  body.locked .auth-gate .gate-style-btn { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.locked .auth-gate .gate-wrap { transition: none; }
+  body.locked .auth-gate[data-liquid="1"] .gate-wrap { opacity: 1; }
+}
+@media (forced-colors: active) {
+  body.locked .auth-gate .gate-liquid { display: none; }
+  body.locked .auth-gate .gate-style-btn { border: 2px solid ButtonText; }
+  body.locked .auth-gate .gate-style-btn[aria-pressed="true"] { outline: 3px solid Highlight; }
+}
+/* v80: no gate o chip de movimento vai para o topo (sem nav embaixo
+   para fugir) e nunca cobre seletor/ajuda/versão no rodapé. */
+body.locked .girassol-movimento-btn {
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  bottom: auto;
+}
+/* v80 telas baixas: gate compacto, sem rolagem no estado padrão */
+@media (max-height: 760px) {
+  body.locked .auth-gate .gate-wrap { gap: 8px; }
+  body.locked .auth-gate .gate-frame { aspect-ratio: 16 / 6; }
+  body.locked .auth-gate .gate-medal { width: 44px; height: 44px; margin-top: -22px; font-size: 18px; }
+  body.locked .auth-gate .gate-title { font-size: 27px; margin-top: 2px; }
+  body.locked .auth-gate .gate-sub { font-size: 14px; }
+  body.locked .auth-gate .gate-body { gap: 6px; }
+  body.locked .auth-gate[data-gate-style="split"] .gate-body { padding: 12px; }
+  body.locked .auth-gate[data-gate-style="glass"] .gate-wrap,
+  body.locked .auth-gate[data-gate-style="creative"] .gate-wrap { padding: 14px; }
+  body.locked .auth-gate .google-btn.gate-google,
+  body.locked .auth-gate .gate-body .gate-enter-btn { min-height: 52px; }
+  body.locked .auth-gate .gate-link,
+  body.locked .auth-gate .gate-help > summary { min-height: 44px; }
+  body.locked .auth-gate .gate-style-label { margin-bottom: 3px; font-size: 10.5px; }
+}

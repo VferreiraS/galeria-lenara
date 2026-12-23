@@ -5411,7 +5411,10 @@ function bind() {
     if (gateMsg) gateMsg.textContent = "Escolha o e-mail certo…";
     if (comSync("switchAccount")) GaleriaSync.switchAccount();
   };
-  $("gateSwitchBtn").addEventListener("click", switchAccount);
+  $("gateSwitchBtn").addEventListener("click", () => {
+    gateLiquidTransicao(null); // escorre junto, sem atrasar o popup
+    switchAccount();
+  });
   $("googleSwitchBtn").addEventListener("click", switchAccount);
   const banner = $("inAppBanner");
   if (banner && isInAppBrowser()) banner.hidden = false;
@@ -5441,6 +5444,7 @@ function bind() {
   const updateBtn = $("gateUpdateBtn");
   if (updateBtn) updateBtn.addEventListener("click", updateApp);
   bindGateExtras(emailInput, emailLinkBtn);
+  bindGateEstilos();
   $("cancelProfileBtn").addEventListener("click", () => closeProfile());
   $("profileVitor").addEventListener("click", () => chooseProfile("Vitor"));
   $("profileLenara").addEventListener("click", () => chooseProfile("Lenara"));
@@ -5767,6 +5771,120 @@ function gateLinkNaUrl() {
     return q.get("mode") === "signIn" || q.has("oobCode");
   } catch { return false; }
 }
+
+/* v80 (20 agentes — ENG. REVERSA/FRONTEND/DESIGNER): 5 visuais da
+   entrada dos vídeos de referência, recriados com código próprio na
+   identidade do casal + efeito líquido na troca. A escolha fica só
+   neste aparelho (localStorage), nada muda no acesso: Google real,
+   Entrar v78, outra conta e Plano B seguem os mesmos handlers. */
+const GATE_ESTILOS = ["split", "minimal", "glass", "social", "creative"];
+const GATE_ESTILO_NOMES = {
+  split: "Dois lados", minimal: "Tela limpa", glass: "Vidro do Jardim",
+  social: "Entrada rápida", creative: "Ateliê",
+};
+let gateLiquidOcupado = false;
+let gateLiquidFila = null;
+function gateEstiloSalvo() {
+  try {
+    const v = localStorage.getItem("galeria-gate-estilo");
+    return GATE_ESTILOS.includes(v) ? v : "split";
+  } catch (e) { return "split"; }
+}
+function aplicarGateEstilo(estilo, anunciar) {
+  const gate = $("authGate");
+  if (!gate || !GATE_ESTILOS.includes(estilo)) return;
+  gate.dataset.gateStyle = estilo;
+  gate.querySelectorAll("[data-gate-style-option]").forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.gateStyleOption === estilo));
+  });
+  try { localStorage.setItem("galeria-gate-estilo", estilo); } catch (e) {}
+  if (anunciar) {
+    const st = $("gateStyleStatus");
+    if (st) st.textContent = "Visual " + GATE_ESTILO_NOMES[estilo] + " escolhido. Fica salvo neste aparelho.";
+  }
+}
+/* Líquido: painel dourado/azul escorre cobrindo o gate com a borda
+   ondulando — offsets senoidais por fileira com fase sorteada a cada
+   troca (nenhuma troca lidera com a mesma parte da borda). No meio,
+   já coberto, a mutação acontece; depois o painel escorre revelando.
+   Reduced-motion: troca instantânea, sem animação nenhuma. */
+function gateLiquidTransicao(mutacao) {
+  const gate = $("authGate");
+  const painel = $("gateLiquid");
+  const reduzido = window.matchMedia &&
+    matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!gate || !painel || reduzido || document.hidden) {
+    if (mutacao) mutacao();
+    return Promise.resolve(false);
+  }
+  if (gateLiquidOcupado) { gateLiquidFila = mutacao; return Promise.resolve(false); }
+  gateLiquidOcupado = true;
+  const fase = Math.random() * Math.PI * 2;
+  painel.dataset.liquidPhase = fase.toFixed(4);
+  gate.dataset.liquid = "1";
+  const fileiras = 14;
+  const offsets = [];
+  let min = Infinity, max = -Infinity;
+  for (let i = 0; i <= fileiras; i++) {
+    const bruto = Math.sin(fase + i * 0.55);
+    offsets.push(bruto);
+    if (bruto < min) min = bruto;
+    if (bruto > max) max = bruto;
+  }
+  const norm = offsets.map((v) => (max === min ? 0.5 : (v - min) / (max - min)));
+  const borda = (base, amplitude) => norm.map((o, i) =>
+    (base + (o - 0.5) * amplitude).toFixed(2) + "% " +
+    ((i / fileiras) * 100).toFixed(2) + "%");
+  const poligonoCobrir = (base) =>
+    "polygon(0% 0%, " + borda(base, 16).join(", ") + ", 0% 100%)";
+  const poligonoRevelar = (base) =>
+    "polygon(" + borda(base, 16).join(", ") + ", 100% 100%, 100% 0%)";
+  const duracao = 680;
+  const inicio = performance.now();
+  let mutou = false;
+  return new Promise((resolve) => {
+    const passo = (agora) => {
+      const t = Math.min(1, (agora - inicio) / duracao);
+      const suave = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      if (t < 0.5) {
+        painel.style.clipPath = poligonoCobrir(-14 + suave * 2 * 128);
+      } else {
+        if (!mutou) { mutou = true; if (mutacao) mutacao(); }
+        painel.style.clipPath = poligonoRevelar(-14 + (suave - 0.5) * 2 * 128);
+      }
+      if (t < 1) { requestAnimationFrame(passo); return; }
+      painel.style.clipPath = "polygon(0% 0%, 0% 0%, 0% 100%)";
+      delete gate.dataset.liquid;
+      gateLiquidOcupado = false;
+      const fila = gateLiquidFila;
+      gateLiquidFila = null;
+      if (fila) gateLiquidTransicao(fila);
+      resolve(true);
+    };
+    requestAnimationFrame(passo);
+  });
+}
+function bindGateEstilos() {
+  const gate = $("authGate");
+  if (!gate) return;
+  aplicarGateEstilo(gateEstiloSalvo(), false);
+  const botoes = Array.from(gate.querySelectorAll("[data-gate-style-option]"));
+  botoes.forEach((btn, idx) => {
+    btn.addEventListener("click", () => {
+      const estilo = btn.dataset.gateStyleOption;
+      if (gate.dataset.gateStyle === estilo) return;
+      gateLiquidTransicao(() => aplicarGateEstilo(estilo, true));
+    });
+    btn.addEventListener("keydown", (e) => {
+      if (!["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(e.key)) return;
+      e.preventDefault();
+      const passo = (e.key === "ArrowRight" || e.key === "ArrowDown") ? 1 : -1;
+      const alvo = botoes[(idx + passo + botoes.length) % botoes.length];
+      alvo.focus();
+      alvo.click();
+    });
+  });
+}
 function bindGateExtras(emailInput, emailLinkBtn) {
   const gate = $("authGate");
   const planB = $("gatePlanB");
@@ -5787,7 +5905,10 @@ function bindGateExtras(emailInput, emailLinkBtn) {
       : gateLinkNaUrl() ? "Concluir entrada" : "Enviar link para meu e-mail";
     if (emailLinkBtn.textContent !== t) emailLinkBtn.textContent = t;
   };
-  if (toggle) toggle.addEventListener("click", () => setPlanB(!!planB?.hidden, true));
+  if (toggle) toggle.addEventListener("click", () => {
+    const abrir = !!planB?.hidden;
+    gateLiquidTransicao(() => setPlanB(abrir, true));
+  });
   if (emailInput) emailInput.addEventListener("input", rotuloEmail);
   const reagir = () => {
     const t = msg ? msg.textContent || "" : "";
@@ -7343,7 +7464,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=79",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=80",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();
