@@ -312,8 +312,10 @@ main{max-width:640px}
 .post-menu{border:0;background:none;font-size:18px;font-weight:900;min-width:44px;min-height:44px;cursor:pointer;color:var(--muted)}
 .post-media{position:relative;cursor:pointer;background:#e8dfc8}
 .post-media img{width:100%;aspect-ratio:4/5;object-fit:cover;display:block}
-.like-burst{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:96px;opacity:0;pointer-events:none;filter:drop-shadow(0 8px 22px rgba(0,0,0,.45))}
+.like-burst{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:110px;opacity:0;pointer-events:none;filter:drop-shadow(0 8px 22px rgba(0,0,0,.45))}
 .like-burst.show{animation:burst .65s ease-out}
+#lbBurst,#storyBurst{z-index:3}
+@media (prefers-reduced-motion:reduce){.like-burst.show{opacity:1}}
 @keyframes burst{0%{opacity:0;transform:scale(.4)}35%{opacity:1;transform:scale(1.15)}100%{opacity:0;transform:scale(1.35) translateY(-18px)}}
 .post-caption{margin:10px 14px 0;line-height:1.45}
 .post-text{margin:2px 14px 4px;padding:22px 18px;border-radius:16px;background:linear-gradient(160deg,#fff3cf,#ffe9a8);font-family:"Segoe Script","Bradley Hand",cursive;font-size:20px;line-height:1.55;white-space:pre-wrap;word-break:break-word}

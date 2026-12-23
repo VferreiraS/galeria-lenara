@@ -65,10 +65,10 @@
 <script>try{var _p=JSON.parse(localStorage.getItem("galeria-prefs")||"{}");if(_p.dark){document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#050b1d";}}catch(e){}</script>
 <meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
 <title>Vitor &amp; Lenara — Galeria 🌻</title>
-<link rel="manifest" href="../manifest.webmanifest?v=74">
-<link rel="icon" href="../icons/icon.svg?v=74" type="image/svg+xml">
-<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=74">
-<link rel="stylesheet" href="../styles.css?v=74">
+<link rel="manifest" href="../manifest.webmanifest?v=75">
+<link rel="icon" href="../icons/icon.svg?v=75" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=75">
+<link rel="stylesheet" href="../styles.css?v=75">
 </head>
 <body class="locked">
 <canvas id="starlightCanvas" aria-hidden="true"></canvas>
@@ -111,7 +111,7 @@
           <p class="gate-help-note">Atualizar não apaga suas fotos e textos.</p>
         </div>
       </details>
-      <p class="app-version">versão v74</p>
+      <p class="app-version">versão v75</p>
     </div>
   </div>
 </section>
@@ -356,7 +356,7 @@
     <button class="cfg-row" type="button" data-cfg="switch" data-search="trocar conta outro email"><span class="cfg-ico" aria-hidden="true">⇄</span><span class="cfg-label">Trocar de conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico" aria-hidden="true">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico" aria-hidden="true">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
-    <p class="cfg-version">V&amp;L · versão v74 🌻</p>
+    <p class="cfg-version">V&amp;L · versão v75 🌻</p>
   </div>
 </section>
 
@@ -586,6 +586,7 @@
     <video id="lbVideo" controls playsinline preload="none" hidden aria-label="Vídeo ampliado"></video>
     <figcaption id="lbCaption"></figcaption>
   </figure>
+  <span id="lbBurst" class="like-burst" aria-hidden="true">❤️</span>
   <button id="lbNext" class="lb-btn lb-next" type="button" aria-label="Mídia seguinte">›</button>
   <div class="lb-actions">
     <button id="lbFav" type="button">⭐ Favoritar</button>
@@ -604,6 +605,7 @@
     <button id="storyClose" type="button" aria-label="Fechar story">✕</button>
   </div>
   <div id="storyMedia" class="story-media"></div>
+  <span id="storyBurst" class="like-burst" aria-hidden="true">❤️</span>
   <p id="storyCaptionView" class="story-caption-view"></p>
   <button id="storyPrevZone" class="story-zone left" type="button" aria-label="Story anterior"></button>
   <button id="storyNextZone" class="story-zone right" type="button" aria-label="Próximo story"></button>
@@ -612,14 +614,14 @@
 
 <div id="snackbar" class="snackbar" role="status" hidden></div>
 
-<script src="../vendor/firebase-app-compat.js?v=74"></script>
-<script src="../vendor/firebase-auth-compat.js?v=74"></script>
-<script src="../vendor/firebase-firestore-compat.js?v=74"></script>
-<script src="../firebase-config.js?v=74"></script>
-<script src="../firebase-sync.js?v=74"></script>
-<script src="../camera-fx.js?v=74"></script>
-<script src="../camera.js?v=74"></script>
-<script src="../starlight.js?v=74"></script>
-<script src="../app.js?v=74"></script>
+<script src="../vendor/firebase-app-compat.js?v=75"></script>
+<script src="../vendor/firebase-auth-compat.js?v=75"></script>
+<script src="../vendor/firebase-firestore-compat.js?v=75"></script>
+<script src="../firebase-config.js?v=75"></script>
+<script src="../firebase-sync.js?v=75"></script>
+<script src="../camera-fx.js?v=75"></script>
+<script src="../camera.js?v=75"></script>
+<script src="../starlight.js?v=75"></script>
+<script src="../app.js?v=75"></script>
 </body>
 </html>

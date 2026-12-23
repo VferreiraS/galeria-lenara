@@ -683,7 +683,7 @@ const vidIO = typeof IntersectionObserver === "function" ? new IntersectionObser
     if (e.intersectionRatio < 0.3) { const v = e.target.querySelector("video"); if (v && !v.paused) v.pause(); }
   });
 }, { threshold: [0, 0.3] }) : null;
-function videoBox(p) {
+function videoBox(p, likePost) {
   const box = document.createElement("div"); box.className = "video-box";
   const poster = document.createElement("img"); poster.className = "video-poster";
   poster.decoding = "async"; poster.loading = "lazy"; poster.width = 1080; poster.height = 1350;
@@ -695,8 +695,23 @@ function videoBox(p) {
   const dur = document.createElement("span"); dur.className = "video-duration"; dur.setAttribute("aria-hidden", "true");
   dur.textContent = fmtDur(p.durationMs);
   const st = document.createElement("span"); st.className = "video-status"; st.setAttribute("aria-live", "polite"); st.hidden = true;
-  box.append(poster, play, dur, st);
-  box.addEventListener("click", (e) => { e.stopPropagation(); toggleBoxVideo(box, p); });
+  const burst = likeBurstEl();
+  box.append(poster, play, dur, st, burst);
+  /* v75: um toque toca/pausa (espera 330ms), dois toques curte igual
+     Instagram sem pausar; teclado (detail 0) age na hora. */
+  let lastTap = 0, tapTimer = null;
+  box.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!e.detail) { clearTimeout(tapTimer); tapTimer = null; lastTap = 0; toggleBoxVideo(box, p); return; }
+    const now = Date.now();
+    if (now - lastTap < 320) {
+      clearTimeout(tapTimer); tapTimer = null; lastTap = 0;
+      doubleTapLike(likePost || p, burst);
+    } else {
+      lastTap = now; clearTimeout(tapTimer);
+      tapTimer = setTimeout(() => { tapTimer = null; if (box.isConnected) toggleBoxVideo(box, p); }, 330);
+    }
+  });
   return box;
 }
 async function toggleBoxVideo(box, p) {
@@ -855,6 +870,24 @@ async function toggleLike(post, onlyAdd) {
   items.push(item); await idbPut(item); render();
   if (window.GaleriaSync) GaleriaSync.flush();
   notifyPartnerEmail("like");
+}
+/* v75: dois toques curte igual Instagram — coração grande animado no
+   centro e curtida só de ida (onlyAdd): já curtido não descurte nem
+   duplica sync/notificação; descurtir continua no botão 🌻. */
+function likeBurstEl() {
+  const burst = document.createElement("span"); burst.className = "like-burst"; burst.textContent = "❤️";
+  burst.setAttribute("aria-hidden", "true");
+  return burst;
+}
+function showLikeBurst(burst) {
+  if (!burst) return;
+  burst.classList.remove("show"); void burst.offsetWidth; burst.classList.add("show");
+  clearTimeout(burst._likeTimer);
+  burst._likeTimer = setTimeout(() => burst.classList.remove("show"), 750);
+}
+function doubleTapLike(post, burst) {
+  if (!post) return;
+  showLikeBurst(burst); vibrate(18); toggleLike(post, true);
 }
 /* v60: comentário (topo) ou resposta (reply = {parentId, replyAuthor}).
    Um nível só: responder a uma resposta grava a raiz em parentId. */
@@ -1700,7 +1733,7 @@ function postCard(p) {
     card.appendChild(carouselEl(p));
   } else if (p.mediaType === "video") {
     /* v70: capa sempre; toque = baixar (se preciso) e play/pause aqui.
-       Sem duplo toque para curtir na superfície do vídeo (curtir no 🌻). */
+       v75: dois toques no vídeo curte igual Instagram (videoBox). */
     const media = document.createElement("div"); media.className = "post-media post-media-video";
     const box = videoBox(p);
     feedAspect(media, box.querySelector(".video-poster"));
@@ -1713,16 +1746,14 @@ function postCard(p) {
     feedAspect(media, img);
     img.src = mediaSrc(p); img.alt = p.caption || "Foto de Vitor e Lenara";
     memWatch(img); // v67: foto cheia, solta o bitmap quando longe
-    const burst = document.createElement("span"); burst.className = "like-burst"; burst.textContent = "🌻";
-    burst.setAttribute("aria-hidden", "true");
+    const burst = likeBurstEl();
     media.append(img, burst);
     let lastTap = 0, tapTimer = null;
     media.addEventListener("click", () => {
       const now = Date.now();
       if (now - lastTap < 320) {
         clearTimeout(tapTimer); lastTap = 0;
-        burst.classList.remove("show"); void burst.offsetWidth; burst.classList.add("show");
-        vibrate(18); toggleLike(p, true);
+        doubleTapLike(p, burst);
       } else {
         lastTap = now;
         clearTimeout(tapTimer);
@@ -5107,7 +5138,7 @@ function bind() {
     } catch (e) {}
   });
 
-  // Gestos lightbox: deslizar troca, p/ baixo fecha, toque duplo amplia
+  // Gestos lightbox: deslizar troca, p/ baixo fecha, toque duplo curte (v75) e amplia
   let startX = 0, startY = 0, lastTap = 0, lbMulti = false;
   const lb = $("lightbox");
   lb.addEventListener("touchstart", (e) => {
@@ -5134,6 +5165,8 @@ function bind() {
   $("lbImg").addEventListener("click", (e) => {
     const now = Date.now();
     if (now - lastTap < 320) {
+      const atual = currentPhoto();
+      doubleTapLike(atual && atual.carouselId ? groupOf(atual)[0] : atual, $("lbBurst"));
       const img = $("lbImg");
       // v57: amplia em volta do ponto tocado (antes sempre no centro)
       if (!img.classList.contains("zoomed")) {
@@ -5196,6 +5229,21 @@ function bind() {
   }, { passive: true });
   sv.addEventListener("touchcancel", storyRelease, { passive: true });
   sv.addEventListener("contextmenu", (e) => e.preventDefault());
+  /* v75: dois toques no CENTRO do story curte com coração; as zonas
+     laterais seguem avançando/voltando e segurar segue pausando. */
+  let storyLastTap = 0;
+  sv.addEventListener("click", (e) => {
+    if (storySwallowClick) return;
+    if (e.target.closest && e.target.closest("#storyClose, #storyDelete, .story-zone")) return;
+    const r = sv.getBoundingClientRect();
+    const x = (e.clientX - r.left) / Math.max(1, r.width);
+    if (x < 0.34 || x > 0.66) return;
+    const now = Date.now();
+    if (now - storyLastTap < 320) {
+      storyLastTap = 0;
+      doubleTapLike(storyList[storyIndex], $("storyBurst"));
+    } else storyLastTap = now;
+  });
   document.addEventListener("visibilitychange", () => {
     if ($("storyViewer").hidden) return;
     if (document.hidden) pauseStory(); else if (!storyHeld) resumeStory();
@@ -5666,15 +5714,14 @@ async function toggleGroupFlag(p, flag, value, extra) {
 function carouselEl(p) {
   const wrap = document.createElement("div"); wrap.className = "carousel";
   const track = document.createElement("div"); track.className = "carousel-track";
-  const burst = document.createElement("span"); burst.className = "like-burst"; burst.textContent = "🌻";
-  burst.setAttribute("aria-hidden", "true");
+  const burst = likeBurstEl();
   const slides = p._slides;
   slides.forEach((sl, slideIndex) => {
     const d = document.createElement("div"); d.className = "carousel-slide";
     if (sl.mediaType === "video") {
       /* v70: vídeo como item do carrossel (capa + ▶ + duração, toca no lugar) */
       d.classList.add("carousel-slide-video");
-      const box = videoBox(sl);
+      const box = videoBox(sl, p); // v75: dois toques curte o carrossel (p), não só o slide
       if (slideIndex === 0) feedAspect(wrap, box.querySelector(".video-poster"));
       d.appendChild(box); track.appendChild(d);
       return;
@@ -5687,9 +5734,8 @@ function carouselEl(p) {
     img.addEventListener("click", () => {
       const now = Date.now();
       if (now - lastTap < 320) {
-        clearTimeout(timer); timer = null; lastTap = 0; vibrate(18);
-        burst.classList.remove("show"); void burst.offsetWidth; burst.classList.add("show");
-        toggleLike(p, true);
+        clearTimeout(timer); timer = null; lastTap = 0;
+        doubleTapLike(p, burst);
       }
       else { lastTap = now; clearTimeout(timer); timer = setTimeout(() => { timer = null; if (img.isConnected) openLightbox(sl.id); }, 330); }
     });
@@ -6838,7 +6884,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=74",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=75",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();
