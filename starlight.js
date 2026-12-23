@@ -1,52 +1,51 @@
 /*
- * starlight.js — Galeria Lenara
- * Céu cósmico generativo 100% original (canvas 2D, sem rede, sem custo).
+ * starlight.js — Galeria Lenara v77
+ * Campo de girassóis generativo 100% original (canvas 2D, sem rede,
+ * sem biblioteca, sem custo). Substitui o céu de estrelas da v65:
+ * girassóis desenhados (pétalas amarelas, centro marrom com sementes)
+ * em camadas de profundidade, balanço suave e parallax que acompanha
+ * o movimento do celular (DeviceOrientationEvent).
  *
- * - Nebulosas, estrelas de 4 pontas, arco de planeta com dispersão
- *   arco-íris na borda, aurora, colinas, poeira estelar e grain leve.
- * - Cada cena nasce de uma seed; a cada ~9s (tempo visível) uma nova
- *   cena entra com crossfade suave.
- * - Performance (v67):
- *   · Throttle ~30fps: o rAF segue a tela, mas só desenha quando passou
- *     1000/30 ms (tolerância de 1ms p/ não cair a 20fps em 60Hz). O
- *     relógio da cena avança pelo delta real dos quadros desenhados.
- *   · Pausa de verdade (cancelAnimationFrame) com a aba oculta e sob
- *     tela opaca/modal realmente visível (lightbox, story, foto do chat,
- *     painéis, sheets, câmera .dazz-cam, [aria-modal="true"]). Detecção
- *     por MutationObserver enxuto (hidden/class/style dos candidatos,
- *     class do body e filhos diretos do body) + computed style — o gate
- *     (body.locked) esconde esses elementos via CSS e o céu segue vivo.
- *   · Economia de dados (navigator.connection.saveData): DPR 1 e teto
- *     interno menor (~650k px, lado 1024). Ouve 'change' da conexão.
- *   · Decisão única: podeRodar() = !reduzido && !oculta && !coberta.
- * - Respeita prefers-reduced-motion (quadro estático), DPR limitado a
- *   1.5 e resolução interna limitada.
+ * - Movimento: giroscópio (Android direto; iOS só após permissão
+ *   pedida num botão discreto, via gesto — negar não trava nada),
+ *   fallback mouse/caneta e movimento ambiente lento sem sensor.
+ * - Calibração pela mediana das 5 primeiras leituras; zona morta,
+ *   clamp e suavização (lerp) sem tremor nem salto.
+ * - Performance: sprites pré-renderizados (3 variantes), throttle
+ *   ~30fps, DPR limitado a 1.5, teto de pixels, pausa de verdade com
+ *   aba oculta ou tela opaca/modal por cima, economia de dados.
+ * - prefers-reduced-motion: quadro estático, sem chip, sem parallax.
+ * - Temas claro/escuro: céu e opacidade acompanham data-theme.
  * - Posicionamento/pointer-events ficam no CSS; aria-hidden no HTML.
- *   Se canvas#starlightCanvas não existir, cria um como 1º filho do body.
- * - Testes: window.__starlight = { seed, regenerar([seed]), estado() }
- *   (estado() é só leitura e não expõe dado pessoal).
+ *   Se canvas#starlightCanvas não existir, cria um como 1º filho.
+ * - Testes: window.__starlight = { seed, regenerar([seed]), estado(),
+ *   simularOrientacao(gamma, beta), recalibrar() } (só leitura de
+ *   diagnóstico, sem dado pessoal; ângulos só em memória).
  */
 (function () {
   'use strict';
 
-  var INTERVALO_MS = 9000;      // tempo de cada cena
-  var CROSSFADE_MS = 1800;      // duração da transição entre cenas
   var DPR_MAX = 1.5;
-  var MAX_PIXELS = 1150000;     // teto de pixels internos (~1.15 MP)
-  var MAX_LADO = 1440;          // teto de largura/altura internos
+  var MAX_PIXELS = 1150000;
+  var MAX_LADO = 1440;
   var FPS_ALVO = 30;
-  var INTERVALO_QUADRO_MS = 1000 / 30; // ~33,3ms entre quadros desenhados
-  var TOLERANCIA_QUADRO_MS = 1;        // arredondamento de timestamp do rAF
-  // Modo economia de dados (navigator.connection.saveData === true)
+  var INTERVALO_QUADRO_MS = 1000 / 30;
+  var TOLERANCIA_QUADRO_MS = 1;
   var DPR_MAX_ECONOMIA = 1;
   var MAX_PIXELS_ECONOMIA = 650000;
   var MAX_LADO_ECONOMIA = 1024;
-  // Telas opacas/modais que escondem o céu (só contam se visíveis de fato).
   var SELETOR_COBERTURA = '#lightbox, #storyViewer, #chatPhotoViewer, #chatPanel, ' +
     '#notifPanel, #cfgPanel, .sheet, .dazz-cam, [aria-modal="true"]';
   var ATRIBUTOS_COBERTURA = ['hidden', 'class', 'style', 'aria-modal'];
 
-  /* ---------------- RNG com seed (mulberry32) ---------------- */
+  // Parallax: amplitude máxima (px CSS) na camada da frente.
+  var AMP_X = 26;
+  var AMP_Y = 16;
+  var FAIXA_X = 18;      // graus laterais p/ deflexão total
+  var FAIXA_Y = 14;      // graus frente/trás p/ deflexão total
+  var ZONA_MORTA = 1.2;  // graus ignorados (tremor da mão)
+  var TAU_MS = 110;      // constante de tempo da suavização
+
   function rngDe(seed) {
     var a = seed >>> 0;
     return function () {
@@ -58,174 +57,169 @@
     };
   }
   function faixa(rng, min, max) { return min + rng() * (max - min); }
-  function escolha(rng, lista) { return lista[Math.floor(rng() * lista.length) % lista.length]; }
-  function fract(n) { return n - Math.floor(n); }
   function clamp(n, min, max) { return n < min ? min : (n > max ? max : n); }
 
-  /* ---------------- Paletas cósmicas originais ---------------- */
-  // hue = matiz base; sat/luz variam por elemento na hora de desenhar.
-  var PALETAS = [
-    { // índigo profundo + turquesa + rosa
-      ceu: ['#05071f', '#0b1038', '#1b1e4e'],
-      nebulosa: [258, 190, 322, 222],
-      aurora: [160, 190, 280],
-      colina: ['#0a0d2b', '#060818', '#03040f'],
-      planeta: ['#141a4d', '#070a26'],
-      estrela: 230
+  /* ---------------- Tema ---------------- */
+  function temaEscuro() {
+    return document.documentElement.getAttribute('data-theme') === 'dark';
+  }
+  var PALETAS = {
+    claro: {
+      ceu: ['#bfe3f7', '#e8f4d8', '#fdf3cf'],
+      sol: 'rgba(255, 214, 90, 0.55)',
+      colina: ['#a8c686', '#7fae5a', '#5d8a44'],
+      vinheta: 'rgba(90, 70, 10, 0.10)',
+      veu: 'rgba(10, 20, 45, 0.34)'
     },
-    { // violeta + âmbar (noite estrelada quente)
-      ceu: ['#0a0620', '#1c0f3d', '#33185c'],
-      nebulosa: [276, 318, 42, 250],
-      aurora: [150, 265, 330],
-      colina: ['#150b33', '#0d0622', '#060313'],
-      planeta: ['#241257', '#0d0629'],
-      estrela: 45
-    },
-    { // petróleo + verde-água + lilás
-      ceu: ['#02131f', '#06283d', '#0b3d4a'],
-      nebulosa: [190, 160, 272, 205],
-      aurora: [140, 175, 250],
-      colina: ['#06222e', '#04161f', '#020c12'],
-      planeta: ['#0a3547', '#041a26'],
-      estrela: 185
-    },
-    { // vinho cósmico + coral + azul gelo
-      ceu: ['#14051f', '#2b0a33', '#45123f'],
-      nebulosa: [322, 12, 205, 282],
-      aurora: [165, 300, 200],
-      colina: ['#220a2a', '#16061d', '#0b0312'],
-      planeta: ['#38104a', '#180726'],
-      estrela: 330
-    },
-    { // azul meia-noite + dourado suave
-      ceu: ['#030816', '#0a1730', '#14264a'],
-      nebulosa: [222, 48, 265, 200],
-      aurora: [155, 210, 285],
-      colina: ['#0a152c', '#060e1f', '#030712'],
-      planeta: ['#16294f', '#081226'],
-      estrela: 50
+    escuro: {
+      ceu: ['#0a1430', '#12264a', '#1d3350'],
+      sol: 'rgba(255, 190, 70, 0.28)',
+      colina: ['#1d3a2a', '#142b1f', '#0c1d15'],
+      vinheta: 'rgba(0, 0, 12, 0.42)',
+      veu: 'rgba(2, 6, 18, 0.34)'
     }
+  };
+
+  /* ---------------- Cena: girassóis em camadas ---------------- */
+  // profundidade 0..1: fundo pequeno/claro/desloca pouco; frente
+  // grande/desloca mais com o celular.
+  var CAMADAS = [
+    { profundidade: 0.3, quantidade: 13, raioMin: 13, raioMax: 24, alfa: 0.5 },
+    { profundidade: 0.6, quantidade: 10, raioMin: 24, raioMax: 42, alfa: 0.72 },
+    { profundidade: 1.0, quantidade: 7, raioMin: 44, raioMax: 78, alfa: 0.92 }
   ];
 
-  /* ---------------- Geração de cena (coords normalizadas 0..1) ---------------- */
   function gerarCena(seed) {
     var rng = rngDe(seed);
-    var paleta = escolha(rng, PALETAS);
-    var i;
-
-    var nebulosas = [];
-    var nNeb = 8 + Math.floor(rng() * 4);
-    for (i = 0; i < nNeb; i++) {
-      nebulosas.push({
-        x: faixa(rng, -0.1, 1.1),
-        y: faixa(rng, -0.05, 0.72),
-        r: faixa(rng, 0.16, 0.46),
-        hue: escolha(rng, paleta.nebulosa) + faixa(rng, -16, 16),
-        alfa: faixa(rng, 0.10, 0.26),
-        achatamento: faixa(rng, 0.45, 0.8),
-        angulo: faixa(rng, 0, Math.PI)
-      });
+    var flores = [];
+    var c, i;
+    for (c = 0; c < CAMADAS.length; c++) {
+      var camada = CAMADAS[c];
+      for (i = 0; i < camada.quantidade; i++) {
+        flores.push({
+          x: faixa(rng, -0.06, 1.06),
+          y: faixa(rng, -0.04, 1.02),
+          raio: faixa(rng, camada.raioMin, camada.raioMax),
+          profundidade: camada.profundidade,
+          alfa: camada.alfa * faixa(rng, 0.85, 1),
+          variante: Math.floor(rng() * 3) % 3,
+          giro: faixa(rng, -0.35, 0.35),
+          fase: faixa(rng, 0, Math.PI * 2),
+          balanco: faixa(rng, 0.5, 1.1)
+        });
+      }
     }
-
-    // Poeira de fundo: pontinhos com cintilação própria.
-    var pontos = [];
-    for (i = 0; i < 230; i++) {
-      pontos.push({
-        x: rng(),
-        y: Math.pow(rng(), 1.25) * 0.92,
-        r: faixa(rng, 0.4, 1.5),
+    // Pétalas soltas à deriva (leves, poucas).
+    var petalas = [];
+    for (i = 0; i < 16; i++) {
+      petalas.push({
+        x: rng(), y: rng(),
+        r: faixa(rng, 3, 7),
+        vx: faixa(rng, 0.004, 0.012),
+        vy: faixa(rng, 0.006, 0.016),
         fase: faixa(rng, 0, Math.PI * 2),
-        velocidade: faixa(rng, 0.4, 1.8),
-        hue: paleta.estrela + faixa(rng, -45, 45),
-        quente: rng() < 0.22
+        profundidade: faixa(rng, 0.4, 1)
       });
     }
-
-    // Estrelas de 4 pontas (brilho com espículas).
-    var estrelas = [];
-    var nEst = 22 + Math.floor(rng() * 10);
-    for (i = 0; i < nEst; i++) {
-      estrelas.push({
-        x: faixa(rng, 0.02, 0.98),
-        y: Math.pow(rng(), 1.35) * 0.8,
-        tamanho: faixa(rng, 5, 17) * (rng() < 0.14 ? 1.7 : 1),
-        fase: faixa(rng, 0, Math.PI * 2),
-        velocidade: faixa(rng, 0.5, 1.4),
-        hue: paleta.estrela + faixa(rng, -35, 35),
-        giro: faixa(rng, -0.16, 0.16)
-      });
-    }
-
-    // Poeira estelar à deriva (primeiro plano, movimento lento).
-    var poeira = [];
-    for (i = 0; i < 85; i++) {
-      poeira.push({
-        x: rng(),
-        y: rng(),
-        r: faixa(rng, 0.5, 2.1),
-        vx: faixa(rng, -0.0045, 0.0045),
-        vy: faixa(rng, -0.0028, 0.0012),
-        fase: faixa(rng, 0, Math.PI * 2),
-        hue: escolha(rng, paleta.nebulosa) + faixa(rng, -20, 20)
-      });
-    }
-
-    // Faixas de aurora: senoides com fases próprias.
-    var auroras = [];
-    var nAur = 2 + Math.floor(rng() * 2);
-    for (i = 0; i < nAur; i++) {
-      auroras.push({
-        baseY: faixa(rng, 0.10, 0.34),
-        amplitude: faixa(rng, 0.02, 0.055),
-        frequencia: faixa(rng, 2.2, 4.6),
-        fase: faixa(rng, 0, Math.PI * 2),
-        deriva: faixa(rng, 0.05, 0.14) * (rng() < 0.5 ? -1 : 1),
-        espessura: faixa(rng, 0.10, 0.20),
-        hue: escolha(rng, paleta.aurora),
-        alfa: faixa(rng, 0.10, 0.20)
-      });
-    }
-
-    // Colinas: camadas de senoides somadas (silhueta suave).
     var colinas = [];
     for (i = 0; i < 3; i++) {
       colinas.push({
-        baseY: 0.80 + i * 0.065 + faixa(rng, -0.012, 0.012),
+        baseY: 0.84 + i * 0.055 + faixa(rng, -0.01, 0.01),
         ondas: [
-          { amp: faixa(rng, 0.012, 0.034), freq: faixa(rng, 1.4, 2.6), fase: faixa(rng, 0, 6.28) },
-          { amp: faixa(rng, 0.006, 0.018), freq: faixa(rng, 3.2, 5.6), fase: faixa(rng, 0, 6.28) },
-          { amp: faixa(rng, 0.003, 0.009), freq: faixa(rng, 7, 11), fase: faixa(rng, 0, 6.28) }
-        ],
-        cor: paleta.colina[i]
+          { amp: faixa(rng, 0.010, 0.026), freq: faixa(rng, 1.2, 2.2), fase: faixa(rng, 0, 6.28) },
+          { amp: faixa(rng, 0.004, 0.012), freq: faixa(rng, 3, 5), fase: faixa(rng, 0, 6.28) }
+        ]
       });
     }
+    return { seed: seed, flores: flores, petalas: petalas, colinas: colinas };
+  }
 
-    return {
-      seed: seed,
-      paleta: paleta,
-      nebulosas: nebulosas,
-      pontos: pontos,
-      estrelas: estrelas,
-      poeira: poeira,
-      auroras: auroras,
-      colinas: colinas,
-      // Arco de planeta: círculo enorme com centro abaixo do horizonte,
-      // de modo que só a borda curva aparece sobre as colinas.
-      planeta: {
-        cx: faixa(rng, 0.28, 0.72),
-        cy: faixa(rng, 1.55, 2.15),       // em unidades da largura
-        raio: faixa(rng, 0.95, 1.45),     // idem
-        luzAngulo: faixa(rng, -0.5, 0.5),
-        dispersao: faixa(rng, 0.75, 1.25) // força do arco-íris na borda
-      },
-      meteoro: {
-        inicio: faixa(rng, 2.5, 6.5),     // segundo (tempo da cena) em que cai
-        x: faixa(rng, 0.15, 0.8),
-        y: faixa(rng, 0.06, 0.3),
-        angulo: faixa(rng, 0.5, 0.85) * (rng() < 0.5 ? 1 : -1),
-        comprimento: faixa(rng, 0.16, 0.3)
+  /* ---------------- Sprites de girassol (pré-render) ---------------- */
+  // Desenha uma vez por variante; por quadro só drawImage com
+  // rotação/escala — nada de redesenhar pétala a pétala a 30fps.
+  var SPRITE_LADO = 220; // px do sprite; raio da flor = 100
+  var sprites = [];
+
+  function desenharGirassolSprite(variante) {
+    var lado = SPRITE_LADO;
+    var tela = document.createElement('canvas');
+    tela.width = lado;
+    tela.height = lado;
+    var x = tela.getContext('2d');
+    var cx = lado / 2;
+    var cy = lado / 2;
+    var rng = rngDe(0x51ab + variante * 7919);
+    var tons = [
+      ['#ffcf3f', '#f5a623', '#e8890c'],
+      ['#ffd94d', '#ffb52e', '#f08c00'],
+      ['#ffc61a', '#f59e0b', '#d97706']
+    ][variante];
+
+    // Duas fileiras de pétalas (trás mais escura e maior).
+    var fileiras = [
+      { n: 16, comp: 98, larg: 21, cor: tons[2], giro: 0 },
+      { n: 14, comp: 88, larg: 23, cor: tons[1], giro: Math.PI / 14 },
+      { n: 12, comp: 74, larg: 21, cor: tons[0], giro: Math.PI / 7 }
+    ];
+    var f, i;
+    for (f = 0; f < fileiras.length; f++) {
+      var fileira = fileiras[f];
+      for (i = 0; i < fileira.n; i++) {
+        var ang = fileira.giro + (i / fileira.n) * Math.PI * 2 + faixa(rng, -0.03, 0.03);
+        var comp = fileira.comp * faixa(rng, 0.92, 1.05);
+        x.save();
+        x.translate(cx, cy);
+        x.rotate(ang);
+        x.fillStyle = fileira.cor;
+        x.beginPath();
+        // Pétala afilada: da base no centro até a ponta arredondada.
+        x.moveTo(18, 0);
+        x.quadraticCurveTo(comp * 0.55, -fileira.larg, comp, 0);
+        x.quadraticCurveTo(comp * 0.55, fileira.larg, 18, 0);
+        x.closePath();
+        x.fill();
+        // Nervura central suave.
+        x.strokeStyle = 'rgba(146, 64, 14, 0.25)';
+        x.lineWidth = 2;
+        x.beginPath();
+        x.moveTo(24, 0);
+        x.lineTo(comp * 0.9, 0);
+        x.stroke();
+        x.restore();
       }
-    };
+    }
+
+    // Centro marrom com anel dourado e sementes.
+    var centro = x.createRadialGradient(cx - 12, cy - 14, 6, cx, cy, 46);
+    centro.addColorStop(0, '#8a5a1e');
+    centro.addColorStop(0.55, '#6b3e12');
+    centro.addColorStop(1, '#452607');
+    x.fillStyle = centro;
+    x.beginPath();
+    x.arc(cx, cy, 44, 0, Math.PI * 2);
+    x.fill();
+    x.strokeStyle = 'rgba(255, 183, 3, 0.65)';
+    x.lineWidth = 3;
+    x.beginPath();
+    x.arc(cx, cy, 43, 0, Math.PI * 2);
+    x.stroke();
+    // Sementes em espiral (pontinhos claros/escuros).
+    for (i = 0; i < 130; i++) {
+      var t = i / 130;
+      var raioS = 40 * Math.sqrt(t);
+      var angS = i * 2.39996; // ângulo áureo
+      var sx = cx + Math.cos(angS) * raioS;
+      var sy = cy + Math.sin(angS) * raioS;
+      x.fillStyle = i % 3 === 0 ? 'rgba(255, 214, 120, 0.75)' : 'rgba(30, 16, 4, 0.55)';
+      x.beginPath();
+      x.arc(sx, sy, 1.9, 0, Math.PI * 2);
+      x.fill();
+    }
+    return tela;
+  }
+
+  function criarSprites() {
+    sprites = [desenharGirassolSprite(0), desenharGirassolSprite(1), desenharGirassolSprite(2)];
   }
 
   /* ---------------- Estado ---------------- */
@@ -233,20 +227,16 @@
   var ctx = null;
   var largura = 0;
   var altura = 0;
+  var escalaCss = 1; // px internos por px CSS
   var cenaAtual = null;
-  var cenaNova = null;        // destino do crossfade (ou null)
-  var fadeInicio = 0;         // tempo visível (ms) em que o fade começou
-  var tempoCena = 0;          // ms visíveis desde o início da cena atual
-  var tempoTotal = 0;         // ms visíveis acumulados (relógio da animação)
+  var tempoTotal = 0;
   var rafId = 0;
   var ultimoTs = 0;
   var rodando = false;
-  var grainTile = null;
-  var grainPadrao = null;
-  var coberta = false;          // tela opaca/modal visível por cima do céu
-  var precisaRedesenho = false; // mudou algo enquanto não dava p/ desenhar
-  var quadrosDesenhados = 0;    // diagnóstico (estado())
-  var ticksRaf = 0;             // diagnóstico: callbacks de rAF recebidos
+  var coberta = false;
+  var precisaRedesenho = false;
+  var quadrosDesenhados = 0;
+  var ticksRaf = 0;
 
   var mqReduzido = window.matchMedia
     ? window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -256,9 +246,7 @@
   var conexao = (typeof navigator !== 'undefined' && navigator.connection) || null;
   function economiaDados() { return !!(conexao && conexao.saveData === true); }
 
-  // Única regra de "pode animar": usada por loop, aba, reduced-motion e observer.
   function podeRodar() { return !movimentoReduzido() && !document.hidden && !coberta; }
-  // Pode desenhar um quadro avulso (estático) agora?
   function podeDesenharAgora() { return !document.hidden && !coberta; }
 
   function novaSeed() {
@@ -267,7 +255,157 @@
     return s;
   }
 
-  /* ---------------- Canvas: encontra ou cria ---------------- */
+  /* ---------------- Parallax (giroscópio/mouse/ambiente) ---------------- */
+  var alvo = { x: 0, y: 0 };
+  var atual = { x: 0, y: 0 };
+  var fonte = 'ambiente'; // 'giro' | 'ponteiro' | 'ambiente' | 'nenhuma'
+  var base = null;        // calibração {gamma, beta}
+  var amostras = [];      // leituras p/ mediana da calibração
+  var ultimaLeituraGiro = 0;
+  var ultimaLeituraPonteiro = 0;
+  var simulacaoAte = 0;
+  var temAPI = typeof window.DeviceOrientationEvent === 'function' ||
+    'DeviceOrientationEvent' in window;
+  var precisaPermissao = temAPI &&
+    typeof window.DeviceOrientationEvent.requestPermission === 'function';
+  var permissao = precisaPermissao ? 'aguardando-gesto' : 'nao-precisa';
+  var botaoMovimento = null;
+
+  function normalizarDelta(delta, faixaGraus) {
+    if (Math.abs(delta) < ZONA_MORTA) return 0;
+    return clamp(delta / faixaGraus, -1, 1);
+  }
+
+  function mediana(valores) {
+    var ordenados = valores.slice().sort(function (a, b) { return a - b; });
+    return ordenados[Math.floor(ordenados.length / 2)];
+  }
+
+  function compensarRotacao(dG, dB) {
+    var angulo = 0;
+    if (window.screen && window.screen.orientation &&
+        typeof window.screen.orientation.angle === 'number') {
+      angulo = window.screen.orientation.angle;
+    } else if (typeof window.orientation === 'number') {
+      angulo = window.orientation;
+    }
+    angulo = ((angulo % 360) + 360) % 360;
+    if (angulo === 90) return { x: dB, y: -dG };
+    if (angulo === 180) return { x: -dG, y: -dB };
+    if (angulo === 270) return { x: -dB, y: dG };
+    return { x: dG, y: dB };
+  }
+
+  function processarOrientacao(gamma, beta) {
+    if (!isFinite(gamma) || !isFinite(beta)) return;
+    ultimaLeituraGiro = performance.now();
+    if (!base) {
+      amostras.push({ gamma: gamma, beta: beta });
+      if (amostras.length >= 5) {
+        base = {
+          gamma: mediana(amostras.map(function (a) { return a.gamma; })),
+          beta: mediana(amostras.map(function (a) { return a.beta; }))
+        };
+        amostras = [];
+      }
+      return;
+    }
+    var dG = gamma - base.gamma;
+    var dB = ((beta - base.beta + 540) % 360) - 180;
+    var d = compensarRotacao(dG, dB);
+    // Sinal invertido: inclinar p/ direita desloca camadas p/ esquerda
+    // (efeito janela); a frente desloca mais que o fundo.
+    alvo.x = -normalizarDelta(d.x, FAIXA_X);
+    alvo.y = -normalizarDelta(d.y, FAIXA_Y);
+    fonte = 'giro';
+  }
+
+  function aoOrientar(evento) {
+    if (!evento || evento.gamma === null || evento.beta === null) return;
+    processarOrientacao(evento.gamma, evento.beta);
+  }
+
+  var ouvindoGiro = false;
+  function ouvirGiro() {
+    if (ouvindoGiro || movimentoReduzido()) return;
+    ouvindoGiro = true;
+    window.addEventListener('deviceorientation', aoOrientar, { passive: true });
+  }
+
+  function mostrarBotaoMovimento() {
+    if (botaoMovimento || !precisaPermissao || movimentoReduzido()) return;
+    if (permissao !== 'aguardando-gesto' || !document.body) return;
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'girassolMovimentoBtn';
+    btn.className = 'girassol-movimento-btn';
+    btn.textContent = '🌻 Mover com o celular';
+    btn.setAttribute('aria-label',
+      'Permitir que os girassóis do fundo se movam junto com o celular');
+    btn.addEventListener('click', function () {
+      // requestPermission só dentro do gesto (regra do iOS).
+      var pedido;
+      try {
+        pedido = window.DeviceOrientationEvent.requestPermission();
+      } catch (e) {
+        permissao = 'negado';
+        esconderBotaoMovimento();
+        return;
+      }
+      Promise.resolve(pedido).then(function (resposta) {
+        if (resposta === 'granted') {
+          permissao = 'concedido';
+          ouvirGiro();
+        } else {
+          permissao = 'negado'; // fallback ambiente segue, sem travar
+        }
+        esconderBotaoMovimento();
+      }).catch(function () {
+        permissao = 'negado';
+        esconderBotaoMovimento();
+      });
+    });
+    document.body.appendChild(btn);
+    botaoMovimento = btn;
+  }
+
+  function esconderBotaoMovimento() {
+    if (botaoMovimento && botaoMovimento.parentNode) {
+      botaoMovimento.parentNode.removeChild(botaoMovimento);
+    }
+    botaoMovimento = null;
+  }
+
+  function iniciarParallax() {
+    if (movimentoReduzido()) { fonte = 'nenhuma'; return; }
+    // Mouse/caneta (desktop): segue o ponteiro, sem bloquear nada
+    // (o canvas tem pointer-events:none).
+    window.addEventListener('pointermove', function (evento) {
+      if (evento.pointerType !== 'mouse' && evento.pointerType !== 'pen') return;
+      if (fonte === 'giro' && performance.now() - ultimaLeituraGiro < 2000) return;
+      ultimaLeituraPonteiro = performance.now();
+      fonte = 'ponteiro';
+      alvo.x = clamp((evento.clientX / Math.max(1, window.innerWidth)) * 2 - 1, -1, 1);
+      alvo.y = clamp((evento.clientY / Math.max(1, window.innerHeight)) * 2 - 1, -1, 1);
+    }, { passive: true });
+
+    if (!temAPI) return; // sem API: ambiente assume
+    if (precisaPermissao) mostrarBotaoMovimento(); // iOS: espera o gesto
+    else ouvirGiro(); // Android e demais: direto, sem pedir nada
+  }
+
+  // Fonte ativa por recência; ambiente é o estado inicial e o
+  // fallback de quem negou/sem sensor — o fundo nunca fica morto.
+  function atualizarAlvoAmbiente(tSeg) {
+    var agora = performance.now();
+    if (fonte === 'giro' && agora - ultimaLeituraGiro < 2000) return;
+    if (fonte === 'ponteiro' && agora - ultimaLeituraPonteiro < 4000) return;
+    fonte = 'ambiente';
+    alvo.x = 0.35 * Math.sin(tSeg * Math.PI * 2 / 14);
+    alvo.y = 0.22 * Math.sin(tSeg * Math.PI * 2 / 19 + 1.3);
+  }
+
+  /* ---------------- Canvas ---------------- */
   function obterCanvas() {
     var existente = document.getElementById('starlightCanvas');
     if (existente) return existente;
@@ -278,9 +416,7 @@
     criado.style.height = '100%';
     criado.style.display = 'block';
     criado.style.pointerEvents = 'none';
-    if (document.body) {
-      document.body.insertBefore(criado, document.body.firstChild);
-    }
+    if (document.body) document.body.insertBefore(criado, document.body.firstChild);
     return criado;
   }
 
@@ -293,10 +429,9 @@
     var maxPixels = economia ? MAX_PIXELS_ECONOMIA : MAX_PIXELS;
     var maxLado = economia ? MAX_LADO_ECONOMIA : MAX_LADO;
     var escala = dpr;
-    // Teto de pixels e de lado: nunca renderiza em resolução cheia de tela grande.
     escala = Math.min(escala, Math.sqrt(maxPixels / Math.max(1, vw * vh)));
     escala = Math.min(escala, maxLado / Math.max(vw, vh));
-    escala = Math.max(escala, 0.35); // piso p/ não borrar demais em tela gigante
+    escala = Math.max(escala, 0.35);
     var w = Math.max(2, Math.round(vw * escala));
     var h = Math.max(2, Math.round(vh * escala));
     if (w !== canvas.width || h !== canvas.height) {
@@ -305,38 +440,17 @@
     }
     largura = w;
     altura = h;
+    escalaCss = w / vw;
   }
 
-  /* ---------------- Grain leve (tile pré-renderizado) ---------------- */
-  function criarGrain() {
-    var lado = 144;
-    var tile = document.createElement('canvas');
-    tile.width = lado;
-    tile.height = lado;
-    var tctx = tile.getContext('2d');
-    var img = tctx.createImageData(lado, lado);
-    var rng = rngDe(0x9e3779b9);
-    for (var i = 0; i < img.data.length; i += 4) {
-      var v = Math.floor(rng() * 255);
-      img.data[i] = v;
-      img.data[i + 1] = v;
-      img.data[i + 2] = v;
-      img.data[i + 3] = 255;
-    }
-    tctx.putImageData(img, 0, 0);
-    grainTile = tile;
-    grainPadrao = ctx.createPattern(tile, 'repeat');
-  }
-
-  /* ---------------- Desenho de uma cena ---------------- */
-  function desenharCena(cena, tSeg, tempoCenaSeg) {
+  /* ---------------- Desenho ---------------- */
+  function desenharCena(cena, tSeg) {
     var W = largura;
     var H = altura;
-    var menor = Math.min(W, H);
-    var paleta = cena.paleta;
+    var paleta = temaEscuro() ? PALETAS.escuro : PALETAS.claro;
     var i, j;
 
-    // Céu
+    // Céu (com margem p/ parallax não abrir faixa vazia).
     var ceu = ctx.createLinearGradient(0, 0, 0, H);
     ceu.addColorStop(0, paleta.ceu[0]);
     ceu.addColorStop(0.55, paleta.ceu[1]);
@@ -344,113 +458,64 @@
     ctx.fillStyle = ceu;
     ctx.fillRect(0, 0, W, H);
 
-    // Nebulosas (aditivas, elípticas)
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (i = 0; i < cena.nebulosas.length; i++) {
-      var neb = cena.nebulosas[i];
-      var nx = neb.x * W;
-      var ny = neb.y * H;
-      var nr = neb.r * Math.max(W, H);
+    // Brilho de sol suave atrás das flores (desloca pouco).
+    var solX = W * 0.78 + atual.x * AMP_X * 0.15 * escalaCss;
+    var solY = H * 0.16 + atual.y * AMP_Y * 0.15 * escalaCss;
+    var sol = ctx.createRadialGradient(solX, solY, 0, solX, solY, Math.max(W, H) * 0.55);
+    sol.addColorStop(0, paleta.sol);
+    sol.addColorStop(1, 'rgba(255, 214, 90, 0)');
+    ctx.fillStyle = sol;
+    ctx.fillRect(0, 0, W, H);
+
+    // Girassóis por camada (fundo → frente), com balanço e parallax.
+    for (i = 0; i < cena.flores.length; i++) {
+      var flor = cena.flores[i];
+      var deslX = atual.x * AMP_X * flor.profundidade * escalaCss;
+      var deslY = atual.y * AMP_Y * flor.profundidade * escalaCss;
+      var balanco = Math.sin(tSeg * flor.balanco + flor.fase) * 0.045;
+      var flutua = Math.sin(tSeg * flor.balanco * 0.7 + flor.fase * 1.7) *
+        4 * flor.profundidade * escalaCss;
+      var fx = flor.x * W + deslX;
+      var fy = flor.y * H + deslY + flutua;
+      var raio = flor.raio * escalaCss *
+        (1 + Math.sin(tSeg * flor.balanco * 0.5 + flor.fase) * 0.015);
+      var lado = raio * (SPRITE_LADO / 100);
       ctx.save();
-      ctx.translate(nx, ny);
-      ctx.rotate(neb.angulo);
-      ctx.scale(1, neb.achatamento);
-      var grad = ctx.createRadialGradient(0, 0, 0, 0, 0, nr);
-      grad.addColorStop(0, 'hsla(' + neb.hue + ', 85%, 62%, ' + neb.alfa + ')');
-      grad.addColorStop(0.45, 'hsla(' + (neb.hue + 24) + ', 80%, 48%, ' + (neb.alfa * 0.45) + ')');
-      grad.addColorStop(1, 'hsla(' + neb.hue + ', 80%, 40%, 0)');
-      ctx.fillStyle = grad;
+      ctx.globalAlpha = flor.alfa;
+      ctx.translate(fx, fy);
+      ctx.rotate(flor.giro + balanco + atual.x * 0.05 * flor.profundidade);
+      ctx.drawImage(sprites[flor.variante], -lado / 2, -lado / 2, lado, lado);
+      ctx.restore();
+    }
+
+    // Pétalas soltas à deriva.
+    ctx.save();
+    for (i = 0; i < cena.petalas.length; i++) {
+      var p = cena.petalas[i];
+      var px = ((p.x + p.vx * tSeg) % 1.1) * W +
+        atual.x * AMP_X * p.profundidade * escalaCss;
+      var py = ((p.y + p.vy * tSeg) % 1.1) * H +
+        atual.y * AMP_Y * p.profundidade * escalaCss;
+      ctx.save();
+      ctx.globalAlpha = 0.55;
+      ctx.translate(px, py);
+      ctx.rotate(tSeg * 0.6 + p.fase);
+      ctx.fillStyle = '#ffcf3f';
       ctx.beginPath();
-      ctx.arc(0, 0, nr, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, p.r * escalaCss, p.r * 0.45 * escalaCss, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
     ctx.restore();
 
-    // Aurora: faixas onduladas translúcidas
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (i = 0; i < cena.auroras.length; i++) {
-      var aur = cena.auroras[i];
-      var passos = 42;
-      ctx.beginPath();
-      for (j = 0; j <= passos; j++) {
-        var fx = j / passos;
-        var fy = aur.baseY
-          + Math.sin(fx * aur.frequencia * Math.PI * 2 + aur.fase + tSeg * aur.deriva) * aur.amplitude
-          + Math.sin(fx * aur.frequencia * 5.1 + aur.fase * 2 - tSeg * aur.deriva * 0.6) * aur.amplitude * 0.35;
-        if (j === 0) ctx.moveTo(fx * W, fy * H);
-        else ctx.lineTo(fx * W, fy * H);
-      }
-      for (j = passos; j >= 0; j--) {
-        var gx = j / passos;
-        var gy = aur.baseY + aur.espessura
-          + Math.sin(gx * aur.frequencia * Math.PI * 2 + aur.fase + tSeg * aur.deriva) * aur.amplitude;
-        ctx.lineTo(gx * W, gy * H);
-      }
-      ctx.closePath();
-      var aurGrad = ctx.createLinearGradient(0, (aur.baseY - 0.04) * H, 0, (aur.baseY + aur.espessura) * H);
-      aurGrad.addColorStop(0, 'hsla(' + aur.hue + ', 90%, 65%, 0)');
-      aurGrad.addColorStop(0.35, 'hsla(' + aur.hue + ', 90%, 62%, ' + aur.alfa + ')');
-      aurGrad.addColorStop(1, 'hsla(' + (aur.hue + 40) + ', 85%, 55%, 0)');
-      ctx.fillStyle = aurGrad;
-      ctx.fill();
-    }
-    ctx.restore();
-
-    // Pontinhos de fundo cintilando
-    for (i = 0; i < cena.pontos.length; i++) {
-      var p = cena.pontos[i];
-      var cintila = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(tSeg * p.velocidade * 2 + p.fase));
-      ctx.fillStyle = p.quente
-        ? 'hsla(42, 95%, 82%, ' + (0.85 * cintila) + ')'
-        : 'hsla(' + p.hue + ', 80%, 88%, ' + (0.8 * cintila) + ')';
-      ctx.beginPath();
-      ctx.arc(p.x * W, p.y * H, p.r * (menor / 700 + 0.55), 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Meteoro ocasional (um por cena, breve)
-    var met = cena.meteoro;
-    var metT = (tempoCenaSeg - met.inicio) / 1.15;
-    if (metT >= 0 && metT <= 1) {
-      var mx = (met.x + Math.sin(met.angulo) * metT * 0.22) * W;
-      var my = (met.y + Math.cos(met.angulo) * metT * 0.22) * H;
-      var cauda = met.comprimento * menor;
-      var tx = mx - Math.sin(met.angulo) * cauda;
-      var ty = my - Math.cos(met.angulo) * cauda;
-      var metGrad = ctx.createLinearGradient(tx, ty, mx, my);
-      var metAlfa = Math.sin(metT * Math.PI) * 0.8;
-      metGrad.addColorStop(0, 'hsla(210, 100%, 85%, 0)');
-      metGrad.addColorStop(1, 'hsla(210, 100%, 92%, ' + metAlfa + ')');
-      ctx.strokeStyle = metGrad;
-      ctx.lineWidth = Math.max(1, menor / 420);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(tx, ty);
-      ctx.lineTo(mx, my);
-      ctx.stroke();
-    }
-
-    desenharPlaneta(cena, W, H, menor);
-
-    // Estrelas de 4 pontas
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (i = 0; i < cena.estrelas.length; i++) {
-      var e = cena.estrelas[i];
-      var pulso = 0.72 + 0.28 * Math.sin(tSeg * e.velocidade * 2 + e.fase);
-      desenharEstrela4(e.x * W, e.y * H, e.tamanho * pulso * (menor / 760 + 0.5), e.hue, e.giro, pulso);
-    }
-    ctx.restore();
-
-    // Colinas em camadas
+    // Colinas/campo em camadas (deslocam com profundidade média).
     for (i = 0; i < cena.colinas.length; i++) {
       var col = cena.colinas[i];
+      var deslColX = atual.x * AMP_X * (0.35 + i * 0.2) * escalaCss;
+      var deslColY = atual.y * AMP_Y * (0.35 + i * 0.2) * escalaCss;
       ctx.beginPath();
-      ctx.moveTo(0, H);
-      var seg = 56;
+      ctx.moveTo(-AMP_X * escalaCss, H + AMP_Y * escalaCss);
+      var seg = 48;
       for (j = 0; j <= seg; j++) {
         var cx = j / seg;
         var cy = col.baseY;
@@ -458,167 +523,38 @@
           var onda = col.ondas[k];
           cy += Math.sin(cx * onda.freq * Math.PI * 2 + onda.fase) * onda.amp;
         }
-        ctx.lineTo(cx * W, cy * H);
+        ctx.lineTo(cx * (W + AMP_X * 2 * escalaCss) - AMP_X * escalaCss + deslColX,
+          cy * H + deslColY);
       }
-      ctx.lineTo(W, H);
+      ctx.lineTo(W + AMP_X * escalaCss, H + AMP_Y * escalaCss);
       ctx.closePath();
-      ctx.fillStyle = col.cor;
+      ctx.fillStyle = paleta.colina[i];
+      ctx.globalAlpha = 0.85;
       ctx.fill();
+      ctx.globalAlpha = 1;
     }
 
-    // Poeira estelar à deriva (frente, bem leve)
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (i = 0; i < cena.poeira.length; i++) {
-      var d = cena.poeira[i];
-      var dx = fract(d.x + d.vx * tSeg + Math.sin(tSeg * 0.24 + d.fase) * 0.006) * W;
-      var dy = fract(d.y + d.vy * tSeg + Math.cos(tSeg * 0.19 + d.fase) * 0.005) * H;
-      var dAlfa = 0.16 + 0.22 * (0.5 + 0.5 * Math.sin(tSeg * 0.9 + d.fase));
-      ctx.fillStyle = 'hsla(' + d.hue + ', 85%, 80%, ' + dAlfa + ')';
-      ctx.beginPath();
-      ctx.arc(dx, dy, d.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
+    // Véu escuro sobre as flores: texto claro pequeno do feed/gate
+    // continua legível mesmo com pétala amarela atrás (contraste).
+    ctx.fillStyle = paleta.veu;
+    ctx.fillRect(0, 0, W, H);
 
-    // Vinheta suave
-    var vin = ctx.createRadialGradient(W / 2, H * 0.42, menor * 0.35, W / 2, H * 0.55, Math.max(W, H) * 0.85);
+    // Vinheta suave p/ leitura do conteúdo por cima.
+    var menor = Math.min(W, H);
+    var vin = ctx.createRadialGradient(
+      W / 2, H * 0.42, menor * 0.35, W / 2, H * 0.55, Math.max(W, H) * 0.85);
     vin.addColorStop(0, 'rgba(0,0,0,0)');
-    vin.addColorStop(1, 'rgba(0,0,10,0.42)');
+    vin.addColorStop(1, paleta.vinheta);
     ctx.fillStyle = vin;
     ctx.fillRect(0, 0, W, H);
   }
 
-  // Arco de planeta com dispersão arco-íris na borda (rim light espectral).
-  function desenharPlaneta(cena, W, H, menor) {
-    var pl = cena.planeta;
-    var cx = pl.cx * W;
-    var cy = pl.cy * W;
-    var raio = pl.raio * W;
-    var paleta = cena.paleta;
-
-    // Halo atmosférico atrás da borda
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    var halo = ctx.createRadialGradient(cx, cy, raio * 0.96, cx, cy, raio * 1.09);
-    halo.addColorStop(0, 'hsla(215, 90%, 70%, 0)');
-    halo.addColorStop(0.55, 'hsla(215, 90%, 72%, ' + (0.16 * pl.dispersao) + ')');
-    halo.addColorStop(1, 'hsla(215, 90%, 70%, 0)');
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(cx, cy, raio * 1.09, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // Corpo do planeta (escuro, luz vindo de cima)
-    var corpo = ctx.createRadialGradient(
-      cx + Math.sin(pl.luzAngulo) * raio * 0.25, cy - raio * 1.02, raio * 0.08,
-      cx, cy, raio
-    );
-    corpo.addColorStop(0, paleta.planeta[0]);
-    corpo.addColorStop(0.35, paleta.planeta[1]);
-    corpo.addColorStop(1, '#02030c');
-    ctx.fillStyle = corpo;
-    ctx.beginPath();
-    ctx.arc(cx, cy, raio, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Dispersão: arcos concêntricos deslocados, um por cor do espectro.
-    // Só o trecho visível acima do horizonte (ângulos em torno do topo).
-    var topo = -Math.PI / 2;
-    var abertura = Math.acos(clamp((cy - H * 0.98) / raio, -1, 1));
-    var ini = topo - abertura;
-    var fim = topo + abertura;
-    var cores = [0, 32, 55, 130, 200, 262, 318]; // vermelho → violeta
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.lineCap = 'round';
-    for (var i = 0; i < cores.length; i++) {
-      var desloc = (i - (cores.length - 1) / 2) * Math.max(1.1, menor / 520) * pl.dispersao;
-      // Brilho largo e fraco + fio fino e forte, por cor.
-      ctx.strokeStyle = 'hsla(' + cores[i] + ', 95%, 65%, ' + (0.10 * pl.dispersao) + ')';
-      ctx.lineWidth = Math.max(4, menor / 90);
-      ctx.beginPath();
-      ctx.arc(cx, cy, raio + desloc, ini, fim);
-      ctx.stroke();
-      ctx.strokeStyle = 'hsla(' + cores[i] + ', 98%, 74%, ' + (0.5 * pl.dispersao) + ')';
-      ctx.lineWidth = Math.max(1, menor / 620);
-      ctx.beginPath();
-      ctx.arc(cx, cy, raio + desloc, ini, fim);
-      ctx.stroke();
-    }
-    // Fio branco central da borda
-    ctx.strokeStyle = 'hsla(220, 100%, 92%, 0.75)';
-    ctx.lineWidth = Math.max(1, menor / 760);
-    ctx.beginPath();
-    ctx.arc(cx, cy, raio, ini, fim);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // Estrela de 4 pontas: núcleo + espículas afiladas (vertical/horizontal).
-  function desenharEstrela4(x, y, tamanho, hue, giro, intensidade) {
-    var longo = tamanho * 2.6;
-    var curto = tamanho * 0.34;
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(giro);
-
-    // Halo
-    var halo = ctx.createRadialGradient(0, 0, 0, 0, 0, tamanho * 1.5);
-    halo.addColorStop(0, 'hsla(' + hue + ', 90%, 85%, ' + (0.35 * intensidade) + ')');
-    halo.addColorStop(1, 'hsla(' + hue + ', 90%, 70%, 0)');
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(0, 0, tamanho * 1.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Espículas: losangos afilados nos dois eixos
-    ctx.fillStyle = 'hsla(' + hue + ', 95%, 90%, ' + (0.85 * intensidade) + ')';
-    ctx.beginPath();
-    ctx.moveTo(0, -longo);
-    ctx.quadraticCurveTo(curto * 0.32, -curto * 0.32, longo, 0);
-    ctx.quadraticCurveTo(curto * 0.32, curto * 0.32, 0, longo);
-    ctx.quadraticCurveTo(-curto * 0.32, curto * 0.32, -longo, 0);
-    ctx.quadraticCurveTo(-curto * 0.32, -curto * 0.32, 0, -longo);
-    ctx.closePath();
-    ctx.fill();
-
-    // Núcleo branco
-    ctx.fillStyle = 'hsla(0, 0%, 100%, ' + (0.95 * intensidade) + ')';
-    ctx.beginPath();
-    ctx.arc(0, 0, Math.max(0.8, tamanho * 0.17), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  function desenharGrain(tSeg) {
-    if (!grainPadrao) return;
-    ctx.save();
-    ctx.globalAlpha = 0.045;
-    var ox = Math.floor(fract(tSeg * 7.31) * 144);
-    var oy = Math.floor(fract(tSeg * 5.77 + 0.37) * 144);
-    ctx.translate(-ox, -oy);
-    ctx.fillStyle = grainPadrao;
-    ctx.fillRect(0, 0, largura + 144, altura + 144);
-    ctx.restore();
-  }
-
   function desenharQuadro() {
-    if (!ctx || !cenaAtual || largura < 2) return;
+    if (!ctx || !cenaAtual || largura < 2 || !sprites.length) return;
     quadrosDesenhados++;
     precisaRedesenho = false;
-    var tSeg = tempoTotal / 1000;
-    desenharCena(cenaAtual, tSeg, tempoCena / 1000);
-    if (cenaNova) {
-      var p = clamp((tempoTotal - fadeInicio) / CROSSFADE_MS, 0, 1);
-      var suave = p * p * (3 - 2 * p); // smoothstep
-      ctx.save();
-      ctx.globalAlpha = suave;
-      desenharCena(cenaNova, tSeg, (tempoTotal - fadeInicio) / 1000);
-      ctx.restore();
-    }
-    desenharGrain(tSeg);
+    desenharCena(cenaAtual, tempoTotal / 1000);
+    if (canvas.dataset) canvas.dataset.parallaxFonte = fonte;
   }
 
   /* ---------------- Ciclo (throttle ~30fps) ---------------- */
@@ -627,35 +563,23 @@
     rafId = window.requestAnimationFrame(quadro);
     ticksRaf++;
     var delta;
-    var decorrido;
     if (!ultimoTs) {
-      delta = 0; // 1º tick após (re)iniciar: desenha sem avançar o relógio
+      delta = 0;
     } else {
-      decorrido = ts - ultimoTs;
-      // Ainda não deu o intervalo de ~33,3ms: pula este rAF (sem desenhar).
+      var decorrido = ts - ultimoTs;
       if (decorrido < INTERVALO_QUADRO_MS - TOLERANCIA_QUADRO_MS) return;
-      delta = Math.min(decorrido, 100); // teto: sem saltos ao voltar
+      delta = Math.min(decorrido, 100);
     }
     ultimoTs = ts;
     tempoTotal += delta;
-    tempoCena += delta;
 
-    if (cenaNova && tempoTotal - fadeInicio >= CROSSFADE_MS) {
-      cenaAtual = cenaNova;
-      cenaNova = null;
-      api.seed = cenaAtual.seed;
-    } else if (!cenaNova && tempoCena >= INTERVALO_MS) {
-      iniciarTransicao(novaSeed());
-    }
+    atualizarAlvoAmbiente(tempoTotal / 1000);
+    // Suavização independente de fps.
+    var k = delta > 0 ? 1 - Math.exp(-delta / TAU_MS) : 0;
+    atual.x += (alvo.x - atual.x) * k;
+    atual.y += (alvo.y - atual.y) * k;
 
     desenharQuadro();
-  }
-
-  function iniciarTransicao(seed) {
-    cenaNova = gerarCena(seed);
-    fadeInicio = tempoTotal;
-    tempoCena = 0;
-    api.seed = seed; // a seed vigente já é a da cena que está entrando
   }
 
   function iniciarLoop() {
@@ -672,19 +596,15 @@
     ultimoTs = 0;
   }
 
-  // Aplica podeRodar(): liga/desliga o loop uma vez só. Parado e visível
-  // (reduced-motion), desenha o quadro estático se algo mudou no escuro.
   function atualizarCiclo() {
     if (podeRodar()) {
       iniciarLoop();
       return;
     }
     pararLoop();
-    if (movimentoReduzido() && cenaNova) { cenaAtual = cenaNova; cenaNova = null; }
     if (precisaRedesenho && podeDesenharAgora()) desenharQuadro();
   }
 
-  // Desenho avulso (resize/regenerar/saveData) só se o céu está à vista.
   function desenharSeVisivel() {
     if (podeDesenharAgora()) desenharQuadro();
     else precisaRedesenho = true;
@@ -695,14 +615,12 @@
     if (!el || el.hidden || !el.isConnected) return false;
     var cs = window.getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden') return false;
-    // Ancestral com display:none zera as caixas do elemento.
     return el.getClientRects().length > 0;
   }
 
   function calcularCoberta() {
     var lista = document.querySelectorAll(SELETOR_COBERTURA);
-    var i;
-    for (i = 0; i < lista.length; i++) {
+    for (var i = 0; i < lista.length; i++) {
       if (elementoVisivel(lista[i])) return true;
     }
     return false;
@@ -721,10 +639,9 @@
   function observarCandidatos() {
     if (!observadorAtributos) return;
     var lista = document.querySelectorAll(SELETOR_COBERTURA);
-    var i;
-    for (i = 0; i < lista.length; i++) {
-      // Observar de novo o mesmo nó só substitui as opções (sem duplicar).
-      observadorAtributos.observe(lista[i], { attributes: true, attributeFilter: ATRIBUTOS_COBERTURA });
+    for (var i = 0; i < lista.length; i++) {
+      observadorAtributos.observe(lista[i],
+        { attributes: true, attributeFilter: ATRIBUTOS_COBERTURA });
     }
   }
 
@@ -732,14 +649,19 @@
     if (typeof window.MutationObserver !== 'function' || !document.body) return;
     observadorAtributos = new window.MutationObserver(reavaliarCobertura);
     observarCandidatos();
-    // class do body: body.locked liga/desliga o display:none forçado pelo CSS.
-    observadorAtributos.observe(document.body, { attributes: true, attributeFilter: ['class'] });
-    // Filhos diretos do body: overlay .dazz-cam entra/sai (sem subtree).
+    observadorAtributos.observe(document.body,
+      { attributes: true, attributeFilter: ['class'] });
     observadorBody = new window.MutationObserver(function () {
       observarCandidatos();
       reavaliarCobertura();
     });
     observadorBody.observe(document.body, { childList: true });
+    // Tema claro/escuro: redesenha com a paleta nova.
+    var observadorTema = new window.MutationObserver(function () {
+      if (!rodando) desenharSeVisivel();
+    });
+    observadorTema.observe(document.documentElement,
+      { attributes: true, attributeFilter: ['data-theme'] });
   }
 
   /* ---------------- API pública p/ testes ---------------- */
@@ -747,22 +669,26 @@
     var seed = (typeof seedOpcional === 'number' && isFinite(seedOpcional))
       ? (seedOpcional >>> 0)
       : novaSeed();
-    if (movimentoReduzido() || !rodando) {
-      // Parado (estático, coberto ou aba oculta): troca na hora; só
-      // desenha se o céu estiver à vista, senão desenha ao retomar.
-      cenaAtual = gerarCena(seed);
-      cenaNova = null;
-      tempoCena = 0;
-      api.seed = seed;
-      desenharSeVisivel();
-    } else {
-      if (cenaNova) { cenaAtual = cenaNova; cenaNova = null; }
-      iniciarTransicao(seed);
-    }
+    cenaAtual = gerarCena(seed);
+    api.seed = seed;
+    desenharSeVisivel();
     return seed;
   }
 
-  // Diagnóstico somente leitura (sem dado pessoal).
+  function simularOrientacao(gamma, beta) {
+    if (gamma === null || gamma === undefined) {
+      simulacaoAte = 0;
+      return;
+    }
+    simulacaoAte = performance.now() + 5000; // expira sozinha
+    processarOrientacao(gamma, beta);
+  }
+
+  function recalibrar() {
+    base = null;
+    amostras = [];
+  }
+
   function estado() {
     return {
       seed: api.seed,
@@ -775,25 +701,40 @@
       quadrosDesenhados: quadrosDesenhados,
       ticksRaf: ticksRaf,
       largura: largura,
-      altura: altura
+      altura: altura,
+      tema: temaEscuro() ? 'escuro' : 'claro',
+      girassois: cenaAtual ? cenaAtual.flores.length : 0,
+      parallax: {
+        suporte: temAPI ? 'api' : 'sem-api',
+        permissao: permissao,
+        fonte: movimentoReduzido() ? 'nenhuma' : fonte,
+        calibrado: !!base,
+        alvo: { x: alvo.x, y: alvo.y },
+        atual: { x: atual.x, y: atual.y }
+      }
     };
   }
 
-  var api = { seed: 0, regenerar: regenerar, estado: estado };
+  var api = {
+    seed: 0,
+    regenerar: regenerar,
+    estado: estado,
+    simularOrientacao: simularOrientacao,
+    recalibrar: recalibrar
+  };
   window.__starlight = api;
 
   /* ---------------- Boot ---------------- */
   function iniciar() {
-    if (canvas) return; // idempotente
+    if (canvas) return;
     canvas = obterCanvas();
     ctx = canvas.getContext('2d');
     if (!ctx) return;
     redimensionar();
-    criarGrain();
+    criarSprites();
     cenaAtual = gerarCena(novaSeed());
     api.seed = cenaAtual.seed;
-    tempoTotal = 12300; // começa num instante já "vivo" da cena
-    tempoCena = 0;
+    tempoTotal = 4200; // começa num instante já "vivo" do campo
 
     var resizeTimer = 0;
     window.addEventListener('resize', function () {
@@ -808,22 +749,31 @@
 
     if (mqReduzido.addEventListener) {
       mqReduzido.addEventListener('change', function () {
-        if (movimentoReduzido()) precisaRedesenho = true;
+        if (movimentoReduzido()) {
+          precisaRedesenho = true;
+          alvo.x = 0; alvo.y = 0; atual.x = 0; atual.y = 0;
+          fonte = 'nenhuma';
+          esconderBotaoMovimento();
+        } else {
+          fonte = 'ambiente';
+          iniciarParallax();
+        }
         atualizarCiclo();
       });
     }
 
     if (conexao && typeof conexao.addEventListener === 'function') {
       conexao.addEventListener('change', function () {
-        redimensionar(); // mudar o tamanho limpa o canvas
+        redimensionar();
         if (!rodando) desenharSeVisivel();
       });
     }
 
     coberta = calcularCoberta();
     iniciarObservadores();
+    iniciarParallax();
 
-    desenharQuadro(); // primeiro quadro mesmo antes do loop (fundo do gate)
+    desenharQuadro();
     iniciarLoop();
   }
 

@@ -2351,7 +2351,8 @@ html[data-theme="dark"] .showcase-stage.sc-fotos .showcase-shade {
   .showcase-bg, .showcase-bg-b { transition: none; }
 }
 
-/* v65 Starlight: canvas de estrelas (desenho em starlight.js).
+/* v77 Girassóis: canvas do campo de girassóis com parallax do
+   celular (desenho em starlight.js; v65 era céu de estrelas).
    Empilhamento decidido: .sky (-3) < arte do gate (-2) < veu do
    gate (-1) < canvas (0) < card do gate e main (1) < topbar (20)
    e nav (30). Para o canvas ficar acima da arte do gate e atras
@@ -2369,17 +2370,48 @@ html[data-theme="dark"] .showcase-stage.sc-fotos .showcase-shade {
   height: 100%;
   z-index: 0;
   pointer-events: none;
-  opacity: .45;
+  opacity: .5;
 }
-html[data-theme="dark"] #starlightCanvas { opacity: .6; }
-body.locked #starlightCanvas { opacity: .5; } /* v72: era .88 (gate novo, menos poluição) */
-html[data-theme="dark"] body.locked #starlightCanvas { opacity: .7; } /* v72: era .92 */
+html[data-theme="dark"] #starlightCanvas { opacity: .62; }
+body.locked #starlightCanvas { opacity: .55; }
+html[data-theme="dark"] body.locked #starlightCanvas { opacity: .72; }
+/* v77: chip discreto p/ permissão de movimento no iOS (só aparece
+   quando requestPermission existe; some ao conceder/negar). */
+.girassol-movimento-btn {
+  position: fixed;
+  left: max(12px, env(safe-area-inset-left, 0px));
+  bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  z-index: 29;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid rgba(146, 64, 14, .35);
+  border-radius: 999px;
+  background: rgba(255, 248, 220, .92);
+  color: #5b3a08;
+  font: inherit;
+  font-size: .9rem;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba(60, 40, 0, .22);
+  cursor: pointer;
+}
+html[data-theme="dark"] .girassol-movimento-btn {
+  background: rgba(38, 30, 10, .92);
+  color: #ffd94d;
+  border-color: rgba(255, 201, 60, .4);
+}
+.girassol-movimento-btn:focus-visible {
+  outline: 3px solid #f5a623;
+  outline-offset: 2px;
+}
 div.sky { z-index: -3; }
 section.auth-gate { z-index: auto; }
 .auth-gate .auth-card { position: relative; z-index: 1; }
 body > main { position: relative; z-index: 1; }
 @media (prefers-reduced-motion: reduce) {
   #starlightCanvas { animation: none; transition: none; opacity: .25; }
+  body.locked #starlightCanvas,
+  html[data-theme="dark"] body.locked #starlightCanvas { opacity: .2; }
+  .girassol-movimento-btn { display: none; }
 }
 @media (prefers-reduced-transparency: reduce) {
   #starlightCanvas { opacity: .2; }
