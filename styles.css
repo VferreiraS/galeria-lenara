@@ -2373,8 +2373,8 @@ html[data-theme="dark"] .showcase-stage.sc-fotos .showcase-shade {
   opacity: .5;
 }
 html[data-theme="dark"] #starlightCanvas { opacity: .62; }
-body.locked #starlightCanvas { opacity: .55; }
-html[data-theme="dark"] body.locked #starlightCanvas { opacity: .72; }
+body.locked #starlightCanvas { opacity: .45; } /* v78: gateMsg AA sobre girassóis */
+html[data-theme="dark"] body.locked #starlightCanvas { opacity: .62; }
 /* v77: chip discreto p/ permissão de movimento no iOS (só aparece
    quando requestPermission existe; some ao conceder/negar). */
 .girassol-movimento-btn {
@@ -2836,3 +2836,85 @@ html.fx49-compact .bottom-nav{transform:none!important}
 button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:3px solid #f7d154;outline-offset:2px}
 .action-btn,.nav-item,.bell-btn{min-height:44px;min-width:44px}
 @media (max-width:380px){.field-row .field{flex-basis:100%}.topbar .brand-logo{font-size:18px}}
+
+/* ===== v78: botão "Entrar" do gate (ordem do Vitor: app não abre
+   sozinho; sessão válida espera o toque). Markup (outra frente):
+   <button id="gateEnterBtn" class="gate-enter-btn" type="button" hidden>
+   dentro de .gate-body. Mesmo desenho do botão Google do gate
+   (largura total, min-height 56px, raio 16px), mas dourado cheio
+   igual ao .gate-gold-btn: é a ação principal quando aparece.
+   Fundo OPACO de propósito: texto #14264c sobre #f5b921 = 8,4:1
+   (AA/AAA) nos dois temas, sem depender dos girassóis v77 atrás
+   (o gate já é fundo noite no claro e no escuro). Borda marrom
+   escura separa o dourado das pétalas amarelas do canvas. */
+body.locked .auth-gate .gate-body .gate-enter-btn,
+html[data-theme="dark"] body.locked .auth-gate .gate-body .gate-enter-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 56px;
+  margin: 0;
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1.5px solid #8a5a12;
+  border-radius: 16px;
+  background: #f5b921;
+  color: #14264c;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: .01em;
+  text-align: center;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .28);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color .15s ease, box-shadow .15s ease, transform .15s ease;
+}
+/* hidden sempre some, mesmo com display:flex acima (e fora do gate) */
+.gate-enter-btn[hidden] { display: none !important; }
+body.locked .auth-gate .gate-body .gate-enter-btn:hover { background: #ffc93c; }
+body.locked .auth-gate .gate-body .gate-enter-btn:active {
+  background: #e8a80c;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, .28);
+  transform: translateY(1px);
+}
+body.locked .auth-gate .gate-body .gate-enter-btn:disabled {
+  opacity: .8;
+  cursor: progress;
+  transform: none;
+}
+/* Foco bem visível sobre girassóis: anel triplo (noite + dourado +
+   creme), mais forte que o anel duplo padrão do gate. */
+body.locked .auth-gate .gate-body .gate-enter-btn:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px #0d1a36, 0 0 0 6px #ffd75e, 0 0 0 8px #fff8e6, 0 6px 18px rgba(0, 0, 0, .28);
+}
+@media (prefers-reduced-motion: reduce) {
+  body.locked .auth-gate .gate-enter-btn {
+    transition: none;
+    animation: none;
+  }
+  body.locked .auth-gate .gate-enter-btn:active { transform: none; }
+}
+@media (forced-colors: active) {
+  body.locked .auth-gate .gate-enter-btn { border: 2px solid ButtonText; }
+  body.locked .auth-gate .gate-enter-btn:focus-visible {
+    outline: 3px solid CanvasText;
+    box-shadow: none;
+  }
+}
+
+/* v78 revisão (15 frentes): foco programático no main sem retângulo
+   na página inteira; canvas some em forced-colors. (Respiro p/ chip
+   testado e revertido: quebrava gate sem rolagem em 375x667.) */
+#main[tabindex="-1"]:focus { outline: none; }
+@media (forced-colors: active) {
+  #starlightCanvas { display: none; }
+}

@@ -1,4 +1,4 @@
-/* Service worker v77 (v77: girassóis com parallax do celular no lugar das estrelas; v76: correções missão 20 agentes+navegação real; v75: dois toques curte igual Instagram; v74: login limpo; v73: push real, handlers push/pushsubscriptionchange abaixo; v72: App Check vendor no precache, desligado sem site key; backup cifrado no aparelho; v71 Vercel: vercel.json + escopo dinâmico do "Atualizar app"; v70: vídeo em pedaços pela nuvem; o vídeo em si nunca entra no cache) — landing em / e app em /app/.
+/* Service worker v78 (v78: botão Entrar no gate — app não abre automaticamente; v77: girassóis com parallax do celular no lugar das estrelas; v76: correções missão 20 agentes+navegação real; v75: dois toques curte igual Instagram; v74: login limpo; v73: push real, handlers push/pushsubscriptionchange abaixo; v72: App Check vendor no precache, desligado sem site key; backup cifrado no aparelho; v71 Vercel: vercel.json + escopo dinâmico do "Atualizar app"; v70: vídeo em pedaços pela nuvem; o vídeo em si nunca entra no cache) — landing em / e app em /app/.
    - Navegação (HTML): NETWORK-FIRST com limite de 3 s; sem rede usa a cópia
      guardada; sem cópia mostra uma página offline simples (nunca tela branca).
    - JS/CSS/manifest/ícones com "?v=NN": CACHE-FIRST pela URL EXATA (cada
@@ -17,21 +17,21 @@
      chave nova envenenaria o cache-first: uma correção de segurança ficaria
      fora do aparelho até o próximo bump, sem nenhum sinal visível.
    Suba a versão (CACHE e todos os "?v=") a cada publicação. */
-const CACHE = "galeria-lenara-v77";
+const CACHE = "galeria-lenara-v78";
 const ASSETS = [
-  "./", "./index.html", "./landing.css?v=77", "./landing.js?v=77",
+  "./", "./index.html", "./landing.css?v=78", "./landing.js?v=78",
   "./app/", "./app/index.html",
-  "./styles.css?v=77", "./app.js?v=77", "./starlight.js?v=77",
-  "./vendor/firebase-app-compat.js?v=77",
-  "./vendor/firebase-app-check-compat.js?v=77",
-  "./vendor/firebase-auth-compat.js?v=77",
-  "./vendor/firebase-firestore-compat.js?v=77",
-  "./camera.js?v=77", "./camera-fx.js?v=77",
-  "./firebase-config.js?v=77", "./firebase-sync.js?v=77",
-  "./manifest.webmanifest?v=77",
-  "./icons/icon-192.png?v=77", "./icons/icon-512.png?v=77",
-  "./icons/icon-maskable-512.png?v=77", "./icons/apple-touch-icon.png?v=77",
-  "./icons/icon.svg?v=77",
+  "./styles.css?v=78", "./app.js?v=78", "./starlight.js?v=78",
+  "./vendor/firebase-app-compat.js?v=78",
+  "./vendor/firebase-app-check-compat.js?v=78",
+  "./vendor/firebase-auth-compat.js?v=78",
+  "./vendor/firebase-firestore-compat.js?v=78",
+  "./camera.js?v=78", "./camera-fx.js?v=78",
+  "./firebase-config.js?v=78", "./firebase-sync.js?v=78",
+  "./manifest.webmanifest?v=78",
+  "./icons/icon-192.png?v=78", "./icons/icon-512.png?v=78",
+  "./icons/icon-maskable-512.png?v=78", "./icons/apple-touch-icon.png?v=78",
+  "./icons/icon.svg?v=78",
 ];
 const NAV_TIMEOUT = 3000;
 
@@ -204,7 +204,7 @@ self.addEventListener("push", (event) => {
   const c = pushConteudo(event);
   event.waitUntil(self.registration.showNotification(c.title, {
     body: c.body, tag: c.tag, renotify: false,
-    icon: "./icons/icon-192.png?v=77",
+    icon: "./icons/icon-192.png?v=78",
     data: { url: "./app/" }, // notificationclick revalida o escopo
   }).catch(() => {}));
 });

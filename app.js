@@ -148,6 +148,12 @@ let pendingFiles = [], storyFile = null, pendingCarouselId = "";
 let pendingLocation = null; // {lat,lng} opcional, só com permissão
 let profile = { role: null }; // "Vitor" | "Lenara" (vem do e-mail do login)
 let authorized = false; // só abre com login Google de e-mail autorizado
+/* v78: sessão autorizada NÃO abre sozinha — o gate fica travado até o
+   toque em "Entrar" (#gateEnterBtn). authorized continua valendo para o
+   sync interno; gateEntered é quem libera a UI (render/chat/backup/push). */
+let gateEntered = false;
+let gateAuthEmail = ""; // e-mail autorizado atual (detecta troca de conta)
+let gateEnteredEmail = ""; // e-mail de quem já tocou em Entrar
 /* v60: alvo de "Responder" (um só no app inteiro; mora fora do DOM para
    sobreviver a render/patch) e fileira de reações aberta (idem). */
 let commentReplyTo = null; // { postId, parentId, replyToId, replyAuthor }
@@ -1667,7 +1673,7 @@ function aplicarFotoBoasVindas() {
   if (stage) stage.classList.add("sc-fotos");
 }
 function renderShowcaseFotos() {
-  if (!authorized || view !== "home") return;
+  if (!authorized || !gateEntered || view !== "home") return;
   showcaseFotos = fotosBoasVindas();
   const chave = showcaseFotos.map((i) => i.id).join(",");
   if (!showcaseFotos.length) { clearInterval(showcaseTimer); showcaseTimer = null; return; }
@@ -1675,7 +1681,7 @@ function renderShowcaseFotos() {
   if (!showcaseTimer && showcaseFotos.length > 1 &&
       !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     showcaseTimer = setInterval(() => {
-      if (!authorized || document.hidden) return;
+      if (!authorized || !gateEntered || document.hidden) return;
       showcaseFotoIdx++;
       aplicarFotoBoasVindas();
     }, 4000);
@@ -1704,6 +1710,7 @@ const nativeScrollAnchor = !!(window.CSS && CSS.supports && CSS.supports("overfl
 function renderNow() {
   renderQueued = false;
   if (!authorized) { openReactionFor = null; commentReplyTo = null; return; } /* v60: sair da conta limpa o estado de resposta/reação */
+  if (!gateEntered) return; /* v78: autorizado sem tocar em Entrar não renderiza o feed atrás do gate */
   renderStories(); renderProfile(); updateChatBadge(); updateNotifBadge(); renderPoesia(); renderShowcaseFotos();
   const isProfile = view === "profile";
   $("profileView").hidden = !isProfile;
@@ -2019,6 +2026,7 @@ function updateProfileBtn() {
   $("profileBtn").textContent = profile.role ? "👤 " + profile.role : "Quem sou eu";
 }
 function updateChatBadge() {
+  if (!gateEntered) return; /* v78: selo só depois de Entrar */
   const unread = chatMessages().filter((m) => m.author !== profile.role &&
     !(m.readBy || []).includes(profile.role)).length;
   const badge = $("chatBadge");
@@ -3556,7 +3564,7 @@ function queueChatSeen() {
   }, 400);
 }
 function renderChat() {
-  if (!authorized) return;
+  if (!authorized || !gateEntered) return; /* v78: chat só depois de Entrar */
   const other = profile.role === "Lenara" ? "Vitor" : "Lenara";
   $("chatName").textContent = other;
   const av = $("chatAvatar"); av.className = "avatar clickable";
@@ -3732,6 +3740,7 @@ function renderChat() {
     queueChatSeen();
 }
 async function markChatSeen() {
+  if (!authorized || !gateEntered) return; /* v78: não marca como vista atrás do gate */
   let changed = false;
   for (const m of chatMessages()) {
     if (m.author !== profile.role && !(m.readBy || []).includes(profile.role)) {
@@ -4042,14 +4051,109 @@ function isInAppBrowser() {
     .test(navigator.userAgent || "");
 }
 let authBackupTimer = null;
+/* v78: gate com sessão autorizada — mostra só o "Entrar", esconde o login.
+   Guarda se o Plano B estava aberto para restaurá-lo ao sair/trocar. */
+let gatePlanBEstavaAberto = null;
+function mostrarGateEntrar() {
+  document.body.classList.add("locked");
+  const enterBtn = $("gateEnterBtn");
+  if (enterBtn) enterBtn.hidden = false;
+  const loginBtn = $("gateLoginBtn");
+  if (loginBtn) loginBtn.hidden = true;
+  /* v78 revisão: "Usar outra conta" continua visível sob o Entrar
+     (conta autorizada errada troca sem logout escondido); só o
+     "Entrar por e-mail" some, pois já há sessão. */
+  const emailToggle = $("gateEmailToggle");
+  if (emailToggle) emailToggle.hidden = true;
+  const planB = $("gatePlanB");
+  if (planB) {
+    if (gatePlanBEstavaAberto === null) gatePlanBEstavaAberto = !planB.hidden;
+    planB.hidden = true;
+  }
+  const toggle = $("gateEmailToggle");
+  if (toggle) toggle.setAttribute("aria-expanded", "false");
+  const banner = $("inAppBanner");
+  if (banner) banner.hidden = true; /* já autorizado: aviso de navegador de app não cabe */
+  /* Foco só se ele seria perdido (estava no login recém-escondido). */
+  const ae = document.activeElement;
+  if (enterBtn && (!ae || ae === document.body || ae.hidden || ae.closest("[hidden]"))) {
+    try { enterBtn.focus({ preventScroll: true }); } catch (e) {}
+  }
+}
+function restaurarGateLogin() {
+  document.body.classList.add("locked");
+  const enterBtn = $("gateEnterBtn");
+  if (enterBtn) enterBtn.hidden = true;
+  const loginBtn = $("gateLoginBtn");
+  if (loginBtn) loginBtn.hidden = false;
+  const emailToggle = $("gateEmailToggle");
+  if (emailToggle) emailToggle.hidden = false;
+  const planB = $("gatePlanB");
+  const abrirPlanB = gatePlanBEstavaAberto !== null
+    ? gatePlanBEstavaAberto : (gateLinkNaUrl() || isInAppBrowser());
+  gatePlanBEstavaAberto = null;
+  if (planB) planB.hidden = !abrirPlanB;
+  const toggle = $("gateEmailToggle");
+  if (toggle) toggle.setAttribute("aria-expanded", String(!!abrirPlanB));
+  const banner = $("inAppBanner");
+  if (banner) banner.hidden = !isInAppBrowser();
+  const ae = document.activeElement;
+  if (loginBtn && (!ae || ae === document.body || ae.hidden || ae.closest("[hidden]"))) {
+    try { loginBtn.focus({ preventScroll: true }); } catch (e) {}
+  }
+}
+/* v59/v78: gate não é só CSS — conteúdo sai do DOM ao travar (logout,
+   conta não autorizada ou troca de conta depois de já ter entrado). */
+function limparConteudoGate() {
+  limparShowcaseFotos();
+  ["gallery","chatMessages","notifList","profileContent","storiesRow","searchGrid","poesiaCard","storyBar","storyMedia","lbCaption","cfgActivity","igHighlights"].forEach((id) => { const el = $(id); if (el) el.innerHTML = ""; });
+  ["chatPanel","lightbox","storyViewer","notifPanel","profileSheet","publishSheet","postMenuSheet","cfgPanel","mapSheet","cropSheet","backupSheet","chatPhotoViewer"].forEach((id) => { const el = $(id); if (el) el.hidden = true; });
+  ["lbImg","storyMedia"].forEach((id) => { const el = $(id); if (el && el.removeAttribute) el.removeAttribute("src"); });
+}
+/* v78: toque/clique (e Enter/Espaço nativos do <button>) no "Entrar":
+   só aqui destrava, renderiza e agenda backup/push — como o onAuth fazia. */
+function entrarNaGaleria() {
+  if (!authorized || gateEntered) return;
+  gateEntered = true;
+  gateEnteredEmail = gateAuthEmail;
+  document.body.classList.remove("locked");
+  const enterBtn = $("gateEnterBtn");
+  if (enterBtn) enterBtn.hidden = true;
+  if (window.loadArt) loadArt(); // arte do fundo/showcase, sob demanda
+  render(); renderChat();
+  clearTimeout(authBackupTimer); // trocar de conta não agenda backup duplicado
+  authBackupTimer = setTimeout(() => backupAutomatico(gateEnteredEmail), 8000); // espera o sync assentar
+  setTimeout(pushAutoCura, 3000); // v72: re-registra a inscrição deste aparelho (idempotente)
+  /* Foco sai do botão que some e vai para o conteúdo principal. */
+  const main = $("main") || $("tabHome");
+  if (main) {
+    if (main.id === "main" && !main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");
+    try { main.focus({ preventScroll: true }); } catch (e) { try { main.focus(); } catch (e2) {} }
+  }
+}
 function onAuth(email, ok) {
+  const contaAnterior = gateAuthEmail;
   authorized = !!ok;
   email = String(email || "").trim().toLowerCase();
-  document.body.classList.toggle("locked", !authorized);
   const se = $("settingsEmail");
   if (se) se.textContent = email ? "Conectado como " + email : "Nenhuma conta conectada.";
   const gateMsg = $("gateMsg");
   if (authorized) {
+    gateAuthEmail = email;
+    /* Troca de conta depois de já ter entrado: volta ao gate e pede o
+       Entrar de novo, sem deixar o conteúdo da conta anterior no DOM. */
+    if (gateEntered && contaAnterior && email && contaAnterior !== email) {
+      gateEntered = false;
+      gateEnteredEmail = "";
+      clearTimeout(authBackupTimer);
+      limparConteudoGate();
+    }
+    /* Cache misto (HTML antigo sem #gateEnterBtn): não prender a pessoa
+       no gate sem botão — entra como antes da v78. */
+    if (!gateEntered && !$("gateEnterBtn")) {
+      gateEntered = true;
+      gateEnteredEmail = email;
+    }
     /* v67: papel vem de GaleriaSync.coupleRole (índice na lista de hashes
        da config: 0 = Vitor, 1 = Lenara). A config não tem mais e-mail em
        claro, então comparar com coupleEmails[1] classificaria a Lenara
@@ -4060,19 +4164,34 @@ function onAuth(email, ok) {
       ? (syncRole || "Vitor")
       : (email === String(((window.GALERIA_FIREBASE || {}).coupleEmails || [])[1] || "").trim().toLowerCase() ? "Lenara" : "Vitor");
     saveProfile().catch(() => {}); // IndexedDB indisponível não pode travar a entrada
-    if (gateMsg) gateMsg.textContent = "Bem-vindo(a), " + profile.role + " 🌻";
-    render(); renderChat();
-    clearTimeout(authBackupTimer); // trocar de conta não agenda backup duplicado
-    authBackupTimer = setTimeout(() => backupAutomatico(email), 8000); // espera o sync assentar
-    setTimeout(pushAutoCura, 3000); // v72: re-registra a inscrição deste aparelho (idempotente)
+    if (gateEntered) {
+      /* Já tocou em Entrar (ou cache misto sem botão): onAuth repetido da
+         mesma conta segue dentro, sem voltar ao gate. */
+      document.body.classList.remove("locked");
+      const enterBtn = $("gateEnterBtn");
+      if (enterBtn) enterBtn.hidden = true;
+      if (gateMsg) gateMsg.textContent = "Bem-vindo(a), " + profile.role + " 🌻";
+      render(); renderChat();
+      clearTimeout(authBackupTimer); // trocar de conta não agenda backup duplicado
+      authBackupTimer = setTimeout(() => backupAutomatico(email), 8000); // espera o sync assentar
+      setTimeout(pushAutoCura, 3000); // v72: re-registra a inscrição deste aparelho (idempotente)
+    } else {
+      /* v78: autorizado, mas ainda no gate — nada de feed/chat, backup
+         ou push antes do toque em Entrar. */
+      clearTimeout(authBackupTimer);
+      mostrarGateEntrar();
+      if (gateMsg) gateMsg.textContent = "Bem-vindo(a), " + profile.role + " 🌻 Toque em Entrar para abrir a galeria.";
+      if (window.loadArt) loadArt(); // arte da tela de entrada, sob demanda
+    }
   } else {
-    /* Limpa só o perfil errado; fotos/textos locais NÃO são apagados. */
+    /* Não autorizado/logout: reseta o "entrou" e restaura o login.
+       Limpa só o perfil errado; fotos/textos locais NÃO são apagados. */
+    gateEntered = false;
+    gateEnteredEmail = "";
+    gateAuthEmail = "";
     clearTimeout(authBackupTimer);
-    /* v59: gate não é só CSS — conteúdo sai do DOM ao travar. */
-    limparShowcaseFotos();
-    ["gallery","chatMessages","notifList","profileContent","storiesRow","searchGrid","poesiaCard","storyBar","storyMedia","lbCaption","cfgActivity","igHighlights"].forEach((id) => { const el = $(id); if (el) el.innerHTML = ""; });
-    ["chatPanel","lightbox","storyViewer","notifPanel","profileSheet","publishSheet","postMenuSheet","cfgPanel","mapSheet","cropSheet","backupSheet","chatPhotoViewer"].forEach((id) => { const el = $(id); if (el) el.hidden = true; });
-    ["lbImg","storyMedia"].forEach((id) => { const el = $(id); if (el && el.removeAttribute) el.removeAttribute("src"); });
+    restaurarGateLogin();
+    limparConteudoGate();
     if (profile.role) { profile.role = null; saveProfile().catch(() => {}); }
     try { localStorage.removeItem("galeria-perfil"); } catch (e) {}
     const pc = $("profileCurrent");
@@ -4092,7 +4211,7 @@ function onAuth(email, ok) {
    false = acabou ou erro; sem a função, nada acontece). */
 let olderPhotosBusy = false, olderPhotosWaitUntil = 0;
 async function maybeLoadOlderPhotos() {
-  if (!authorized || view !== "home" || olderPhotosBusy || Date.now() < olderPhotosWaitUntil) return;
+  if (!authorized || !gateEntered || view !== "home" || olderPhotosBusy || Date.now() < olderPhotosWaitUntil) return;
   if (!window.GaleriaSync || typeof GaleriaSync.loadOlderPhotos !== "function") return;
   const altura = document.documentElement.scrollHeight;
   if (window.innerHeight + (window.scrollY || 0) < altura - 1200) return;
@@ -4109,10 +4228,10 @@ window.addEventListener("scroll", () => { maybeLoadOlderPhotos(); }, { passive: 
 window.addEventListener("offline", () => {
   const msg = "Sem internet agora — o que você fizer fica guardado neste aparelho e envia sozinho ao reconectar.";
   syncStatus("⏳ " + msg, "⏳ Sem internet");
-  if (authorized) snackbar(msg, 7000);
+  if (authorized && gateEntered) snackbar(msg, 7000); /* v78: sem snackbar atrás do gate */
 });
 window.addEventListener("online", () => {
-  if (authorized) snackbar("Internet de volta 🌻 sincronizando…");
+  if (authorized && gateEntered) snackbar("Internet de volta 🌻 sincronizando…");
   if (window.GaleriaSync) GaleriaSync.flush();
   maybeLoadOlderPhotos();
 });
@@ -4157,6 +4276,8 @@ function comSync(fn) {
 }
 function syncStatus(text, seal) {
   const gateMsg = $("gateMsg");
+  /* v78: autorizado aguardando o Entrar mantém o "Bem-vindo(a)…" no gate;
+     status de sync nunca destrava nem sobrescreve essa mensagem. */
   if (gateMsg && !authorized) gateMsg.textContent = text;
   const info = $("syncInfo"); if (info) info.textContent = text;
   const s = $("syncSeal"); if (s && seal) { s.textContent = seal; s.title = text; }
@@ -4166,8 +4287,9 @@ function syncStatus(text, seal) {
   const cs = $("chatStatus");
   if (cs) cs.textContent = window.GaleriaSync && GaleriaSync.configured
     ? "sincronizado entre vocês" : "aguardando configuração";
-  /* v61: fila mudou (erro/sucesso) → selo "não enviou" aparece/some já */
-  if (authorized) { render(); renderChat(); }
+  /* v61: fila mudou (erro/sucesso) → selo "não enviou" aparece/some já.
+     v78: só depois de Entrar — sync atrás do gate não renderiza nada. */
+  if (authorized && gateEntered) { render(); renderChat(); }
 }
 async function applyRemoteCore(remote) {
   if (!remote || !remote.id) return false;
@@ -4238,7 +4360,7 @@ async function applyRemoteBatch(list) {
   /* chat aberto e na tela: mensagem nova já conta como vista (✓✓ do outro lado) */
   if (incomingChat && !document.hidden) {
     const cp = $("chatPanel");
-    if (cp && !cp.hidden && authorized) markChatSeen();
+    if (cp && !cp.hidden && authorized && gateEntered) markChatSeen();
   }
   if (firstErr) throw firstErr;
 }
@@ -4284,6 +4406,7 @@ function applyDarkMode(on) {
   const v = document.getElementById("cfgDarkValue"); if (v) v.textContent = on ? "Ligado" : "Desligado";
 }
 function updateNotifBadge() {
+  if (!gateEntered) return; /* v78: selo só depois de Entrar */
   const badge = $("notifBadge"); if (!badge) return;
   if (!galeriaPrefs().bell) { badge.hidden = true; return; }
   const seen = notifSeenAt();
@@ -4371,7 +4494,7 @@ async function notifyPartnerEmail(type) {
   notifyPartnerPush(type); // v72: push real nos mesmos eventos (fire-and-forget)
   try {
     const url = (window.GALERIA_FIREBASE || {}).notifyEmailUrl || "";
-    if (!url || !authorized || !galeriaPrefs().email || !window.GaleriaSync || !GaleriaSync.getIdToken) return;
+    if (!url || !authorized || !gateEntered || !galeriaPrefs().email || !window.GaleriaSync || !GaleriaSync.getIdToken) return;
     if (navigator.onLine === false) return;
     const idToken = await comPrazo(GaleriaSync.getIdToken(), 15000);
     if (!idToken) return;
@@ -4545,7 +4668,7 @@ async function pushDesativar(motivo, token) {
   return servidorOk;
 }
 async function pushAutoCura() {
-  if (!authorized || !profile.role || pushOcupado) return;
+  if (!authorized || !gateEntered || !profile.role || pushOcupado) return; /* v78: push só depois de Entrar */
   const papel = profile.role, dono = pushLs(PUSH_DONO);
   if (pushSuporte() !== "ok") { pushAtivo = false; pushUi(); return; }
   if (dono && dono !== papel) {
@@ -4631,7 +4754,7 @@ function pushIniciarUi() {
 /* Mesmos eventos do e-mail. Sem bloquear nada: prazo curto + keepalive. */
 function notifyPartnerPush(type) {
   try {
-    if (!authorized || !PUSH_TIPOS.includes(type) || navigator.onLine === false) return;
+    if (!authorized || !gateEntered || !PUSH_TIPOS.includes(type) || navigator.onLine === false) return;
     if (!window.GaleriaSync || !GaleriaSync.getIdToken) return;
     pushApi({ action: "send", type }, { ms: 8000, keepalive: true }).catch(() => {});
   } catch (e) { /* push é extra: nunca quebra o app */ }
@@ -4681,6 +4804,7 @@ function backupPayload(nivel) {
    90 s e sem rodar offline. */
 let backupEmAndamento = false;
 async function backupAutomatico(email) {
+  if (!gateEntered) return; /* v78: backup automático só depois de Entrar */
   if (!galeriaPrefs().backupEmail) return; // v76: toggle nas configurações
   if (backupEmAndamento) return;
   const chave = "galeria-backup-login-" + email;
@@ -5222,6 +5346,9 @@ function bind() {
     if (gateMsg) gateMsg.textContent = "Abrindo o login do Google…";
     if (comSync("login")) GaleriaSync.login();
   });
+  /* v78: "Entrar" com sessão já autorizada (cache misto sem o botão: guarda) */
+  const gateEnterBtn = $("gateEnterBtn");
+  if (gateEnterBtn) gateEnterBtn.addEventListener("click", entrarNaGaleria);
   const logoutAccount = () => {
     if (!confirm("Sair da conta? Você voltará para a tela de login.")) return;
     closeProfile();
@@ -5639,7 +5766,13 @@ function swUserBusy() {
     const open = (id) => { const el = $(id); return !!(el && !el.hidden); };
     if (open("publishSheet") || open("cropSheet") || open("profileSheet") || open("mapSheet")) return true;
     if (open("backupSheet")) return true; // v72: nunca recarregar no meio do backup cifrado
-    if (document.body.classList.contains("locked")) return true; // v76: gate é CSS body.locked, nunca hidden
+    if (document.body.classList.contains("locked")) {
+      /* v78: no gate aguardando Entrar/login, recarregar aqui evita
+         entrar no feed e recarregar sozinho pedindo Entrar de novo.
+         Só é ocupado se há e-mail digitado no Plano B. */
+      const em = $("gateEmailInput");
+      return !!(em && em.value && !$("gatePlanB").hidden);
+    }
     const a = document.activeElement;
     if (a && (a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && /^(text|search|email|url|tel|)$/i.test(a.type || ""))) && a.value) return true;
     if (open("chatPanel")) { const t = document.querySelector("#chatPanel textarea, #chatPanel input[type=text]"); if (t && t.value) return true; }
@@ -5726,7 +5859,7 @@ function setupPullRefresh() {
   let lastReady = null;
   const reset = () => { pulling = false; dist = 0; lastReady = null; box.style.transform = ""; flower.style.transform = ""; box.classList.remove("ready", "pulling"); };
   document.addEventListener("touchstart", (e) => {
-    if (refreshing || !authorized || window.scrollY > 2) { startY = null; return; }
+    if (refreshing || !authorized || !gateEntered || window.scrollY > 2) { startY = null; return; }
     if (!$("chatPanel").hidden || !$("lightbox").hidden || !$("storyViewer").hidden ||
         !$("publishSheet").hidden || !$("profileSheet").hidden ||
         !$("notifPanel").hidden || !$("cropSheet").hidden) { startY = null; return; }
@@ -5845,12 +5978,13 @@ function island(icon,text,ms){
 }
 const _syncStatus=syncStatus;
 syncStatus=function(text,seal){ _syncStatus(text,seal);
+  if(!gateEntered) return; /* v78: ilha dinâmica não aparece atrás do gate */
   if(/sincronizado/i.test(text||"")) island("☁️","Sincronizado entre vocês");
   else if(/enviando|publicando/i.test(text||"")) island("⬆️",text);
 };
 const _snackbar=snackbar;
 snackbar=function(msg,ms){ _snackbar(msg,ms); /* v57: repassa a duração (erros longos sumiam em 4 s) */
-  if(/publicado|mensagem|curt|coment|story|atualizado/i.test(msg||"")) island("🌻",msg);
+  if(gateEntered && /publicado|mensagem|curt|coment|story|atualizado/i.test(msg||"")) island("🌻",msg);
 };
 /* Som ambiente v31: faixas completas de bibliotecas públicas (CC BY), streaming, sem Spotify.
    Licenças verificadas faixa a faixa: Matthew C. Wright e Purrple Cat CC BY 4.0 (Internet Archive),
@@ -6219,7 +6353,7 @@ async function sairEApagarAparelho() {
       await Promise.all(keys.filter((k) => k.startsWith("galeria-lenara-")).map((k) => caches.delete(k)));
     }
   } catch (e) {}
-  items = []; authorized = false; profile.role = null;
+  items = []; authorized = false; gateEntered = false; gateAuthEmail = ""; gateEnteredEmail = ""; profile.role = null;
   document.body.classList.add("locked");
   location.reload();
 }
@@ -7153,13 +7287,13 @@ document.addEventListener("DOMContentLoaded", () => {
   setInterval(function(){
     try{
       /* v72: só fallback — com push real ativo neste aparelho, não duplica */
-      if(!authorized||!("Notification" in window)||pushCobre()||Notification.permission!=="granted"||!document.hidden||!profile.role) return;
+      if(!authorized||!gateEntered||!("Notification" in window)||pushCobre()||Notification.permission!=="granted"||!document.hidden||!profile.role) return;
       var list=notifications().filter(function(n){return (n.createdAt||0)>lastNotified;});
       if(!list.length) return;
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=77",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=78",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

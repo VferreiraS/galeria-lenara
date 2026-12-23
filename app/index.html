@@ -65,10 +65,10 @@
 <script>try{var _p=JSON.parse(localStorage.getItem("galeria-prefs")||"{}");if(_p.dark){document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#050b1d";}}catch(e){}</script>
 <meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
 <title>Vitor &amp; Lenara — Galeria 🌻</title>
-<link rel="manifest" href="../manifest.webmanifest?v=77">
-<link rel="icon" href="../icons/icon.svg?v=77" type="image/svg+xml">
-<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=77">
-<link rel="stylesheet" href="../styles.css?v=77">
+<link rel="manifest" href="../manifest.webmanifest?v=78">
+<link rel="icon" href="../icons/icon.svg?v=78" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=78">
+<link rel="stylesheet" href="../styles.css?v=78">
 </head>
 <body class="locked">
 <canvas id="starlightCanvas" aria-hidden="true"></canvas>
@@ -90,6 +90,7 @@
         <button id="copyLinkBtn" class="gate-copy-btn" type="button">Copiar link</button>
       </div>
       <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
+      <button id="gateEnterBtn" class="gate-enter-btn" type="button" hidden>Entrar <span aria-hidden="true">🌻</span></button>
       <button id="gateLoginBtn" class="google-btn auth-gate-btn gate-google" type="button"><svg class="gate-g" viewBox="0 0 48 48" width="20" height="20" aria-hidden="true" focusable="false"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg><span>Entrar com Google</span></button>
       <div class="gate-links">
         <button id="gateSwitchBtn" class="gate-link auth-switch-btn" type="button">Usar outra conta</button>
@@ -111,7 +112,7 @@
           <p class="gate-help-note">Atualizar não apaga suas fotos e textos.</p>
         </div>
       </details>
-      <p class="app-version">versão v77</p>
+      <p class="app-version">versão v78</p>
     </div>
   </div>
 </section>
@@ -359,7 +360,7 @@
     <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico" aria-hidden="true">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico" aria-hidden="true">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logoutErase" data-search="sair apagar aparelho limpar dados"><span class="cfg-ico" aria-hidden="true">🧹</span><span class="cfg-label">Sair e apagar deste aparelho<small>remove cópia local, preferências e notificações deste celular</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
-    <p class="cfg-version">V&amp;L · versão v77 🌻</p>
+    <p class="cfg-version">V&amp;L · versão v78 🌻</p>
   </div>
 </section>
 
@@ -619,14 +620,14 @@
 
 <div id="snackbar" class="snackbar" role="status" hidden></div>
 
-<script src="../vendor/firebase-app-compat.js?v=77" defer></script>
-<script src="../vendor/firebase-auth-compat.js?v=77" defer></script>
-<script src="../vendor/firebase-firestore-compat.js?v=77" defer></script>
-<script src="../firebase-config.js?v=77" defer></script>
-<script src="../firebase-sync.js?v=77" defer></script>
-<script src="../camera-fx.js?v=77" defer></script>
-<script src="../camera.js?v=77" defer></script>
-<script src="../starlight.js?v=77" defer></script>
-<script src="../app.js?v=77" defer></script>
+<script src="../vendor/firebase-app-compat.js?v=78" defer></script>
+<script src="../vendor/firebase-auth-compat.js?v=78" defer></script>
+<script src="../vendor/firebase-firestore-compat.js?v=78" defer></script>
+<script src="../firebase-config.js?v=78" defer></script>
+<script src="../firebase-sync.js?v=78" defer></script>
+<script src="../camera-fx.js?v=78" defer></script>
+<script src="../camera.js?v=78" defer></script>
+<script src="../starlight.js?v=78" defer></script>
+<script src="../app.js?v=78" defer></script>
 </body>
 </html>
