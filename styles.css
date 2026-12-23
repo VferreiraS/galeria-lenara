@@ -2918,3 +2918,25 @@ body.locked .auth-gate .gate-body .gate-enter-btn:focus-visible {
 @media (forced-colors: active) {
   #starlightCanvas { display: none; }
 }
+
+/* ===== v79 missão 1 dos 20 agentes ===== */
+/* Neste dia (PRODUTO/ENG. REVERSA) */
+.neste-dia{margin:10px 12px 4px;padding:10px;border-radius:20px;color:#fff8e6}
+.neste-dia[hidden]{display:none!important}
+.neste-dia-btn{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:4px;border:0;border-radius:14px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.neste-dia-btn img{width:56px;height:56px;border-radius:14px;object-fit:cover;flex:0 0 auto;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.neste-dia-tx{display:flex;flex-direction:column;gap:2px;min-width:0}
+.neste-dia-tx strong{font-size:16px}
+.neste-dia-tx small{opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.neste-dia-btn:focus-visible{outline:3px solid #ffcf3f;outline-offset:2px}
+/* Skeleton suave enquanto a foto do feed carrega (DESIGNER/PERFORMANCE) */
+.post-media{background:linear-gradient(110deg,rgba(255,248,230,.06) 40%,rgba(255,207,63,.14) 50%,rgba(255,248,230,.06) 60%);background-size:200% 100%;animation:vl-skeleton 1.6s ease-in-out infinite}
+@keyframes vl-skeleton{from{background-position:120% 0}to{background-position:-80% 0}}
+/* Rolagem: entrada nativa dos cards onde o navegador suporta (FRONTEND) */
+@supports (animation-timeline:view()){
+  @media (prefers-reduced-motion:no-preference){
+    #gallery.feed .post-card{animation:vl-entra linear both;animation-timeline:view();animation-range:entry 0% entry 35%}
+    @keyframes vl-entra{from{opacity:.35;transform:translateY(22px) scale(.985)}to{opacity:1;transform:none}}
+  }
+}
+@media (prefers-reduced-motion:reduce){.post-media{animation:none}}

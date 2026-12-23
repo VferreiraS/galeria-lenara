@@ -28,3 +28,5 @@ playwright-report/
 # api/ NÃO pode ser ignorado: é a Function do push.
 .env
 .env*
+AGENTS.md
+CHANGELOG.md

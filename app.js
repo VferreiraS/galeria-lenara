@@ -1699,6 +1699,56 @@ function limparShowcaseFotos() {
   const stage = document.querySelector(".showcase-stage");
   if (stage) stage.classList.remove("sc-fotos");
 }
+/* v79 (missão 1 dos 20 — PRODUTO/ENG. REVERSA/DESIGNER): cartão
+   "Neste dia" — memória do mesmo dia em meses/anos anteriores, ou a
+   foto antiga do dia (escolha determinística pela data). Só leitura
+   dos posts existentes: sem backend novo, sem custo, nada público. */
+function memoriaDoDia() {
+  const hoje = todayLocal();
+  const fotos = items.filter((i) => !i.deleted && !i.archived && !isStory(i) &&
+    !poesiaFutura(i) && i.date && i.date < hoje &&
+    (i.dataUrl || i.thumb) && !["chat","like","comment","profile","reaction"].includes(i.type));
+  if (!fotos.length) return null;
+  const md = hoje.slice(5);
+  const mesmoDia = fotos.filter((i) => i.date.slice(5) === md);
+  if (mesmoDia.length) return { post: mesmoDia[0], titulo: "Neste dia 🌻" };
+  const antigas = fotos.filter((i) => i.date < hoje.slice(0, 8) + "01" || i.date.slice(0, 7) < hoje.slice(0, 7));
+  const pool = antigas.length ? antigas : fotos;
+  let h = 0; for (const c of hoje) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return { post: pool[h % pool.length], titulo: "Uma memória para hoje 🌻" };
+}
+function renderNesteDia() {
+  const box = $("nesteDia"); if (!box) return;
+  const m = view === "home" ? memoriaDoDia() : null;
+  if (!m) { box.hidden = true; box.innerHTML = ""; box._id = ""; return; }
+  if (box._id === m.post.id && !box.hidden) return;
+  box._id = m.post.id; box.hidden = false; box.innerHTML = "";
+  const btn = document.createElement("button");
+  btn.type = "button"; btn.className = "neste-dia-btn";
+  btn.setAttribute("aria-label", m.titulo + ": abrir a memória de " + fmtDate(m.post.date));
+  const img = document.createElement("img");
+  img.src = mediaSrc(m.post); img.alt = ""; img.loading = "lazy"; img.decoding = "async";
+  const tx = document.createElement("span"); tx.className = "neste-dia-tx";
+  const t = document.createElement("strong"); t.textContent = m.titulo;
+  const s = document.createElement("small");
+  s.textContent = fmtDate(m.post.date) + (m.post.caption ? " · " + m.post.caption : " · toque para reviver");
+  tx.append(t, s); btn.append(img, tx);
+  btn.addEventListener("click", () => { vibrate(10); openLightbox(m.post.id); });
+  box.appendChild(btn);
+}
+/* v79 (DADOS/SYNC + MOBILE): pede armazenamento persistente (anti
+   despejo do navegador) e espelha não-lidas no selo do ícone. */
+let persistPedido = false;
+function pedirPersistencia() {
+  if (persistPedido) return; persistPedido = true;
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
+}
+function seloDoIcone(n) {
+  try {
+    if (n > 0 && navigator.setAppBadge) navigator.setAppBadge(n).catch(() => {});
+    else if (navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {});
+  } catch (e) {}
+}
 function render() {
   if (renderQueued) return;
   renderQueued = true;
@@ -1711,7 +1761,7 @@ function renderNow() {
   renderQueued = false;
   if (!authorized) { openReactionFor = null; commentReplyTo = null; return; } /* v60: sair da conta limpa o estado de resposta/reação */
   if (!gateEntered) return; /* v78: autorizado sem tocar em Entrar não renderiza o feed atrás do gate */
-  renderStories(); renderProfile(); updateChatBadge(); updateNotifBadge(); renderPoesia(); renderShowcaseFotos();
+  renderStories(); renderProfile(); updateChatBadge(); updateNotifBadge(); renderPoesia(); renderShowcaseFotos(); renderNesteDia(); pedirPersistencia();
   const isProfile = view === "profile";
   $("profileView").hidden = !isProfile;
   $("gallery").hidden = isProfile;
@@ -1730,11 +1780,11 @@ function renderNow() {
   $("emptyState").hidden = isProfile || list.length > 0;
   if (!list.length) {
     $("emptyState").querySelector("h2").textContent =
-      view === "search" ? "Nada encontrado para essa busca" : "Nada por aqui ainda";
+      view === "search" ? "Nada encontrado para essa busca 🌻" : "O jardim está esperando a primeira memória 🌻";
     const note = $("emptyState").querySelector(".empty-note");
     if (note) note.textContent = view === "search"
-      ? "Tente outra palavra ou limpe a busca para ver tudo de novo."
-      : "Sem internet? Pode publicar do mesmo jeito — fica guardado neste aparelho.";
+      ? "Tente outra palavra ou toque em Limpar busca para ver tudo de novo."
+      : "Toque no + aqui embaixo e publique a primeira foto de vocês. Sem internet? Fica guardado neste aparelho e sobe depois.";
   }
   const sc = $("searchClear"); if (sc) sc.hidden = !(view === "search" && search);
   const idx = feedIndex(), keep = new Set();
@@ -4411,7 +4461,7 @@ function updateNotifBadge() {
   if (!galeriaPrefs().bell) { badge.hidden = true; return; }
   const seen = notifSeenAt();
   const n = notifications().filter((i) => (i.createdAt || 0) > seen).length;
-  badge.hidden = !n; badge.textContent = n > 9 ? "9+" : n;
+  badge.hidden = !n; badge.textContent = n > 9 ? "9+" : n; seloDoIcone(n);
 }
 function renderNotif() {
   const box = $("notifList"); if (!box) return;
@@ -7293,7 +7343,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=78",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=79",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();
