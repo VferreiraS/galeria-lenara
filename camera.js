@@ -1427,11 +1427,18 @@ window.GaleriaCamera = (() => {
     state.inPreview = false;
     state.suspended = false;
     state.previouslyFocused = document.activeElement;
-    state.els = buildDom();
-    document.body.append(state.els.root);
-
-    setupWebgl();
-    buildFilters();
+    try {
+      state.els = buildDom();
+      document.body.append(state.els.root);
+      setupWebgl();
+      buildFilters();
+    } catch (err) {
+      /* v76: exceção síncrona não deixa overlay preso nem câmera aberta. */
+      try { teardown(); } catch (e) {}
+      state.open = false;
+      fireFallback(err);
+      return Promise.resolve(false);
+    }
     refreshDatePreview();
     state.dateTimer = setInterval(refreshDatePreview, 20000);
     showMsg("Abrindo a câmera…");

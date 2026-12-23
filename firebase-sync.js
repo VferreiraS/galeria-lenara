@@ -127,14 +127,14 @@
     });
   }
   /* v61: contrato com a frente do HTML/SW — SDK compat 10.12.2 vendor
-     local em ../vendor/ primeiro (mesmo ?v=75 do precache), CDN gstatic
+     local em ../vendor/ primeiro (mesmo ?v=76 do precache), CDN gstatic
      só como reserva se o arquivo local faltar/falhar. ATENÇÃO: se a CSP
      da página não listar www.gstatic.com em script-src, o navegador
      bloqueia a reserva CDN e só o vendor funciona (ver relatório). */
   async function loadSdkPart(file, pronto) {
     if (pronto()) return;
     try {
-      await loadScript("../vendor/" + file + "?v=75");
+      await loadScript("../vendor/" + file + "?v=76");
       if (pronto()) return;
       throw { code: "local/sdk-missing" };
     } catch (eVendor) {
@@ -423,13 +423,16 @@
      Firestore recusava — um áudio recusado travava a fila inteira.
      Para a nuvem vai só o tipo base; o item local não é alterado. */
   function normalizeMime(mime) {
-    return String(mime || "").split(";")[0].trim().toLowerCase();
+    var base = String(mime || "").split(";")[0].trim().toLowerCase();
+    var syn = { "audio/mp3": "audio/mpeg", "audio/x-m4a": "audio/mp4", "audio/m4a": "audio/mp4",
+      "image/jpg": "image/jpeg", "image/pjpeg": "image/jpeg",   "application/x-pdf": "application/pdf", "text/x-markdown": "text/markdown" };
+    return syn[base] || base;
   }
   function cleanForRemote(item) {
     var out = {};
     ["id","type","caption","text","place","date","author","favorite",
      "deleted","mediaType","lat","lng","expiresAt","createdAt","updatedAt","thumb","targetId","readBy","seenAt",
-     "dataUrl","mime","bio","spotifyUrl","spotifyTitle","musicIdx","archived","hideLikes","commentsOff","pinned","pinnedAt","carouselId","carouselIndex","replyTo","replyText","replyAuthor","kind","durationMs","fileName","fileSize",
+     "dataUrl","mime","favBy","bio","spotifyUrl","spotifyTitle","musicIdx","archived","hideLikes","commentsOff","pinned","pinnedAt","carouselId","carouselIndex","replyTo","replyText","replyAuthor","kind","durationMs","fileName","fileSize",
      /* v60: vínculo da resposta e emoji da reação (sem eles o outro aparelho recebe um comentário solto ou uma reação vazia) */
      "parentId","emoji",
      /* v70: manifesto do vídeo (os bytes vão em photos|chat/{id}/chunks/NNNN) */
@@ -1078,6 +1081,13 @@
         status("⚠️ Sem acesso à sincronização em " + col + " (código: " + ((e && e.code) || "desconhecido") + "; " + diag() + "). Toque em “Atualizar o app” e entre de novo.", "⚠️ Sync: " + ((e && e.code) || "sem acesso"));
       }));
     });
+    /* v76: perfis com listener próprio, fora da janela de 300. */
+    ["profile-Vitor", "profile-Lenara"].forEach(function (pid) {
+      var ref = db.collection("photos").doc(pid); if (!ref || typeof ref.onSnapshot !== "function") return; unsub.push(ref.onSnapshot(function (snap) {
+        if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
+        if (snap.exists && hooks.applyRemote) hooks.applyRemote(snap.data());
+      }, function () {}));
+    });
   }
   /* v62 (F2-02): revalida a sessão ao voltar para o app / reconectar.
      App PWA aberto por dias só descobria revogação por erro de sync e
@@ -1313,6 +1323,12 @@
     var finish = function () {
       if (seq !== loginSeq) return; // tentativa velha: ignora
       loggingIn = false; switching = false;
+      /* v76: re-login com a mesma conta pode não disparar
+         onAuthStateChanged; avisa o app direto se já é do casal. */
+      try {
+        var u = auth && auth.currentUser;
+        if (u && u.email && coupleOk(u.email) && u.emailVerified !== false) notifyAuth(u.email, true);
+      } catch (e) {}
     };
     var fail = function (e) {
       if (seq !== loginSeq) return;

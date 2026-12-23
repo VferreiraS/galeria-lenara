@@ -21,39 +21,52 @@ function openDB() {
         if (!req.result.objectStoreNames.contains(META))
           req.result.createObjectStore(META, { keyPath: "key" });
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => { const db = req.result;
+        db.onversionchange = () => { try { db.close(); } catch (e) {} dbPromise = null; };
+        db.onclose = () => { dbPromise = null; };
+        resolve(db); };
       req.onerror = () => { dbPromise = null; reject(req.error); };
       req.onblocked = () => { dbPromise = null; reject(new Error("banco local bloqueado")); };
     });
   }
   return dbPromise;
 }
+/* v76: conexão IndexedDB pode fechar (InvalidStateError, código 11) com o
+   app aberto; toda operação tenta de novo uma vez com conexão nova. */
+async function idbRetry(fn) {
+  try { return await fn(await openDB()); }
+  catch (e) {
+    dbPromise = null;
+    return fn(await openDB());
+  }
+}
 async function idbAll() {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const req = db.transaction(STORE, "readonly").objectStore(STORE).getAll();
+  return idbRetry((db) => new Promise((resolve, reject) => {
+    let req;
+    try { req = db.transaction(STORE, "readonly").objectStore(STORE).getAll(); }
+    catch (e) { reject(e); return; }
     req.onsuccess = () => resolve(req.result || []);
     req.onerror = () => reject(req.error);
-  });
+  }));
 }
 async function idbPut(item) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, "readwrite");
-    tx.objectStore(STORE).put(item);
+  return idbRetry((db) => new Promise((resolve, reject) => {
+    let tx;
+    try { tx = db.transaction(STORE, "readwrite"); tx.objectStore(STORE).put(item); }
+    catch (e) { reject(e); return; }
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error || new Error("gravação local abortada"));
-  });
+  }));
 }
 async function idbDelete(id) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, "readwrite");
-    tx.objectStore(STORE).delete(id);
+  return idbRetry((db) => new Promise((resolve, reject) => {
+    let tx;
+    try { tx = db.transaction(STORE, "readwrite"); tx.objectStore(STORE).delete(id); }
+    catch (e) { reject(e); return; }
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
-  });
+  }));
 }
 
 async function metaGet(key) {
@@ -147,6 +160,21 @@ function vibrate(ms) { try { navigator.vibrate && navigator.vibrate(ms || 12); }
 function todayLocal() { // data local, não UTC (correção Claude)
   const d = new Date();
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+/* v76: poesia de dia futuro nunca aparece fora do cartão (feed/busca/perfil). */
+function poesiaFutura(i) {
+  const m = /^poesia-(\d{4}-\d{2}-\d{2})$/.exec(String((i && i.id) || ""));
+  return !!m && m[1] > todayLocal();
+}
+/* v76: conserta texto gravado com codificação dupla (ex.: "ÃMU" -> "AMU" com acento). */
+function fixMojibake(t) {
+  const s0 = String(t || "");
+  if (!/[ÃÂ]/.test(s0)) return s0;
+  try {
+    const bytes = Uint8Array.from([...s0].map((c) => c.charCodeAt(0) & 0xff));
+    const fixed = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return fixed.includes("\uFFFD") ? s0 : fixed;
+  } catch (e) { return s0; }
 }
 let snackTimer = null;
 function snackbar(msg, ms) {
@@ -319,7 +347,12 @@ function mediaThumbSrc(item) {
    Firestore só aceita tipo/subtipo, e "audio/webm;codecs=opus" era
    recusado e travava a fila. Vale para o campo mime e para o
    mediatype do dataUrl. */
-function cleanMime(m) { return String(m || "").split(";")[0].trim().toLowerCase(); }
+function cleanMime(m) {
+  const base = String(m || "").split(";")[0].trim().toLowerCase();
+  const syn = { "audio/mp3": "audio/mpeg", "audio/x-m4a": "audio/mp4", "audio/m4a": "audio/mp4",
+    "image/jpg": "image/jpeg", "image/pjpeg": "image/jpeg", "application/x-pdf": "application/pdf", "text/x-markdown": "text/markdown" };
+  return syn[base] || base;
+}
 function cleanDataUrlMime(u) {
   if (typeof u !== "string") return u;
   return u.replace(/^data:([^;,]+);[^,]*;base64,/, "data:$1;base64,")
@@ -564,7 +597,7 @@ async function converterVideo(file, info, onProgress, ctrl) {
       ac.createMediaElementSource(v).connect(dest); // NÃO conecta em ac.destination
       dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
       if (ac.state === "suspended") await ac.resume().catch(() => {});
-    } catch (e) { v.muted = true; /* sem Web Audio: sai sem som, mas não toca alto */ }
+    } catch (e) { v.muted = true; ctrl.semSom = true; /* v76: avisa, nunca perde som em silêncio */ }
     try { if (navigator.wakeLock) lock = await navigator.wakeLock.request("screen"); } catch (e) {}
     const partes = []; let bytes = 0;
     rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: videoBps, audioBitsPerSecond: audioBps });
@@ -602,7 +635,7 @@ async function converterVideo(file, info, onProgress, ctrl) {
     const blob = new Blob(partes, { type: cleanMime(mime) });
     if (!blob.size) throw erroLocal("local/video-convert", "conversão vazia");
     if (blob.size > VIDEO_MAX_BYTES) throw erroLocal("local/video-big", "vídeo convertido passou do limite");
-    return { blob, mime: cleanMime(mime), converted: true };
+    return { blob, mime: cleanMime(mime), converted: true, semSom: !!ctrl.semSom };
   } finally {
     try { if (v.cancelVideoFrameCallback) v.cancelVideoFrameCallback(raf); else cancelAnimationFrame(raf); } catch (e) {}
     try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) {}
@@ -613,9 +646,20 @@ async function converterVideo(file, info, onProgress, ctrl) {
   }
 }
 /* Original quando dá (qualidade máxima); senão converte. */
+async function videoTemLocalizacao(file) {
+  try {
+    const buf = new Uint8Array(await file.slice(0, Math.min(file.size, 2 * 1024 * 1024)).arrayBuffer());
+    const txt = new TextDecoder("latin1").decode(buf);
+    return /\u00a9xyz|com\.apple\.quicktime\.location|GPSLatitude|GPSLongitude/.test(txt);
+  } catch (e) { return false; }
+}
 async function prepararVideo(file, info, onProgress, ctrl) {
-  if (videoPassaDireto(file, info)) return { blob: file, mime: cleanMime(file.type), converted: false };
-  return converterVideo(file, info, onProgress, ctrl || {});
+  /* v76: original com localização embutida é convertido (metadados fora). */
+  if (videoPassaDireto(file, info) && !(await videoTemLocalizacao(file)))
+    return { blob: file, mime: cleanMime(file.type), converted: false };
+  const prep = await converterVideo(file, info, onProgress, ctrl || {});
+  if (prep.semSom) snackbar("⚠️ Este aparelho converteu o vídeo sem som. Confira antes de publicar.", 8000);
+  return prep;
 }
 /* Campos do item de vídeo (manifesto + blob local, que não sincroniza). */
 function videoCampos(prep, info) {
@@ -683,6 +727,31 @@ const vidIO = typeof IntersectionObserver === "function" ? new IntersectionObser
     if (e.intersectionRatio < 0.3) { const v = e.target.querySelector("video"); if (v && !v.paused) v.pause(); }
   });
 }, { threshold: [0, 0.3] }) : null;
+/* v76: dois toques robusto — registro global por alvo sobrevive a
+   re-render entre os toques (causa do lightbox abrir sem curtir no uso
+   real), janela 450ms, dblclick do navegador e teclado imediato. */
+const tapRegistry = new Map();
+function bindDoubleTap(el, key, onSingle, onDouble) {
+  el.addEventListener("click", (e) => {
+    if (!e.detail) { onSingle && onSingle(e); return; }
+    const now = Date.now();
+    const prev = tapRegistry.get(key);
+    if (prev && now - prev.at < 450) {
+      clearTimeout(prev.timer); tapRegistry.delete(key);
+      onDouble && onDouble(e);
+    } else {
+      if (prev) clearTimeout(prev.timer);
+      const timer = setTimeout(() => { tapRegistry.delete(key); if (el.isConnected) onSingle && onSingle(e); }, 460);
+      tapRegistry.set(key, { at: now, timer });
+    }
+  });
+  el.addEventListener("dblclick", (e) => {
+    e.preventDefault();
+    const prev = tapRegistry.get(key);
+    if (prev) { clearTimeout(prev.timer); tapRegistry.delete(key); }
+    onDouble && onDouble(e);
+  });
+}
 function videoBox(p, likePost) {
   const box = document.createElement("div"); box.className = "video-box";
   const poster = document.createElement("img"); poster.className = "video-poster";
@@ -699,19 +768,10 @@ function videoBox(p, likePost) {
   box.append(poster, play, dur, st, burst);
   /* v75: um toque toca/pausa (espera 330ms), dois toques curte igual
      Instagram sem pausar; teclado (detail 0) age na hora. */
-  let lastTap = 0, tapTimer = null;
-  box.addEventListener("click", (e) => {
-    e.stopPropagation();
-    if (!e.detail) { clearTimeout(tapTimer); tapTimer = null; lastTap = 0; toggleBoxVideo(box, p); return; }
-    const now = Date.now();
-    if (now - lastTap < 320) {
-      clearTimeout(tapTimer); tapTimer = null; lastTap = 0;
-      doubleTapLike(likePost || p, burst);
-    } else {
-      lastTap = now; clearTimeout(tapTimer);
-      tapTimer = setTimeout(() => { tapTimer = null; if (box.isConnected) toggleBoxVideo(box, p); }, 330);
-    }
-  });
+  box.addEventListener("click", (e) => e.stopPropagation());
+  bindDoubleTap(box, "video-" + p.id,
+    () => toggleBoxVideo(box, p),
+    () => doubleTapLike(likePost || p, burst));
   return box;
 }
 async function toggleBoxVideo(box, p) {
@@ -763,14 +823,14 @@ function semAcento(t) {
 }
 function timelineItems() {
   return items
-    .filter((i) => !i.deleted && !i.archived && !isStory(i) && !["chat","like","comment","profile","reaction"].includes(i.type))
+    .filter((i) => !i.deleted && !i.archived && !isStory(i) && !poesiaFutura(i) && !["chat","like","comment","profile","reaction"].includes(i.type))
     .filter((i) => {
       /* v57: a busca só filtra a aba Buscar (antes o feed da Home
          continuava filtrado depois de voltar) e ignora acentos */
       if (!search || view !== "search") return true;
-      return semAcento((i.caption || "") + " " + (i.text || "") + " " + (i.place || "") + " " + (i.author || "") +
-        (i.mediaType === "video" ? " video" : "")) // v70: buscar "vídeo" acha os vídeos
-        .includes(semAcento(search));
+      const hay = semAcento((i.caption || "") + " " + (i.text || "") + " " + (i.place || "") + " " + (i.author || "") +
+        " " + (i.date || "") + " " + fmtDate(i.date) + (i.mediaType === "video" ? " video" : ""));
+      return semAcento(search).split(/\s+/).filter(Boolean).every((tok) => hay.includes(tok));
     })
     .sort((a, b) => (!!b.pinned - !!a.pinned) || (b.pinnedAt || 0) - (a.pinnedAt || 0) ||
       (b.date || "").localeCompare(a.date || "") || (b.createdAt || 0) - (a.createdAt || 0));
@@ -788,10 +848,28 @@ function timeAgo(ts, date) {
   if (mins < 1440) return "há " + Math.round(mins / 60) + "h";
   return fmtDate(date) || ("há " + Math.round(mins / 1440) + "d");
 }
-const likesFor = (id) => items.filter((i) => i.type === "like" && i.targetId === id && !i.deleted);
+/* v76: curtida tem identidade (autor+alvo); duplicatas antigas contam uma vez. */
+const likesFor = (id) => {
+  const byAuthor = new Map();
+  for (const i of items) {
+    if (i.type !== "like" || i.targetId !== id || i.deleted) continue;
+    const prev = byAuthor.get(i.author);
+    if (!prev || (i.updatedAt || 0) > (prev.updatedAt || 0)) byAuthor.set(i.author, i);
+  }
+  return [...byAuthor.values()];
+};
 /* v60: desempate por id → dois aparelhos ordenam igual no mesmo milissegundo. */
-const commentsFor = (id) => items.filter((i) => i.type === "comment" && i.targetId === id && !i.deleted)
-  .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || String(a.id).localeCompare(String(b.id)));
+/* v76: comentários do carrossel valem para o post inteiro, não só p/ o 1º slide. */
+function commentTargetIds(id) {
+  const post = items.find((i) => i.id === id);
+  if (!post || !post.carouselId) return [id];
+  return items.filter((i) => i.carouselId === post.carouselId).map((i) => i.id);
+}
+const commentsFor = (id) => {
+  const ids = new Set(commentTargetIds(id));
+  return items.filter((i) => i.type === "comment" && ids.has(i.targetId) && !i.deleted)
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || String(a.id).localeCompare(String(b.id)));
+};
 /* v60: reações a comentários. Lista fechada e fonte única (seletor e validador). */
 const REACTION_EMOJIS = ["\u2764\uFE0F", "\u{1F33B}", "\u{1F602}", "\u{1F62E}", "\u{1F622}", "\u{1F44F}"];
 const REACTION_LABELS = {
@@ -860,13 +938,40 @@ function liveReactions(map, commentId) {
   return [...byAuthor.values()].filter((r) => !r.deleted && REACTION_EMOJIS.includes(normEmoji(r.emoji)))
     .map((r) => ({ ...r, emoji: normEmoji(r.emoji) }));
 }
+function favSet(i) {
+  if (typeof i.favBy === "string" && i.favBy) return new Set(i.favBy.split(",").filter(Boolean));
+  return new Set(i.favorite && profile.role ? [profile.role] : []);
+}
+function isFav(i, who) { return favSet(i).has(who || profile.role); }
+async function toggleFav(p) {
+  const who = profile.role; if (!who) return false;
+  const next = !isFav(p, who);
+  for (const it of groupOf(p)) {
+    const set = favSet(it);
+    if (next) set.add(who); else set.delete(who);
+    it.favBy = [...set].join(","); it.favorite = set.size > 0;
+    it.updatedAt = Date.now(); it.pendingSync = true;
+    await idbPut(it);
+  }
+  render();
+  if (window.GaleriaSync) GaleriaSync.flush();
+  return next;
+}
 const myLike = (id) => likesFor(id).find((i) => i.author === profile.role);
 async function toggleLike(post, onlyAdd) {
   if (!authorized || !profile.role) return;
   const existing = myLike(post.id);
-  if (existing && !onlyAdd) { existing.deleted = true; await touchItem(existing); return; }
+  if (existing && !onlyAdd) {
+    for (const dup of items.filter((i) => i.type === "like" && i.targetId === post.id && i.author === profile.role && !i.deleted)) {
+      dup.deleted = true; await touchItem(dup);
+    }
+    return;
+  }
   if (existing) return;
-  const item = { ...baseItem("like"), targetId: post.id, author: profile.role };
+  const likeId = /^[A-Za-z0-9_-]{1,80}$/.test(post.id) ? "like-" + post.id + "-" + profile.role : uid();
+  const revive = items.find((i) => i.id === likeId);
+  if (revive) { revive.deleted = false; revive.targetId = post.id; revive.author = profile.role; await touchItem(revive); notifyPartnerEmail("like"); return; }
+  const item = { ...baseItem("like"), id: likeId, targetId: post.id, author: profile.role };
   items.push(item); await idbPut(item); render();
   if (window.GaleriaSync) GaleriaSync.flush();
   notifyPartnerEmail("like");
@@ -892,10 +997,10 @@ function doubleTapLike(post, burst) {
 /* v60: comentário (topo) ou resposta (reply = {parentId, replyAuthor}).
    Um nível só: responder a uma resposta grava a raiz em parentId. */
 async function addComment(post, text, reply) {
-  if (!authorized || !profile.role) return;
-  if (!post || post.deleted || post.commentsOff) return;
+  if (!authorized || !profile.role) return false;
+  if (!post || post.deleted || post.commentsOff) return false;
   const body = String(text || "").trim().slice(0, 300);
-  if (!body) return;
+  if (!body) return false;
   let parentId = "", replyAuthor = "";
   if (reply && typeof reply.parentId === "string" && reply.parentId) {
     const thread = commentThreads(commentsFor(post.id));
@@ -911,9 +1016,16 @@ async function addComment(post, text, reply) {
   }
   const item = { ...baseItem("comment"), targetId: post.id, text: body, author: profile.role,
     parentId, replyAuthor: parentId && PAIR_ROLES.includes(replyAuthor) ? replyAuthor : "" };
-  items.push(item); await idbPut(item); render();
+  items.push(item);
+  try { await idbPut(item); } catch (e) {
+    items = items.filter((i) => i.id !== item.id);
+    snackbar("⚠️ Não consegui guardar o comentário. Seu texto ficou no campo — tente de novo.");
+    return false;
+  }
+  render();
   if (window.GaleriaSync) GaleriaSync.flush();
   notifyPartnerEmail("comment");
+  return true;
 }
 /* Reação: uma por pessoa por comentário. Mesmo emoji remove (deleted, emoji
    vazio); outro emoji troca; reagir de novo revive o MESMO documento (id
@@ -973,7 +1085,7 @@ function avatarEl(author, big) {
 function openProfileOf(author) {
   profileWho = author; profileTab = "grid";
   closeChat(true); closeNotif(true);
-  setView("profile"); window.scrollTo({ top: 0, behavior: "smooth" });
+  setView("profile"); window.scrollTo({ top: 0, behavior: "auto" });
 }
 function postHead(p) {
   const head = document.createElement("div"); head.className = "post-head";
@@ -1010,15 +1122,18 @@ function postActions(p) {
   const likeBtn = document.createElement("button"); likeBtn.type = "button";
   likeBtn.className = "action-btn" + (liked ? " liked" : "");
   likeBtn.textContent = (liked ? "🌻" : "🤍") + (likes && !p.hideLikes ? " " + likes : "");
-  likeBtn.setAttribute("aria-label", "Curtir");
+  likeBtn.setAttribute("aria-label", liked ? "Descurtir" : "Curtir");
+  likeBtn.setAttribute("aria-pressed", String(liked));
   likeBtn.addEventListener("click", () => { vibrate(10); toggleLike(p); });
   const comBtn = document.createElement("button"); comBtn.type = "button"; comBtn.className = "action-btn";
   comBtn.textContent = "💬" + (comments.length && !p.commentsOff ? " " + comments.length : "");
   comBtn.setAttribute("aria-label", "Comentar");
   const favBtn = document.createElement("button"); favBtn.type = "button";
-  favBtn.className = "action-btn fav" + (p.favorite ? " liked" : "");
-  favBtn.textContent = p.favorite ? "⭐" : "☆"; favBtn.setAttribute("aria-label", "Favoritar");
-  favBtn.addEventListener("click", async () => { await toggleGroupFlag(p, "favorite", !p.favorite); });
+  favBtn.className = "action-btn fav" + (isFav(p) ? " liked" : "");
+  favBtn.textContent = isFav(p) ? "⭐" : "☆";
+  favBtn.setAttribute("aria-label", isFav(p) ? "Remover dos seus salvos" : "Salvar para você");
+  favBtn.setAttribute("aria-pressed", String(isFav(p)));
+  favBtn.addEventListener("click", async () => { await toggleFav(p); });
   bar.append(likeBtn, comBtn, favBtn); wrap.appendChild(bar);
   const seloLike = syncRetryBadge(likesFor(p.id).filter((i) => i.author === profile.role));
   if (seloLike) wrap.appendChild(seloLike);
@@ -1037,7 +1152,19 @@ function postActions(p) {
   }
   const reacts = reactionMap();
   const list = document.createElement("ul"); list.className = "comment-list";
-  commentThreads(comments).forEach(({ top, replies }) => {
+  const threadsAll = commentThreads(comments);
+  const expanded = window._commentsExpanded && window._commentsExpanded.has(p.id);
+  const threadsShown = (expanded || threadsAll.length <= 6) ? threadsAll : threadsAll.slice(-3);
+  if (!expanded && threadsAll.length > 6) {
+    const more = document.createElement("button"); more.type = "button"; more.className = "comments-more";
+    more.textContent = "Ver todos os " + comments.length + " comentários";
+    more.addEventListener("click", () => {
+      window._commentsExpanded = window._commentsExpanded || new Set();
+      window._commentsExpanded.add(p.id); renderNow();
+    });
+    wrap.appendChild(more);
+  }
+  threadsShown.forEach(({ top, replies }) => {
     list.appendChild(commentRow(p, top, top.id, false, reacts));
     if (replies.length) {
       const sub = document.createElement("ul"); sub.className = "comment-replies";
@@ -1060,9 +1187,8 @@ function postActions(p) {
     /* snapshot síncrono: duplo toque não anexa duas vezes */
     const reply = commentReplyTo && commentReplyTo.postId === post.id
       ? { parentId: commentReplyTo.parentId, replyAuthor: commentReplyTo.replyAuthor } : null;
-    commentReplyTo = null; input.value = "";
-    syncReplyChip(form, post);
-    await addComment(post, text, reply);
+    const ok = await addComment(post, text, reply);
+    if (ok) { commentReplyTo = null; input.value = ""; syncReplyChip(form, post); }
   });
   input.addEventListener("keydown", (e) => {
     const f = input.form;
@@ -1155,6 +1281,28 @@ function commentRow(p, c, rootId, isReply, reacts) {
     rb.dataset.focusKey = "reply|" + c.id;
     rb.addEventListener("click", (e) => startCommentReply(e.currentTarget, p, c, rootId));
     meta.appendChild(rb);
+    if (c.author === profile.role) {
+      const eb = document.createElement("button"); eb.type = "button";
+      eb.className = "comment-act"; eb.textContent = "Editar";
+      eb.setAttribute("aria-label", "Editar seu comentário");
+      eb.addEventListener("click", async () => {
+        const novo = prompt("Editar comentário:", c.text || "");
+        if (novo === null || !novo.trim()) return;
+        c.text = novo.trim().slice(0, 1000); c.updatedAt = Date.now(); c.pendingSync = true;
+        await idbPut(c); render();
+        if (window.GaleriaSync) GaleriaSync.flush();
+      });
+      const db = document.createElement("button"); db.type = "button";
+      db.className = "comment-act"; db.textContent = "Apagar";
+      db.setAttribute("aria-label", "Apagar seu comentário");
+      db.addEventListener("click", async () => {
+        if (!confirm("Apagar seu comentário?")) return;
+        c.deleted = true; c.text = ""; c.updatedAt = Date.now(); c.pendingSync = true;
+        await idbPut(c); render();
+        if (window.GaleriaSync) GaleriaSync.flush();
+      });
+      meta.append(eb, db);
+    }
   }
   const mine = reacts ? liveReactions(reacts, c.id) : [];
   const myR = mine.find((r) => r.author === profile.role);
@@ -1561,15 +1709,27 @@ function renderNow() {
   $("profileView").hidden = !isProfile;
   $("gallery").hidden = isProfile;
   document.querySelector(".stories-wrap").hidden = view !== "home";
-  const showcaseEl = document.querySelector(".showcase"); if (showcaseEl) showcaseEl.hidden = view !== "home";
+  const showcaseEl = document.querySelector(".showcase");
+  if (showcaseEl) {
+    let seenToday = false;
+    try { seenToday = localStorage.getItem("galeria-showcase-dia") === todayLocal(); } catch (e) {}
+    showcaseEl.hidden = view !== "home" || seenToday;
+  }
   document.querySelector(".search-row").hidden = view !== "search";
   const list = timelineItems();
   const gallery = $("gallery");
   const mode = view === "search" ? "search-grid" : "feed";
   if (gallery.className !== mode) gallery.className = mode;
   $("emptyState").hidden = isProfile || list.length > 0;
-  if (!list.length) $("emptyState").querySelector("h2").textContent =
-    view === "search" ? "Nada encontrado" : "Nada por aqui ainda";
+  if (!list.length) {
+    $("emptyState").querySelector("h2").textContent =
+      view === "search" ? "Nada encontrado para essa busca" : "Nada por aqui ainda";
+    const note = $("emptyState").querySelector(".empty-note");
+    if (note) note.textContent = view === "search"
+      ? "Tente outra palavra ou limpe a busca para ver tudo de novo."
+      : "Sem internet? Pode publicar do mesmo jeito — fica guardado neste aparelho.";
+  }
+  const sc = $("searchClear"); if (sc) sc.hidden = !(view === "search" && search);
   const idx = feedIndex(), keep = new Set();
   const existing = new Map([...gallery.children].map((el) => [el.dataset.key, el]));
   const flipFirst = new Map(), flipReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1748,18 +1908,9 @@ function postCard(p) {
     memWatch(img); // v67: foto cheia, solta o bitmap quando longe
     const burst = likeBurstEl();
     media.append(img, burst);
-    let lastTap = 0, tapTimer = null;
-    media.addEventListener("click", () => {
-      const now = Date.now();
-      if (now - lastTap < 320) {
-        clearTimeout(tapTimer); lastTap = 0;
-        doubleTapLike(p, burst);
-      } else {
-        lastTap = now;
-        clearTimeout(tapTimer);
-        tapTimer = setTimeout(() => { tapTimer = null; if (media.isConnected) openLightbox(p.id); }, 330);
-      }
-    });
+    bindDoubleTap(media, "foto-" + p.id,
+      () => openLightbox(p.id),
+      () => doubleTapLike(p, burst));
     card.appendChild(media);
   }
   const seloSync = syncRetryBadge(p._slides || [p]);
@@ -1781,7 +1932,8 @@ function renderStories() {
     const latest = theirs[theirs.length - 1];
     const b = document.createElement("button"); b.type = "button"; b.className = "story-bubble";
     const ring = document.createElement("span");
-    ring.className = "story-ring" + (!latest || theirs.every((s) => seen.includes(s.id)) ? " seen" : "");
+    ring.className = "story-ring" + (!latest ? " no-story" : theirs.every((s) => seen.includes(s.id)) ? " seen" : "");
+    b.setAttribute("aria-label", theirs.length ? "Ver story de " + author : mine ? "Adicionar story" : "Ver perfil de " + author);
     if (latest && latest.mediaType === "video" && !latest.thumb) {
       // story em vídeo não tem miniatura: <img> com blob de vídeo ficava quebrado
       const v = document.createElement("video");
@@ -1828,11 +1980,13 @@ function renderProfile() {
   $("viewLenara").classList.toggle("active", who === "Lenara");
   $("viewVitor").setAttribute("aria-selected", String(who === "Vitor"));
   $("viewLenara").setAttribute("aria-selected", String(who === "Lenara"));
-  const mineAll = items.filter((i) => !i.deleted && i.author === who && !["chat","like","comment","story","profile","reaction"].includes(i.type));
+  const mineAll = items.filter((i) => !i.deleted && i.author === who && !poesiaFutura(i) && !["chat","like","comment","story","profile","reaction"].includes(i.type));
   const mine = mineAll.filter((i) => !i.archived);
   $("countPosts").textContent = groupCarousel(mine).length;
-  $("countTexts").textContent = mine.filter((i) => i.type === "text").length;
-  $("countFavs").textContent = mine.filter((i) => i.favorite).length;
+  const nTexts = mine.filter((i) => i.type === "text" && !poesiaFutura(i)).length;
+  $("countTexts").textContent = nTexts;
+  const textsLabel = $("countTextsLabel"); if (textsLabel) textsLabel.textContent = nTexts === 1 ? "texto" : "textos";
+  $("countFavs").textContent = groupCarousel(mine.filter((i) => isFav(i, profileWho) && !i.archived)).length;
   const mineIds = new Set(mine.map((p) => p.id));
   $("countLikes").textContent = items.filter((i) => i.type === "like" && !i.deleted && mineIds.has(i.targetId)).length;
   document.querySelectorAll("[data-ptab]").forEach((b) => {
@@ -1840,10 +1994,10 @@ function renderProfile() {
     b.classList.toggle("active", on); b.setAttribute("aria-selected", String(on));
   });
   const box = $("profileContent");
-  let list = (profileTab === "archived" ? mineAll.filter((i) => i.archived) : mine)
+  let list = (profileTab === "archived" && who === profile.role ? mineAll.filter((i) => i.archived) : mine)
     .slice().sort((a, b) => (!!b.pinned - !!a.pinned) || (b.createdAt || 0) - (a.createdAt || 0));
   if (profileTab === "texts") list = list.filter((i) => i.type === "text");
-  if (profileTab === "favs") list = list.filter((i) => i.favorite);
+  if (profileTab === "favs") list = list.filter((i) => isFav(i, profileWho) && !i.archived);
   list = groupCarousel(list);
   renderIgProfile(who, mine);
   /* só recria a grade se algo visível nela mudou (preserva rolagem) */
@@ -2342,6 +2496,7 @@ function closeLightbox(fromPop) {
   if (op && op.isConnected && op.focus) { try { op.focus({ preventScroll: true }); } catch (e) {} }
 }
 function showLightbox() {
+  if (window.__lbResetZoom) window.__lbResetZoom();
   const p = lightboxList[lightboxIndex];
   if (!p) { closeLightbox(); return; }
   const img = $("lbImg");
@@ -2388,7 +2543,11 @@ function showLightbox() {
   small.appendChild(document.createTextNode(
     [fmtDate(p.date), p.author ? "por " + p.author : ""].filter(Boolean).join(" · ")));
   cap.appendChild(small);
-  $("lbFav").textContent = p.favorite ? "⭐ Favoritada" : "⭐ Favoritar";
+  $("lbFav").textContent = isFav(p) ? "⭐ Salva para você" : "☆ Salvar";
+  $("lbFav").setAttribute("aria-pressed", String(isFav(p)));
+  const lbc = $("lbCounter"); if (lbc) lbc.textContent = (lightboxIndex + 1) + "/" + lightboxList.length;
+  const lbd = $("lbDelete"); if (lbd) lbd.hidden = p.author !== profile.role;
+  const lbe = $("lbEdit"); if (lbe) lbe.hidden = p.author !== profile.role;
   $("lbPrev").style.visibility = lightboxIndex > 0 ? "visible" : "hidden";
   $("lbNext").style.visibility = lightboxIndex < lightboxList.length - 1 ? "visible" : "hidden";
 }
@@ -2474,6 +2633,9 @@ function showStory() {
     seg.appendChild(fill); prog.appendChild(seg);
   });
   $("storyAuthor").textContent = "🌻 " + (s.author || "");
+  $("storyDelete").hidden = s.author !== profile.role;
+  const sl = $("storyLike");
+  if (sl) { const liked = !!myLike(s.id); sl.textContent = liked ? "🌻" : "🤍"; sl.setAttribute("aria-pressed", String(liked)); }
   const mins = Math.max(0, Math.round((Date.now() - (s.createdAt || Date.now())) / 60000));
   $("storyTime").textContent = mins < 60 ? "há " + mins + " min" : "há " + Math.round(mins / 60) + "h";
   $("storyCaptionView").textContent = s.caption || "";
@@ -3147,7 +3309,7 @@ async function importarPayload(payload, opcoes) {
       readBy: Array.isArray(r.readBy) ? [...new Set(r.readBy.filter((x) => PAIR_ROLES.includes(x)))] : [],
       seenAt: importNum(r.seenAt, 1e14) || 0,
       createdAt,
-      pendingSync: true, updatedAt: importNum(r.updatedAt, 1e14) || createdAt,
+      pendingSync: true, updatedAt: Math.min(importNum(r.updatedAt, 1e14) || createdAt, Date.now()),
     };
     if (type === "profile" && !item.dataUrl) item.dataUrl = item.thumb;
     if (type === "story") item.expiresAt = importNum(r.expiresAt, 1e14) || 0;
@@ -3171,8 +3333,7 @@ function purgeExpiredStories() {
   let changed = false;
   const comSync = !!(window.GaleriaSync && GaleriaSync.configured);
   items = items.filter((i) => {
-    if (isStory(i) && (i.expiresAt || 0) <= now && i.mediaType === "video" && comSync && i.author === profile.role &&
-        (i.videoChunks || i.videoUploaded) && (!i.deleted || i.pendingSync)) {
+    if (isStory(i) && (i.expiresAt || 0) <= now && comSync && (!i.deleted || i.pendingSync)) {
       /* v70: story de vídeo expirado vira tombstone na fila — o sync apaga
          os chunks na nuvem. Fica escondido (deleted) até a nuvem confirmar. */
       soltarObjUrl(i);
@@ -3192,7 +3353,7 @@ function purgeExpiredStories() {
     return true;
   });
   if (changed) render();
-  if (changed && comSync && items.some((i) => i.deleted && i.pendingSync && i.mediaType === "video"))
+  if (changed && comSync && items.some((i) => i.deleted && i.pendingSync))
     setTimeout(() => { try { GaleriaSync.flush(); } catch (e) {} }, 0);
 }
 
@@ -3783,7 +3944,12 @@ async function startRecording() {
   };
   rec.onstop = finishRecording;
   recStart = Date.now();
-  rec.start(250);
+  try { rec.start(250); } catch (e) {
+    stream.getTracks().forEach((t) => t.stop());
+    rec = null; recStream = null; recBar(false);
+    snackbar("⚠️ Não consegui começar a gravação. Toque no 🎤 de novo.");
+    return;
+  }
   $("chatRecPlay").hidden = true; $("chatRecSend").hidden = true; $("chatRecStop").hidden = false;
   $("chatRecDot").hidden = false;
   recBar(true); vibrate(15);
@@ -3904,8 +4070,9 @@ function onAuth(email, ok) {
     clearTimeout(authBackupTimer);
     /* v59: gate não é só CSS — conteúdo sai do DOM ao travar. */
     limparShowcaseFotos();
-    ["gallery","chatMessages","notifList","profileContent","storiesRow","searchGrid"].forEach((id) => { const el = $(id); if (el) el.innerHTML = ""; });
-    ["chatPanel","lightbox","storyViewer","notifPanel","profileSheet","publishSheet","postMenuSheet"].forEach((id) => { const el = $(id); if (el) el.hidden = true; });
+    ["gallery","chatMessages","notifList","profileContent","storiesRow","searchGrid","poesiaCard","storyBar","storyMedia","lbCaption","cfgActivity","igHighlights"].forEach((id) => { const el = $(id); if (el) el.innerHTML = ""; });
+    ["chatPanel","lightbox","storyViewer","notifPanel","profileSheet","publishSheet","postMenuSheet","cfgPanel","mapSheet","cropSheet","backupSheet","chatPhotoViewer"].forEach((id) => { const el = $(id); if (el) el.hidden = true; });
+    ["lbImg","storyMedia"].forEach((id) => { const el = $(id); if (el && el.removeAttribute) el.removeAttribute("src"); });
     if (profile.role) { profile.role = null; saveProfile().catch(() => {}); }
     try { localStorage.removeItem("galeria-perfil"); } catch (e) {}
     const pc = $("profileCurrent");
@@ -4026,7 +4193,11 @@ async function applyRemoteCore(remote) {
   if ("emoji" in remote) remote.emoji = REACTION_EMOJIS.includes(normEmoji(remote.emoji)) ? normEmoji(remote.emoji) : "";
   if (remote.deleted) { remote.emoji = ""; remote.parentId = ""; remote.replyAuthor = ""; }
   const local = items.find((i) => i.id === remote.id);
-  if (local && (local.updatedAt || 0) > (remote.updatedAt || 0)) return false;
+  /* v76: relógio adiantado não vence tudo; updatedAt futuro é limitado
+     e tombstone remoto sempre vence edição local não deletada. */
+  if (remote.updatedAt && remote.updatedAt > Date.now() + 86400000) remote = { ...remote, updatedAt: Date.now() };
+  if (local && remote.deleted && !local.deleted) { /* exclusão vence */ }
+  else if (local && (local.updatedAt || 0) > (remote.updatedAt || 0)) return false;
   /* v57: mesmo item, mesma versão e nada novo → não regrava no IndexedDB
      (cada abertura do app recebia TODAS as fotos de novo do snapshot inicial). */
   if (local && !local.pendingSync && remote.updatedAt && local.updatedAt === remote.updatedAt &&
@@ -4086,16 +4257,24 @@ const NOTIF_TYPES = {
 };
 function notifications() {
   if (!profile.role) return [];
-  return items
+  const sorted = items
     .filter((i) => !i.deleted && i.author && i.author !== profile.role &&
-      NOTIF_TYPES[i.type] && (i.type !== "story" || storyAlive(i)))
-    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
-    .slice(0, 60);
+      NOTIF_TYPES[i.type] && (i.type !== "story" || storyAlive(i)) && !poesiaFutura(i))
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0) || String(b.id).localeCompare(String(a.id)));
+  const seenKeys = new Set(), out = [];
+  for (const i of sorted) {
+    const key = (i.type === "like" || i.type === "comment")
+      ? i.type + "|" + i.author + "|" + (i.targetId || "") : i.id;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key); out.push(i);
+    if (out.length >= 60) break;
+  }
+  return out;
 }
 function notifSeenAt() {
   try { return Number(localStorage.getItem("galeria-notif-vistas") || 0); } catch (e) { return 0; }
 }
-function galeriaPrefs() { try { return { bell: true, email: true, dark: false, ...JSON.parse(localStorage.getItem("galeria-prefs") || "{}") }; } catch (e) { return { bell: true, email: true, dark: false }; } }
+function galeriaPrefs() { try { return { bell: true, email: true, dark: false, backupEmail: true, ...JSON.parse(localStorage.getItem("galeria-prefs") || "{}") }; } catch (e) { return { bell: true, email: true, dark: false, backupEmail: true }; } }
 function applyDarkMode(on) {
   if (on) document.documentElement.dataset.theme = "dark";
   else delete document.documentElement.dataset.theme;
@@ -4137,9 +4316,11 @@ function renderNotif() {
     const when = document.createElement("small");
     when.textContent = timeAgo(n.createdAt, n.date);
     body.append(line, when); row.appendChild(body);
-    if ((n.thumb || n.dataUrl) && n.type !== "chat") {
+    const thumbItem = (n.type === "like" || n.type === "comment")
+      ? items.find((i) => i.id === n.targetId) : n;
+    if (thumbItem && (thumbItem.thumb || thumbItem.dataUrl) && n.type !== "chat") {
       const img = document.createElement("img"); img.className = "notif-thumb";
-      img.src = mediaThumbSrc(n); img.alt = ""; row.appendChild(img);
+      img.src = mediaThumbSrc(thumbItem); img.alt = ""; row.appendChild(img);
     }
     row.addEventListener("click", () => {
       closeNotif();
@@ -4500,6 +4681,7 @@ function backupPayload(nivel) {
    90 s e sem rodar offline. */
 let backupEmAndamento = false;
 async function backupAutomatico(email) {
+  if (!galeriaPrefs().backupEmail) return; // v76: toggle nas configurações
   if (backupEmAndamento) return;
   const chave = "galeria-backup-login-" + email;
   try {
@@ -4748,8 +4930,10 @@ function useMyLocation(onDone) {
     /* Privacidade (revisão CEO v51): GPS entra aproximado (~110 m);
        pin exato só colando link/coordenadas do Google Maps. */
     const aprox = (n) => Math.round(n * 1000) / 1000;
-    setPendingLocation(aprox(pos.coords.latitude), aprox(pos.coords.longitude), "");
-    if (onDone) onDone(pendingLocation.lat, pendingLocation.lng);
+    const lat = aprox(pos.coords.latitude), lng = aprox(pos.coords.longitude);
+    /* v76: dentro do mapa, GPS só vira lugar ao confirmar; cancelar não grava. */
+    if (onDone) onDone(lat, lng);
+    else setPendingLocation(lat, lng, "");
     vibrate(15);
   }, () => {
     st.textContent = "Sem permissão de localização. Sem problema: escolha no Google Maps 🗺️";
@@ -4941,6 +5125,15 @@ function bind() {
   $("textInput").addEventListener("input", refreshPublishBtn);
   $("publishBtn").addEventListener("click", publish);
   $("useLocationBtn").addEventListener("click", () => useMyLocation());
+  ["placeInput", "textPlaceInput"].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener("input", () => {
+      if (pendingLocation && el.value.trim() !== (pendingLocation.query || el.value.trim())) {
+        pendingLocation = null; $("clearLocationBtn").hidden = true;
+        $("locationStatus").textContent = "Nome alterado — escolha o lugar no mapa para confirmar o pin.";
+      }
+    });
+  });
   $("clearLocationBtn").addEventListener("click", clearPendingLocation);
   $("openMapBtn").addEventListener("click", openMapPicker);
   $("openMapTextBtn").addEventListener("click", openMapPicker);
@@ -5107,14 +5300,40 @@ function bind() {
   $("searchInput").addEventListener("input", (e) => {
     search = e.target.value.trim().toLowerCase(); render();
   });
+  const searchClearBtn = $("searchClear");
+  if (searchClearBtn) searchClearBtn.addEventListener("click", () => {
+    search = ""; $("searchInput").value = ""; render(); $("searchInput").focus();
+  });
+  const chatInputEl = $("chatInput"), chatSendEl = $("chatSendBtn");
+  if (chatInputEl && chatSendEl) {
+    const syncChatSend = () => { chatSendEl.disabled = !chatInputEl.value.trim(); };
+    chatInputEl.addEventListener("input", syncChatSend); syncChatSend();
+  }
+  const storyLikeBtn = $("storyLike");
+  if (storyLikeBtn) storyLikeBtn.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    const st = storyList[storyIndex]; if (!st) return;
+    await toggleLike(st);
+    const liked = !!myLike(st.id);
+    storyLikeBtn.textContent = liked ? "🌻" : "🤍";
+    storyLikeBtn.setAttribute("aria-pressed", String(liked));
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (!$("lightbox").hidden) closeLightbox();
+    else if (!$("storyViewer").hidden) closeStory();
+    else if (!$("cfgPanel").hidden) closeCfg();
+    else if (!$("notifPanel").hidden) closeNotif();
+    else if (!$("chatPanel").hidden) closeChat();
+    else if (!$("postMenuSheet").hidden) closePostMenu();
+  });
 
   $("lbClose").addEventListener("click", () => closeLightbox());
   $("lbPrev").addEventListener("click", () => { if (lightboxIndex > 0) { lightboxIndex--; showLightbox(); } });
   $("lbNext").addEventListener("click", () => { if (lightboxIndex < lightboxList.length - 1) { lightboxIndex++; showLightbox(); } });
   $("lbFav").addEventListener("click", async () => {
     const p = currentPhoto(); if (!p) return;
-    p.favorite = !p.favorite; vibrate();
-    await touchItem(p); showLightbox();
+    vibrate(); await toggleFav(p); showLightbox();
   });
   $("lbEdit").addEventListener("click", async () => {
     const p = currentPhoto(); if (!p) return;
@@ -5164,7 +5383,7 @@ function bind() {
   }, { passive: true });
   $("lbImg").addEventListener("click", (e) => {
     const now = Date.now();
-    if (now - lastTap < 320) {
+    if (now - lastTap < 450) {
       const atual = currentPhoto();
       doubleTapLike(atual && atual.carouselId ? groupOf(atual)[0] : atual, $("lbBurst"));
       const img = $("lbImg");
@@ -5181,6 +5400,36 @@ function bind() {
       lastTap = 0;
     } else lastTap = now;
   });
+
+  /* v76: pinça amplia de verdade e arrastar move a foto ampliada. */
+  let pinchD = 0, pinchScale = 1, panX = 0, panY = 0, panStart = null;
+  const lbImgEl = $("lbImg");
+  const applyZoom = () => {
+    lbImgEl.style.transform = pinchScale > 1.01
+      ? "translate(" + panX + "px," + panY + "px) scale(" + pinchScale.toFixed(2) + ")" : "";
+    lbImgEl.classList.toggle("zoomed", pinchScale > 1.01);
+  };
+  lb.addEventListener("touchmove", (e) => {
+    if (e.touches.length === 2) {
+      const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY);
+      if (!pinchD) pinchD = d;
+      pinchScale = Math.max(1, Math.min(4, pinchScale * (d / pinchD)));
+      pinchD = d; applyZoom();
+      if (e.cancelable) e.preventDefault();
+    } else if (e.touches.length === 1 && pinchScale > 1.01) {
+      const t = e.touches[0];
+      if (!panStart) panStart = { x: t.clientX - panX, y: t.clientY - panY };
+      panX = t.clientX - panStart.x; panY = t.clientY - panStart.y;
+      applyZoom();
+      if (e.cancelable) e.preventDefault();
+    }
+  }, { passive: false });
+  lb.addEventListener("touchend", () => {
+    pinchD = 0; panStart = null;
+    if (pinchScale <= 1.01) { pinchScale = 1; panX = 0; panY = 0; applyZoom(); }
+  }, { passive: true });
+  window.__lbResetZoom = () => { pinchScale = 1; panX = 0; panY = 0; pinchD = 0; applyZoom(); };
 
   // Story: toque navega, deslizar p/ baixo fecha, segurar pausa
   $("storyClose").addEventListener("click", () => closeStory());
@@ -5239,7 +5488,7 @@ function bind() {
     const x = (e.clientX - r.left) / Math.max(1, r.width);
     if (x < 0.34 || x > 0.66) return;
     const now = Date.now();
-    if (now - storyLastTap < 320) {
+    if (now - storyLastTap < 450) {
       storyLastTap = 0;
       doubleTapLike(storyList[storyIndex], $("storyBurst"));
     } else storyLastTap = now;
@@ -5390,7 +5639,7 @@ function swUserBusy() {
     const open = (id) => { const el = $(id); return !!(el && !el.hidden); };
     if (open("publishSheet") || open("cropSheet") || open("profileSheet") || open("mapSheet")) return true;
     if (open("backupSheet")) return true; // v72: nunca recarregar no meio do backup cifrado
-    if (open("authGate")) return true; // v69: nunca recarregar no meio do login Google
+    if (document.body.classList.contains("locked")) return true; // v76: gate é CSS body.locked, nunca hidden
     const a = document.activeElement;
     if (a && (a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && /^(text|search|email|url|tel|)$/i.test(a.type || ""))) && a.value) return true;
     if (open("chatPanel")) { const t = document.querySelector("#chatPanel textarea, #chatPanel input[type=text]"); if (t && t.value) return true; }
@@ -5730,15 +5979,9 @@ function carouselEl(p) {
     img.width = 1080; img.height = 1350; // reserva 4:5; 1ª foto define --ar do carrossel (v58)
     if (slideIndex === 0) feedAspect(wrap, img);
     img.src = mediaSrc(sl); img.alt = sl.caption || "Foto de Vitor e Lenara";
-    let lastTap = 0, timer = null;
-    img.addEventListener("click", () => {
-      const now = Date.now();
-      if (now - lastTap < 320) {
-        clearTimeout(timer); timer = null; lastTap = 0;
-        doubleTapLike(p, burst);
-      }
-      else { lastTap = now; clearTimeout(timer); timer = setTimeout(() => { timer = null; if (img.isConnected) openLightbox(sl.id); }, 330); }
-    });
+    bindDoubleTap(img, "carrossel-" + sl.id,
+      () => openLightbox(sl.id),
+      () => doubleTapLike(p, burst));
     d.appendChild(img); track.appendChild(d);
   });
   const count = document.createElement("span"); count.className = "carousel-count";
@@ -5790,7 +6033,7 @@ function renderIgProfile(who, mine) {
   const own = who === profile.role;
   const it = profileItem(who);
   const bio = $("igBio");
-  if (bio) bio.textContent = (it && it.bio) || (who === "Lenara" ? "girassóis para o Vitor 🌻" : "girassóis para a Lenara 🌻");
+  if (bio) bio.textContent = fixMojibake(it && it.bio) || (who === "Lenara" ? "girassóis para o Vitor 🌻" : "girassóis para a Lenara 🌻");
   const partner = who === "Lenara" ? "Vitor" : "Lenara";
   const link = $("igPartnerLink");
   if (link) { link.textContent = "com " + partner; link.onclick = () => openProfileOf(partner); }
@@ -5825,7 +6068,7 @@ function renderIgProfile(who, mine) {
   const stories = activeStories().filter((s) => s.author === who);
   if (stories.length) addHl("hoje", mediaThumbSrc(stories[stories.length - 1]), "⭕",
     () => openStory(0, stories), stories[stories.length - 1].mediaType === "video");
-  groupCarousel(mine.filter((i) => i.favorite && i.type !== "text")).slice(0, 8).forEach((p) =>
+  groupCarousel(mine.filter((i) => isFav(i, who) && i.type !== "text")).slice(0, 8).forEach((p) =>
     addHl(p.caption || fmtDate(p.date) || "favorita", mediaThumbSrc(p), "⭐", () => openLightbox(p.id), p.mediaType === "video"));
 }
 async function saveBio() {
@@ -5857,10 +6100,10 @@ function openPostMenu(p) {
   };
   /* v57: estado capturado ANTES de alternar — em post único, p é o
      próprio item e a mensagem saía invertida ("Removido" ao salvar) */
-  const wasFav = !!p.favorite, wasArch = !!p.archived, wasPin = !!p.pinned;
+  const wasFav = isFav(p), wasArch = !!p.archived, wasPin = !!p.pinned;
   row("🔖", wasFav ? "Remover dos salvos" : "Salvar", async () => {
-    await toggleGroupFlag(p, "favorite", !wasFav);
-    snackbar(wasFav ? "Removido dos salvos" : "Salvo 🔖");
+    await toggleFav(p);
+    snackbar(wasFav ? "Removido dos seus salvos" : "Salvo para você 🔖");
   });
   row("↗", "Compartilhar", async () => {
     const text = (p.caption || "Vitor & Lenara 🌻") + (p.place ? " · " + p.place : "");
@@ -5929,11 +6172,13 @@ function closePostMenu(fromPop) {
 /* ---- Configurações e atividade ---- */
 function openCfg() {
   const prefs = galeriaPrefs();
-  $("prefBell").checked = prefs.bell; $("prefEmail").checked = prefs.email; applyDarkMode(prefs.dark);
+  $("prefBell").checked = prefs.bell; $("prefEmail").checked = prefs.email;
+  if ($("prefBackupEmail")) $("prefBackupEmail").checked = prefs.backupEmail !== false;
+  applyDarkMode(prefs.dark);
   const it = profileItem(profile.role);
   $("cfgBioInput").value = (it && it.bio) || "";
   const mine = items.filter((i) => !i.deleted && i.author === profile.role);
-  $("cfgSavedValue").textContent = groupCarousel(mine.filter((i) => i.favorite && !i.archived)).length || "";
+  $("cfgSavedValue").textContent = groupCarousel(mine.filter((i) => isFav(i) && !i.archived)).length || "";
   $("cfgArchivedValue").textContent = groupCarousel(mine.filter((i) => i.archived)).length || "";
   $("cfgPanel").hidden = false;
   history.pushState({ cfg: true }, "");
@@ -5957,6 +6202,27 @@ function renderActivity() {
     row.append(t, when); box.appendChild(row);
   });
 }
+/* v76: sair e apagar deste aparelho — limpa IndexedDB local, caches do
+   app, preferências e inscrição push; não apaga nada da nuvem. */
+async function sairEApagarAparelho() {
+  try { if (window.GaleriaSync && GaleriaSync.unsubscribePush) await GaleriaSync.unsubscribePush(); } catch (e) {}
+  try { if (comSync("logout")) await sairDaConta(); } catch (e) {}
+  try {
+    const db = await openDB(); db.close(); dbPromise = null;
+    await new Promise((res) => { const r = indexedDB.deleteDatabase(DB_NAME);
+      r.onsuccess = r.onerror = r.onblocked = () => res(); });
+  } catch (e) {}
+  try { Object.keys(localStorage).filter((k) => k.startsWith("galeria")).forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+  try {
+    if ("caches" in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter((k) => k.startsWith("galeria-lenara-")).map((k) => caches.delete(k)));
+    }
+  } catch (e) {}
+  items = []; authorized = false; profile.role = null;
+  document.body.classList.add("locked");
+  location.reload();
+}
 function cfgAction(action) {
   const expand = (id) => { const el = $(id); el.hidden = !el.hidden; return el; };
   if (action === "central") { closeCfg(); openProfile(false); }
@@ -5972,6 +6238,10 @@ function cfgAction(action) {
   else if (action === "switch") { if (comSync("switchAccount")) GaleriaSync.switchAccount(); }
   else if (action === "update") {
     if (confirm("Atualizar o app? Você sai da conta e entra de novo. Fotos e textos locais NÃO são apagados.")) updateApp();
+  }
+  else if (action === "logoutErase") {
+    if (!confirm("Sair e apagar deste aparelho? A cópia local, preferências e notificações deste celular serão removidas. O que já sincronizou continua na nuvem e volta no próximo login.")) return;
+    closeCfg(); sairEApagarAparelho();
   }
   else if (action === "logout") {
     const pending = items.filter((i) => i.pendingSync).length;
@@ -6044,12 +6314,14 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   const savePrefs = () => {
     try { localStorage.setItem("galeria-prefs", JSON.stringify({
-      bell: $("prefBell").checked, email: $("prefEmail").checked, dark: $("prefDark").checked })); } catch (e) {}
+      bell: $("prefBell").checked, email: $("prefEmail").checked, dark: $("prefDark").checked,
+      backupEmail: $("prefBackupEmail") ? $("prefBackupEmail").checked : true })); } catch (e) {}
     updateNotifBadge();
     snackbar("Notificações atualizadas 🔔");
   };
   on("prefBell", "change", savePrefs);
   on("prefEmail", "change", savePrefs);
+  on("prefBackupEmail", "change", savePrefs);
   on("prefDark", "change", (e) => {
     const prefs = galeriaPrefs(); prefs.dark = e.target.checked;
     try { localStorage.setItem("galeria-prefs", JSON.stringify(prefs)); } catch (err) {}
@@ -6316,9 +6588,12 @@ document.addEventListener("DOMContentLoaded", () => {
       /* Botao pular: vai direto para o conteudo (stories) */
       if (skip) {
         skip.addEventListener("click", function () {
+          try { localStorage.setItem("galeria-showcase-dia", todayLocal()); } catch (e) {}
+          section.hidden = true;
           var target = document.querySelector(".stories-wrap");
           if (target) {
-            target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+            var y = target.getBoundingClientRect().top + window.scrollY - 84;
+            window.scrollTo({ top: Math.max(0, y), behavior: reduced ? "auto" : "smooth" });
           } else {
             window.scrollTo({ top: section.offsetTop + section.offsetHeight,
               behavior: reduced ? "auto" : "smooth" });
@@ -6884,7 +7159,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=75",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=76",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

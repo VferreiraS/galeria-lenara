@@ -65,10 +65,10 @@
 <script>try{var _p=JSON.parse(localStorage.getItem("galeria-prefs")||"{}");if(_p.dark){document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#050b1d";}}catch(e){}</script>
 <meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
 <title>Vitor &amp; Lenara — Galeria 🌻</title>
-<link rel="manifest" href="../manifest.webmanifest?v=75">
-<link rel="icon" href="../icons/icon.svg?v=75" type="image/svg+xml">
-<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=75">
-<link rel="stylesheet" href="../styles.css?v=75">
+<link rel="manifest" href="../manifest.webmanifest?v=76">
+<link rel="icon" href="../icons/icon.svg?v=76" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=76">
+<link rel="stylesheet" href="../styles.css?v=76">
 </head>
 <body class="locked">
 <canvas id="starlightCanvas" aria-hidden="true"></canvas>
@@ -111,7 +111,7 @@
           <p class="gate-help-note">Atualizar não apaga suas fotos e textos.</p>
         </div>
       </details>
-      <p class="app-version">versão v75</p>
+      <p class="app-version">versão v76</p>
     </div>
   </div>
 </section>
@@ -196,8 +196,9 @@
   <div class="search-row">
     <label class="search-box">
       <span aria-hidden="true">🔍</span>
-      <input id="searchInput" type="search" placeholder="Buscar foto, vídeo, texto ou lugar…" autocomplete="off">
+      <input id="searchInput" type="search" placeholder="Buscar foto, vídeo, texto ou lugar…" autocomplete="off" aria-label="Buscar na galeria">
     </label>
+    <button id="searchClear" class="chip-btn" type="button" hidden>Limpar busca</button>
   </div>
 
 
@@ -224,7 +225,7 @@
     </div>
     <div class="profile-id"><h2 id="profileName">Vitor &amp; Lenara</h2>
       <p id="igBio" class="ig-bio">nossa rede só de vocês dois 🌻</p>
-      <p class="ig-sub">💛 <button id="igPartnerLink" type="button" class="ig-link"></button> · ✍️ <span id="countTexts">0</span> textos</p></div>
+      <p class="ig-sub">💛 <button id="igPartnerLink" type="button" class="ig-link"></button> · ✍️ <span id="countTexts">0</span> <span id="countTextsLabel">textos</span></p></div>
     <button id="igMusicPill" class="ig-music" type="button">🎵 <span id="igMusicName">Som ambiente</span> <span aria-hidden="true">▶</span></button>
     <button id="igSpotifyBtn" class="ig-music" type="button">🎧 Nossa música no Spotify</button>
     <div class="profile-actions ig-actions">
@@ -273,7 +274,7 @@
   <button id="tabProfile" class="nav-item" type="button"><span class="nav-icon" aria-hidden="true">👤</span><span>Perfil</span></button>
 </nav>
 
-<section id="chatPanel" class="chat-panel" hidden aria-label="Chat do casal">
+<section id="chatPanel" role="dialog" aria-modal="true" class="chat-panel" hidden aria-label="Chat do casal">
   <img class="chat-art" data-art="conta" alt="" aria-hidden="true" decoding="async">
   <header class="chat-head"><span id="chatAvatar" class="avatar">🌻</span><div class="chat-title"><strong id="chatName">Lenara</strong><span id="chatStatus">sincronizado entre vocês</span></div>
     <button id="chatClose" type="button" aria-label="Fechar chat">✕</button></header>
@@ -300,7 +301,7 @@
     <button type="button" id="chatAttachBtn" aria-label="Anexar foto, vídeo ou arquivo" aria-expanded="false">＋</button>
     <input id="chatInput" type="text" maxlength="1000" placeholder="Mensagem para o seu amor… 🌻" autocomplete="off">
     <button type="button" id="chatMicBtn" aria-label="Gravar áudio">🎤</button>
-    <button type="submit" aria-label="Enviar mensagem">➤</button>
+    <button type="submit" id="chatSendBtn" aria-label="Enviar mensagem" disabled>➤</button>
   </form>
 </section>
 <section id="chatPhotoViewer" class="chat-photo-viewer" hidden aria-label="Foto ou vídeo do chat ampliado">
@@ -310,13 +311,13 @@
   <p id="chatPhotoCaption"></p>
 </section>
 
-<section id="notifPanel" class="chat-panel notif-panel" hidden aria-label="Notificações">
+<section id="notifPanel" role="dialog" aria-modal="true" class="chat-panel notif-panel" hidden aria-label="Notificações">
   <header class="chat-head"><span aria-hidden="true">🔔</span><div class="chat-title"><strong>Notificações</strong><span>só de vocês dois 🌻</span></div>
     <button id="notifClose" type="button" aria-label="Fechar notificações">✕</button></header>
   <div id="notifList" class="notif-list"></div>
 </section>
 
-<section id="cfgPanel" class="cfg-panel" hidden aria-label="Configurações e atividade">
+<section id="cfgPanel" role="dialog" aria-modal="true" class="cfg-panel" hidden aria-label="Configurações e atividade">
   <header class="cfg-head"><button id="cfgBack" type="button" aria-label="Voltar">‹</button><h2>Configurações e atividade</h2></header>
   <label class="cfg-search"><span aria-hidden="true">🔍</span><input id="cfgSearch" type="search" placeholder="Pesquisar" autocomplete="off"></label>
   <div class="cfg-scroll">
@@ -337,15 +338,16 @@
     <div id="cfgNotif" class="cfg-expand" hidden>
       <label class="cfg-toggle"><span>Sino no app</span><input id="prefBell" type="checkbox" checked></label>
       <label class="cfg-toggle"><span>Aviso por e-mail (máx. 1 a cada 30 min)</span><input id="prefEmail" type="checkbox" checked></label>
+      <label class="cfg-toggle"><span>Backup automático por e-mail ao entrar</span><input id="prefBackupEmail" type="checkbox" checked></label>
       <button class="cfg-row" type="button" id="prefPushBtn" data-search="notificacoes aparelho celular permissao push"><span class="cfg-ico" aria-hidden="true">📲</span><span class="cfg-label">Notificações no aparelho<small id="prefPushState" aria-live="polite">toque para ativar</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
       <button id="prefPushTestBtn" class="google-btn" type="button" hidden>Enviar notificação de teste</button>
       <button id="cfgNotifOpen" class="google-btn" type="button">Ver notificações</button>
     </div>
     <button class="cfg-row" type="button" data-cfg="sound" data-search="som ambiente musica creditos"><span class="cfg-ico" aria-hidden="true">🎵</span><span class="cfg-label">Som ambiente<small>toque no 🎵 do topo para tocar/pausar</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <div id="cfgSound" class="cfg-expand" hidden><p>🎵 Sem barra na tela: o botão 🎵 do topo toca e pausa. Créditos das faixas:</p><div id="ambCredits"></div></div>
-    <button class="cfg-row" type="button" data-cfg="appearance" data-search="modo escuro tema aparencia noite dark"><span class="cfg-ico" aria-hidden="true">🌙</span><span class="cfg-label">Modo escuro</span><span class="cfg-value" id="cfgDarkValue">Desligado</span><span class="cfg-chev" aria-hidden="true">›</span></button>
+    <button class="cfg-row" type="button" data-cfg="appearance" data-search="modo escuro tema aparencia noite dark"><span class="cfg-ico" aria-hidden="true">🌙</span><span class="cfg-label">Tema da galeria</span><span class="cfg-value" id="cfgDarkValue">Desligado</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <div id="cfgAppearance" class="cfg-expand" hidden>
-      <label class="cfg-toggle"><span>🌙 Modo escuro</span><input id="prefDark" type="checkbox"></label>
+      <label class="cfg-toggle"><span>🌙 Tema escuro (cartões e telas)</span><input id="prefDark" type="checkbox"></label>
       <p>Escurece cartões e telas. A escolha fica lembrada neste aparelho.</p>
     </div>
     <button class="cfg-row" type="button" data-cfg="poesia" data-search="poesias lenara"><span class="cfg-ico" aria-hidden="true">💌</span><span class="cfg-label">Poesia do dia</span><span class="cfg-chev" aria-hidden="true">›</span></button>
@@ -356,17 +358,18 @@
     <button class="cfg-row" type="button" data-cfg="switch" data-search="trocar conta outro email"><span class="cfg-ico" aria-hidden="true">⇄</span><span class="cfg-label">Trocar de conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico" aria-hidden="true">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico" aria-hidden="true">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
-    <p class="cfg-version">V&amp;L · versão v75 🌻</p>
+    <button class="cfg-row cfg-danger" type="button" data-cfg="logoutErase" data-search="sair apagar aparelho limpar dados"><span class="cfg-ico" aria-hidden="true">🧹</span><span class="cfg-label">Sair e apagar deste aparelho<small>remove cópia local, preferências e notificações deste celular</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
+    <p class="cfg-version">V&amp;L · versão v76 🌻</p>
   </div>
 </section>
 
-<section id="postMenuSheet" class="sheet pm-sheet" hidden aria-label="Opções da publicação">
+<section id="postMenuSheet" role="dialog" aria-modal="true" class="sheet pm-sheet" hidden aria-label="Opções da publicação">
   <div class="sheet-handle" aria-hidden="true"></div>
   <div id="postMenuList"></div>
   <button id="postMenuCancel" class="ghost-btn" type="button">Cancelar</button>
 </section>
 
-<section id="cropSheet" class="sheet crop-sheet" hidden aria-label="Ajustar foto de perfil">
+<section id="cropSheet" role="dialog" aria-modal="true" class="sheet crop-sheet" hidden aria-label="Ajustar foto de perfil">
   <div class="sheet-handle" aria-hidden="true"></div>
   <h2>Foto de perfil 🌻</h2>
   <p class="pane-note">Arraste a foto e ajuste o zoom. Ela sincroniza para o outro aparelho.</p>
@@ -379,7 +382,7 @@
 <div id="sheetBackdrop" class="backdrop" hidden></div>
 
 <!-- Folha inferior: publicar foto / texto / story -->
-<section id="publishSheet" class="sheet" hidden aria-label="Publicar">
+<section id="publishSheet" role="dialog" aria-modal="true" class="sheet" hidden aria-label="Publicar">
   <div class="sheet-handle" aria-hidden="true"></div>
   <h2>Publicar 🌻</h2>
 
@@ -516,7 +519,7 @@
 </section>
 
 <!-- Folha inferior: perfil deste aparelho + exportar/importar cópia -->
-<section id="profileSheet" class="sheet" hidden aria-label="Perfil deste aparelho">
+<section id="profileSheet" role="dialog" aria-modal="true" class="sheet" hidden aria-label="Perfil deste aparelho">
   <div class="sheet-handle" aria-hidden="true"></div>
   <img class="auth-art" data-art="conta" alt="Girassóis, pintura de Vincent van Gogh" loading="lazy" decoding="async">
   <h2 id="profileTitle">Conta do casal 🌻</h2>
@@ -578,7 +581,7 @@
 </section>
 
 <!-- Foto ampliada -->
-<section id="lightbox" class="lightbox" hidden aria-label="Foto ou vídeo ampliado">
+<section id="lightbox" role="dialog" aria-modal="true" class="lightbox" hidden aria-label="Foto ou vídeo ampliado">
   <button id="lbClose" class="lb-btn lb-close" type="button" aria-label="Fechar">✕</button>
   <button id="lbPrev" class="lb-btn lb-prev" type="button" aria-label="Mídia anterior">‹</button>
   <figure class="lb-figure">
@@ -586,6 +589,7 @@
     <video id="lbVideo" controls playsinline preload="none" hidden aria-label="Vídeo ampliado"></video>
     <figcaption id="lbCaption"></figcaption>
   </figure>
+  <span id="lbCounter" class="lb-counter" aria-live="polite"></span>
   <span id="lbBurst" class="like-burst" aria-hidden="true">❤️</span>
   <button id="lbNext" class="lb-btn lb-next" type="button" aria-label="Mídia seguinte">›</button>
   <div class="lb-actions">
@@ -597,7 +601,7 @@
 </section>
 
 <!-- Story tela cheia -->
-<section id="storyViewer" class="story-viewer" hidden aria-label="Story">
+<section id="storyViewer" role="dialog" aria-modal="true" class="story-viewer" hidden aria-label="Story">
   <div id="storyProgress" class="story-progress"></div>
   <div class="story-head">
     <span id="storyAuthor"></span>
@@ -609,19 +613,20 @@
   <p id="storyCaptionView" class="story-caption-view"></p>
   <button id="storyPrevZone" class="story-zone left" type="button" aria-label="Story anterior"></button>
   <button id="storyNextZone" class="story-zone right" type="button" aria-label="Próximo story"></button>
+  <button id="storyLike" class="story-like" type="button" aria-label="Curtir story" aria-pressed="false">🤍</button>
   <button id="storyDelete" class="story-delete" type="button">🗑️ Apagar story</button>
 </section>
 
 <div id="snackbar" class="snackbar" role="status" hidden></div>
 
-<script src="../vendor/firebase-app-compat.js?v=75"></script>
-<script src="../vendor/firebase-auth-compat.js?v=75"></script>
-<script src="../vendor/firebase-firestore-compat.js?v=75"></script>
-<script src="../firebase-config.js?v=75"></script>
-<script src="../firebase-sync.js?v=75"></script>
-<script src="../camera-fx.js?v=75"></script>
-<script src="../camera.js?v=75"></script>
-<script src="../starlight.js?v=75"></script>
-<script src="../app.js?v=75"></script>
+<script src="../vendor/firebase-app-compat.js?v=76" defer></script>
+<script src="../vendor/firebase-auth-compat.js?v=76" defer></script>
+<script src="../vendor/firebase-firestore-compat.js?v=76" defer></script>
+<script src="../firebase-config.js?v=76" defer></script>
+<script src="../firebase-sync.js?v=76" defer></script>
+<script src="../camera-fx.js?v=76" defer></script>
+<script src="../camera.js?v=76" defer></script>
+<script src="../starlight.js?v=76" defer></script>
+<script src="../app.js?v=76" defer></script>
 </body>
 </html>
