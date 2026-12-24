@@ -6491,6 +6491,9 @@ function openCfg() {
   const mine = items.filter((i) => !i.deleted && !poesiaFutura(i) && i.author === profile.role);
   $("cfgSavedValue").textContent = groupCarousel(mine.filter((i) => isFav(i) && !i.archived)).length || "";
   $("cfgArchivedValue").textContent = groupCarousel(mine.filter((i) => i.archived)).length || "";
+  const impRow = $("cfgImportPoesiasRow");
+  if (impRow) impRow.hidden = profile.role !== "Vitor";
+  if (profile.role !== "Vitor" && $("cfgImportPoesias")) $("cfgImportPoesias").hidden = true;
   $("cfgPanel").hidden = false;
   history.pushState({ cfg: true }, "");
 }
@@ -6534,6 +6537,78 @@ async function sairEApagarAparelho() {
   document.body.classList.add("locked");
   location.reload();
 }
+
+/* v84: importação única das 365 poesias por arquivo, só Vitor logado.
+   Payload nunca vai no deploy: o Vitor escolhe o JSON no aparelho.
+   Create-only idempotente: existente é pulada, nada é apagado. */
+async function importarPoesiasArquivo() {
+  const status = $("cfgPoesiasStatus");
+  const btn = $("cfgPoesiasImportBtn");
+  const input = $("cfgPoesiasFile");
+  const dizer = (t) => { if (status) status.textContent = t; };
+  if (profile.role !== "Vitor") { dizer("Só o Vitor pode importar as poesias."); return; }
+  const file = input && input.files && input.files[0];
+  if (!file) { dizer("Escolha primeiro o arquivo poesias-payload.json 🌻"); return; }
+  if (file.size > 5 * 1024 * 1024) { dizer("Arquivo grande demais para ser o das poesias."); return; }
+  const user = window.firebase && window.firebase.auth && window.firebase.auth().currentUser;
+  if (!user) { dizer("Sessão não encontrada. Entre de novo e tente outra vez."); return; }
+  btn.disabled = true;
+  try {
+    dizer("Lendo o arquivo…");
+    const payload = JSON.parse(await file.text());
+    if (!Array.isArray(payload) || payload.length !== 365) {
+      dizer("Arquivo inválido: esperava 365 poesias, achei " + (Array.isArray(payload) ? payload.length : 0) + ".");
+      return;
+    }
+    const vistos = new Set();
+    const limpos = [];
+    for (const p of payload) {
+      const m = p && typeof p.id === "string" && p.id.match(/^poesia-(\d{4}-\d{2}-\d{2})$/);
+      if (!m || p.type !== "text" || p.date !== m[1] || vistos.has(p.id) ||
+          typeof p.text !== "string" || !p.text || p.text.length > 20000 ||
+          typeof p.caption !== "string" || p.caption.length > 2000 ||
+          p.author !== "Vitor" ||
+          !Number.isFinite(p.createdAt) || !Number.isFinite(p.updatedAt)) {
+        dizer("Arquivo inválido: uma poesia está fora do formato esperado. Nada foi importado.");
+        return;
+      }
+      vistos.add(p.id);
+      limpos.push({ id: p.id, type: "text", author: "Vitor", caption: p.caption,
+        date: p.date, text: p.text, createdAt: p.createdAt, updatedAt: p.updatedAt });
+    }
+    const col = window.firebase.firestore().collection("photos");
+    let criadas = 0, puladas = 0;
+    const erros = [];
+    for (let i = 0; i < limpos.length; i += 100) {
+      const lote = limpos.slice(i, i + 100);
+      dizer("Importando… " + Math.min(i + lote.length, limpos.length) + " de " + limpos.length);
+      const snaps = await Promise.all(lote.map((p) => col.doc(p.id).get()));
+      const batch = window.firebase.firestore().batch();
+      let noBatch = 0;
+      lote.forEach((p, j) => {
+        if (snaps[j].exists) { puladas++; return; }
+        batch.set(col.doc(p.id), p); noBatch++;
+      });
+      if (noBatch) {
+        try { await batch.commit(); criadas += noBatch; }
+        catch (e) { erros.push(String((e && e.code) || e)); }
+      }
+    }
+    const hoje = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Cuiaba", year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(new Date());
+    const deHoje = await col.doc("poesia-" + hoje).get();
+    const resultado = { criadas, puladas, poesiaDeHojeExiste: deHoje.exists };
+    dizer("Pronto 🌻 Criadas: " + criadas + " · Puladas (já existiam): " + puladas +
+      " · Poesia de hoje existe: " + (deHoje.exists ? "sim" : "não") +
+      (erros.length ? " · Erros: " + erros.join(", ") : ""));
+    return resultado;
+  } catch (e) {
+    dizer("Não deu para importar: " + String((e && e.code) || (e && e.message) || e));
+  } finally {
+    btn.disabled = false;
+  }
+}
 function cfgAction(action) {
   const expand = (id) => { const el = $(id); el.hidden = !el.hidden; return el; };
   if (action === "central") { closeCfg(); openProfile(false); }
@@ -6545,6 +6620,7 @@ function cfgAction(action) {
   else if (action === "sound") { const el = $("cfgSound"); if (el) el.hidden = !el.hidden; }
   else if (action === "appearance") expand("cfgAppearance");
   else if (action === "poesia") { closeCfg(); setView("home"); window.scrollTo({ top: 0, behavior: "smooth" }); }
+  else if (action === "importPoesias") { if (profile.role === "Vitor") expand("cfgImportPoesias"); }
   else if (action === "privacy") expand("cfgPrivacy");
   else if (action === "switch") { if (comSync("switchAccount")) GaleriaSync.switchAccount(); }
   else if (action === "update") {
@@ -6569,6 +6645,7 @@ document.addEventListener("DOMContentLoaded", () => {
   on("postMenuCancel", "click", () => closePostMenu());
   on("sheetBackdrop", "click", () => { if (!$("postMenuSheet").hidden) closePostMenu(); });
   on("cfgBioSave", "click", saveBio);
+  on("cfgPoesiasImportBtn", "click", importarPoesiasArquivo);
   on("cfgAvatarBtn", "click", () => $("avatarInput").click());
   on("cfgNotifOpen", "click", () => { closeCfg(); openNotif(); });
   on("igEditBtn", "click", () => { openCfg(); $("cfgEdit").hidden = false; });
@@ -7470,7 +7547,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=83",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=84",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

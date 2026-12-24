@@ -1,4 +1,4 @@
-/* Service worker v83 (v83: poesia futura fora de atividade/configurações; v82: poesias pré-publicadas com listener próprio por id — cartão atualiza sozinho todo dia; v81: logo dourada premium escolhida pelo Vitor — ícones/favicon regenerados; v80: 5 estilos de entrada + efeito líquido; v79: missão 1 dos 20 agentes — Neste dia, skeleton, rolagem nativa, selo/persistência; v78: botão Entrar no gate — app não abre automaticamente; v77: girassóis com parallax do celular no lugar das estrelas; v76: correções missão 20 agentes+navegação real; v75: dois toques curte igual Instagram; v74: login limpo; v73: push real, handlers push/pushsubscriptionchange abaixo; v72: App Check vendor no precache, desligado sem site key; backup cifrado no aparelho; v71 Vercel: vercel.json + escopo dinâmico do "Atualizar app"; v70: vídeo em pedaços pela nuvem; o vídeo em si nunca entra no cache) — landing em / e app em /app/.
+/* Service worker v84 (v84: importação das poesias por arquivo, só Vitor; v83: poesia futura fora de atividade/configurações; v82: poesias pré-publicadas com listener próprio por id — cartão atualiza sozinho todo dia; v81: logo dourada premium escolhida pelo Vitor — ícones/favicon regenerados; v80: 5 estilos de entrada + efeito líquido; v79: missão 1 dos 20 agentes — Neste dia, skeleton, rolagem nativa, selo/persistência; v78: botão Entrar no gate — app não abre automaticamente; v77: girassóis com parallax do celular no lugar das estrelas; v76: correções missão 20 agentes+navegação real; v75: dois toques curte igual Instagram; v74: login limpo; v73: push real, handlers push/pushsubscriptionchange abaixo; v72: App Check vendor no precache, desligado sem site key; backup cifrado no aparelho; v71 Vercel: vercel.json + escopo dinâmico do "Atualizar app"; v70: vídeo em pedaços pela nuvem; o vídeo em si nunca entra no cache) — landing em / e app em /app/.
    - Navegação (HTML): NETWORK-FIRST com limite de 3 s; sem rede usa a cópia
      guardada; sem cópia mostra uma página offline simples (nunca tela branca).
    - JS/CSS/manifest/ícones com "?v=NN": CACHE-FIRST pela URL EXATA (cada
@@ -17,21 +17,21 @@
      chave nova envenenaria o cache-first: uma correção de segurança ficaria
      fora do aparelho até o próximo bump, sem nenhum sinal visível.
    Suba a versão (CACHE e todos os "?v=") a cada publicação. */
-const CACHE = "galeria-lenara-v83";
+const CACHE = "galeria-lenara-v84";
 const ASSETS = [
-  "./", "./index.html", "./landing.css?v=83", "./landing.js?v=83",
+  "./", "./index.html", "./landing.css?v=84", "./landing.js?v=84",
   "./app/", "./app/index.html",
-  "./styles.css?v=83", "./app.js?v=83", "./starlight.js?v=83",
-  "./vendor/firebase-app-compat.js?v=83",
-  "./vendor/firebase-app-check-compat.js?v=83",
-  "./vendor/firebase-auth-compat.js?v=83",
-  "./vendor/firebase-firestore-compat.js?v=83",
-  "./camera.js?v=83", "./camera-fx.js?v=83",
-  "./firebase-config.js?v=83", "./firebase-sync.js?v=83",
-  "./manifest.webmanifest?v=83",
-  "./icons/icon-192.png?v=83", "./icons/icon-512.png?v=83",
-  "./icons/icon-maskable-512.png?v=83", "./icons/apple-touch-icon.png?v=83",
-  "./icons/favicon-32.png?v=83", "./icons/favicon.ico?v=83",
+  "./styles.css?v=84", "./app.js?v=84", "./starlight.js?v=84",
+  "./vendor/firebase-app-compat.js?v=84",
+  "./vendor/firebase-app-check-compat.js?v=84",
+  "./vendor/firebase-auth-compat.js?v=84",
+  "./vendor/firebase-firestore-compat.js?v=84",
+  "./camera.js?v=84", "./camera-fx.js?v=84",
+  "./firebase-config.js?v=84", "./firebase-sync.js?v=84",
+  "./manifest.webmanifest?v=84",
+  "./icons/icon-192.png?v=84", "./icons/icon-512.png?v=84",
+  "./icons/icon-maskable-512.png?v=84", "./icons/apple-touch-icon.png?v=84",
+  "./icons/favicon-32.png?v=84", "./icons/favicon.ico?v=84",
 ];
 const NAV_TIMEOUT = 3000;
 
@@ -204,7 +204,7 @@ self.addEventListener("push", (event) => {
   const c = pushConteudo(event);
   event.waitUntil(self.registration.showNotification(c.title, {
     body: c.body, tag: c.tag, renotify: false,
-    icon: "./icons/icon-192.png?v=83",
+    icon: "./icons/icon-192.png?v=84",
     data: { url: "./app/" }, // notificationclick revalida o escopo
   }).catch(() => {}));
 });
