@@ -167,10 +167,14 @@ function todayLocal() { // data local, não UTC (correção Claude)
   const d = new Date();
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 }
-/* v76: poesia de dia futuro nunca aparece fora do cartão (feed/busca/perfil). */
+/* v76: poesia de dia futuro nunca aparece fora do cartão
+   (feed/busca/perfil/notificações/backup/exportação).
+   v82: compara com hoje em America/Cuiaba (dataCuiaba), não com o
+   fuso do aparelho — celular em fuso adiantado não antecipa a
+   poesia de amanhã, e as 365 pré-publicadas ficam escondidas. */
 function poesiaFutura(i) {
   const m = /^poesia-(\d{4}-\d{2}-\d{2})$/.exec(String((i && i.id) || ""));
-  return !!m && m[1] > todayLocal();
+  return !!m && m[1] > (typeof dataCuiaba === "function" ? dataCuiaba() : todayLocal());
 }
 /* v76: conserta texto gravado com codificação dupla (ex.: "ÃMU" -> "AMU" com acento). */
 function fixMojibake(t) {
@@ -1386,7 +1390,9 @@ function focusAfterRender(key) {
    poesias futuras (nada de arquivo público no site). A poesia de
    cada dia é publicada pela rotina diária autenticada como item
    sincronizado de id "poesia-YYYY-MM-DD" (type "text", caption
-   "Para Lenara 🌻", author "Vitor", fuso America/Cuiaba); aqui só
+   "Para Lenara 🌻", author "Vitor", fuso America/Cuiaba). v82: as
+   365 são pré-publicadas uma única vez e ouvidas por listener
+   próprio (firebase-sync.js); aqui só
    lemos os itens já sincronizados neste aparelho, ou seja, só o
    que já chegou para os dois. Por isso não existe mais publicação
    de poesia a partir do cliente: quem publica é a rotina diária
@@ -2805,7 +2811,7 @@ async function chooseProfile(role) {
    textContent na tela, nunca HTML. */
 const EXPORT_TYPES = ["photo", "text", "chat", "comment", "like", "reaction", "profile", "story"];
 function exportableItems() {
-  return items.filter((i) => !i.deleted && !isStory(i) && EXPORT_TYPES.includes(i.type || "photo"));
+  return items.filter((i) => !i.deleted && !isStory(i) && (typeof poesiaFutura !== "function" || !poesiaFutura(i)) && EXPORT_TYPES.includes(i.type || "photo"));
 }
 function exportItem(i) {
   return {
@@ -4830,7 +4836,7 @@ async function sairDaConta() {
 const BACKUP_MAX_BYTES = 8 * 1024 * 1024;
 function backupPayload(nivel) {
   /* v70: vídeo entra como manifesto + capa (sem bytes: blob e dataUrl fora) */
-  const list = items.filter((i) => !i.deleted && (!isStory(i) || storyAlive(i))).map((i) => {
+  const list = items.filter((i) => !i.deleted && (typeof poesiaFutura !== "function" || !poesiaFutura(i)) && (!isStory(i) || storyAlive(i))).map((i) => {
     const o = { ...i };
     delete o.blob; delete o._objUrl; delete o.srcUrl; delete o.localOnly; delete o.syncAttempts;
     delete o.videoUploaded;
@@ -7464,7 +7470,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=81",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=82",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

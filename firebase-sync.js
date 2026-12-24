@@ -127,14 +127,14 @@
     });
   }
   /* v61: contrato com a frente do HTML/SW — SDK compat 10.12.2 vendor
-     local em ../vendor/ primeiro (mesmo ?v=81 do precache), CDN gstatic
+     local em ../vendor/ primeiro (mesmo ?v=82 do precache), CDN gstatic
      só como reserva se o arquivo local faltar/falhar. ATENÇÃO: se a CSP
      da página não listar www.gstatic.com em script-src, o navegador
      bloqueia a reserva CDN e só o vendor funciona (ver relatório). */
   async function loadSdkPart(file, pronto) {
     if (pronto()) return;
     try {
-      await loadScript("../vendor/" + file + "?v=81");
+      await loadScript("../vendor/" + file + "?v=82");
       if (pronto()) return;
       throw { code: "local/sdk-missing" };
     } catch (eVendor) {
@@ -1088,6 +1088,23 @@
         if (snap.exists && hooks.applyRemote) hooks.applyRemote(snap.data());
       }, function () {}));
     });
+    /* v82: poesias com listener próprio por id (poesia-AAAA-MM-DD),
+       fora da janela de 300. As 365 são pré-publicadas uma única vez
+       (createdAt fixo no passado: não entopem a janela nem geram
+       notificação) e o cartão só mostra as vencidas — assim a
+       poesia do dia atualiza sozinha, sem depender de sessão manual
+       da rotina diária (22–23/12 o cartão ficou em 21/12 por isso).
+       Só o casal lê (regras); futura nunca aparece na tela. */
+    try {
+      var docId = window.firebase.firestore.FieldPath.documentId();
+      var qPoesias = db.collection("photos")
+        .where(docId, ">=", "poesia-")
+        .where(docId, "<", "poesia-~");
+      unsub.push(qPoesias.onSnapshot(function (snap) {
+        if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
+        deliverBatch(snap, aGen, aUid);
+      }, function () {}));
+    } catch (e) {}
   }
   /* v62 (F2-02): revalida a sessão ao voltar para o app / reconectar.
      App PWA aberto por dias só descobria revogação por erro de sync e
