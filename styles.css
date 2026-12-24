@@ -3218,3 +3218,31 @@ body.locked .girassol-movimento-btn {
   body.locked .auth-gate .gate-help > summary { min-height: 44px; }
   body.locked .auth-gate .gate-style-label { margin-bottom: 3px; font-size: 10.5px; }
 }
+
+/* v81 — logo dourada premium no gate e no header */
+body.locked .auth-gate .gate-medal { overflow: hidden; padding: 0; }
+body.locked .auth-gate .gate-medal img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  border-radius: 50%;
+}
+.topbar .brand-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.topbar .brand-logo img {
+  width: 38px;
+  height: 38px;
+  display: block;
+  object-fit: cover;
+  border-radius: 50%;
+  border: 1.5px solid rgba(245, 197, 66, .65);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .35);
+}
+body.locked .auth-gate[data-gate-style="creative"] .gate-medal {
+  background: #232325;
+  border-color: #f5c542;
+}

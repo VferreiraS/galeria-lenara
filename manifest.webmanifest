@@ -1,24 +1,24 @@
 {
-  "background_color": "#14264c",
+  "background_color": "#232325",
   "description": "Galeria compartilhada de Vitor e Lenara: fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.",
   "display": "standalone",
   "icons": [
     {
       "purpose": "any",
       "sizes": "192x192",
-      "src": "icons/icon-192.png?v=80",
+      "src": "icons/icon-192.png?v=81",
       "type": "image/png"
     },
     {
       "purpose": "any",
       "sizes": "512x512",
-      "src": "icons/icon-512.png?v=80",
+      "src": "icons/icon-512.png?v=81",
       "type": "image/png"
     },
     {
       "purpose": "maskable",
       "sizes": "512x512",
-      "src": "icons/icon-maskable-512.png?v=80",
+      "src": "icons/icon-maskable-512.png?v=81",
       "type": "image/png"
     }
   ],

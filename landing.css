@@ -240,3 +240,6 @@ body.paused .sky-glow,body.paused .spiral,body.paused .marquee-track{animation-p
 }
 
 @media (hover:none) and (pointer:coarse){.nav{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}
+
+/* v81 — logo dourada premium na landing */
+.nav-brand img, .phone-head img { border-radius: 50%; object-fit: cover; }

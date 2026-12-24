@@ -127,14 +127,14 @@
     });
   }
   /* v61: contrato com a frente do HTML/SW — SDK compat 10.12.2 vendor
-     local em ../vendor/ primeiro (mesmo ?v=80 do precache), CDN gstatic
+     local em ../vendor/ primeiro (mesmo ?v=81 do precache), CDN gstatic
      só como reserva se o arquivo local faltar/falhar. ATENÇÃO: se a CSP
      da página não listar www.gstatic.com em script-src, o navegador
      bloqueia a reserva CDN e só o vendor funciona (ver relatório). */
   async function loadSdkPart(file, pronto) {
     if (pronto()) return;
     try {
-      await loadScript("../vendor/" + file + "?v=80");
+      await loadScript("../vendor/" + file + "?v=81");
       if (pronto()) return;
       throw { code: "local/sdk-missing" };
     } catch (eVendor) {

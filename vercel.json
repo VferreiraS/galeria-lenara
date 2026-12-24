@@ -71,7 +71,7 @@
       ]
     },
     {
-      "source": "/(.*)\\.(js|css|png|jpg|jpeg|svg|webmanifest|woff|woff2)",
+      "source": "/(.*)\\.(js|css|png|jpg|jpeg|svg|ico|webmanifest|woff|woff2)",
       "has": [{ "type": "query", "key": "v" }],
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
