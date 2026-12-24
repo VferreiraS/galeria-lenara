@@ -6488,7 +6488,7 @@ function openCfg() {
   applyDarkMode(prefs.dark);
   const it = profileItem(profile.role);
   $("cfgBioInput").value = (it && it.bio) || "";
-  const mine = items.filter((i) => !i.deleted && i.author === profile.role);
+  const mine = items.filter((i) => !i.deleted && !poesiaFutura(i) && i.author === profile.role);
   $("cfgSavedValue").textContent = groupCarousel(mine.filter((i) => isFav(i) && !i.archived)).length || "";
   $("cfgArchivedValue").textContent = groupCarousel(mine.filter((i) => i.archived)).length || "";
   $("cfgPanel").hidden = false;
@@ -6500,7 +6500,7 @@ function closeCfg(fromPop) {
 }
 function renderActivity() {
   const box = $("cfgActivity"); box.innerHTML = "";
-  const mine = items.filter((i) => !i.deleted && i.author === profile.role &&
+  const mine = items.filter((i) => !i.deleted && !poesiaFutura(i) && i.author === profile.role &&
     ["photo", "text", "story", "like", "comment", "chat"].includes(i.type))
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 30);
   if (!mine.length) { box.textContent = "Nenhuma atividade ainda 🌻"; return; }
@@ -7470,7 +7470,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=82",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=83",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();
