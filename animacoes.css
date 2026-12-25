@@ -137,3 +137,37 @@
     padding-bottom: calc(120px + env(safe-area-inset-bottom));
   }
 }
+
+/* v92: toque rico + confete de pétalas + dica */
+.anim-canvas { touch-action: none; }
+.buque-overlay canvas { touch-action: none; }
+.anim-seletor { touch-action: pan-x; }
+.anim-confete {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+}
+.anim-dica {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: calc(132px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  color: rgba(255, 248, 230, 0.92);
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+  transition: opacity 0.6s ease;
+  white-space: nowrap;
+}
+.anim-dica.sumiu { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .anim-dica { transition: none; }
+}

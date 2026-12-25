@@ -1,5 +1,5 @@
 /*
- * buque.js — Galeria Lenara v88 (buquê de girassóis de pontinhos)
+ * buque.js — Galeria Lenara v92 (buquê de girassóis de pontinhos)
  * Ordem do Vitor (24/12/2026): "Quero que o app todo tenha
  * EXATAMENTE ESSA ANIMAÇÃO" — a do vídeo de referência: buquê só de
  * pontinhos/caracteres brilhantes com glow sobre fundo escuro,
@@ -83,7 +83,7 @@
           x: cx + dx * dist - dy * off,
           y: cy + dy * dist + dx * off,
           cor: t > 0.72 ? "#f7c948" : (Math.random() < 0.5 ? "#e89b0c" : "#d97706"),
-          tam: aleatorio(1.4, 2.9),
+          tam: aleatorio(1.1, 2.3),
           atraso: atraso + t * 500,
         });
       }
@@ -97,7 +97,7 @@
       saida.push({
         x: cx + Math.cos(ang) * dist + aleatorio(-1.5, 1.5),
         y: cy + Math.sin(ang) * dist + aleatorio(-1.5, 1.5),
-        cor: Math.random() < 0.55 ? "#7a4a12" : "#c98a2b",
+        cor: Math.random() < 0.62 ? "#4a2a08" : "#8a5a1a",
         tam: aleatorio(1.1, 2.1),
         atraso: atraso + 250 + t * 400,
       });
@@ -206,6 +206,7 @@
     let rodando = false;
     let largura = 0;
     let altura = 0;
+    const inter = { vento: 0, segurando: false, x: 0, y: 0, pulso: 0 };
 
     function dimensionar() {
       const dpr = Math.min(window.devicePixelRatio || 1, opcoes.dprMax);
@@ -261,8 +262,9 @@
         const ease = 1 - Math.pow(1 - progresso, 3);
         const fadeLoop = t > LOOP_MS - 1600 ? Math.max(0, (LOOP_MS - t) / 1600) : 1;
         const brilho = 0.72 + 0.28 * Math.sin(agora / 420 + p.fase);
-        const x = p.sx + (p.tx - p.sx) * ease + Math.sin(agora / 900 + p.fase) * 1.1 * ease;
-        const y = p.sy + (p.ty - p.sy) * ease + Math.cos(agora / 1100 + p.fase) * 1.1 * ease;
+        let x = p.sx + (p.tx - p.sx) * ease + Math.sin(agora / 900 + p.fase) * 1.1 * ease + inter.vento * 22 * ease;
+        let y = p.sy + (p.ty - p.sy) * ease + Math.cos(agora / 1100 + p.fase) * 1.1 * ease;
+        if (inter.segurando && opcoes.cheia) { x += (inter.x - x) * 0.3; y += (inter.y - y) * 0.3; }
         ctx.globalAlpha = Math.min(1, progresso * 1.6) * brilho * fadeLoop;
         ctx.fillStyle = p.cor;
         if (p.caractere) {
@@ -294,6 +296,8 @@
           ctx.restore();
         }
       }
+      inter.vento *= 0.985;
+      inter.pulso = Math.max(0, inter.pulso - 0.03);
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = "source-over";
     }
@@ -348,6 +352,14 @@
           petalas.push(q);
         }
         if (petalas.length > 90) petalas.splice(0, petalas.length - 90);
+      },
+      interagir(acao, x, y, dx) {
+        if (acao === "tocar") { this.soltarPetalas(x, y); inter.pulso = 1; }
+        else if (acao === "arrastar") {
+          inter.vento = Math.max(-1, Math.min(1, inter.vento + (dx || 0) / 90));
+          this.soltarPetalas(x, y);
+        } else if (acao === "segurar") { inter.segurando = true; inter.x = x; inter.y = y; }
+        else if (acao === "soltar") { inter.segurando = false; this.soltarPetalas(x, y); }
       },
       get rodando() {
         return rodando;
@@ -470,16 +482,14 @@
     motorCheio.reiniciar();
     sequenciaTextos();
   });
-  overlay.addEventListener("pointerdown", (ev) => {
-    if (ev.target === canvasCheio) motorCheio.soltarPetalas(ev.clientX, ev.clientY);
-  });
+  /* v92: toque/arrastar/segurar é da máquina de gestos em animacoes.js */
   document.addEventListener("keydown", (ev) => {
     if (overlay.hidden) return;
     if (ev.key === "Escape") fechar();
     if (ev.key === "Tab") {
       /* v91: inclui os chips da aba de animações no ciclo de foco */
       const focaveis = [...overlay.querySelectorAll("button:not([hidden])")]
-        .filter((b) => b.offsetParent !== null);
+        .filter((b) => b.offsetParent !== null && b.tabIndex >= 0);
       const atual = focaveis.indexOf(document.activeElement);
       ev.preventDefault();
       const proximo = ev.shiftKey
@@ -593,6 +603,7 @@
     fechar,
     /* v91: a aba de animações pausa/retoma o motor do buquê ao trocar */
     pausarCheio: () => motorCheio.parar(),
+    interagir: (acao, x, y, dx, dy) => motorCheio.interagir(acao, x, y, dx, dy),
     retomarCheio: () => {
       if (overlay.hidden) return;
       motorCheio.reiniciar();
