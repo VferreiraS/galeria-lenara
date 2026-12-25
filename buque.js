@@ -477,7 +477,9 @@
     if (overlay.hidden) return;
     if (ev.key === "Escape") fechar();
     if (ev.key === "Tab") {
-      const focaveis = [btnRepetir, btnFechar];
+      /* v91: inclui os chips da aba de animações no ciclo de foco */
+      const focaveis = [...overlay.querySelectorAll("button:not([hidden])")]
+        .filter((b) => b.offsetParent !== null);
       const atual = focaveis.indexOf(document.activeElement);
       ev.preventDefault();
       const proximo = ev.shiftKey
@@ -589,6 +591,13 @@
     definir,
     abrir,
     fechar,
+    /* v91: a aba de animações pausa/retoma o motor do buquê ao trocar */
+    pausarCheio: () => motorCheio.parar(),
+    retomarCheio: () => {
+      if (overlay.hidden) return;
+      motorCheio.reiniciar();
+      sequenciaTextos();
+    },
     estado: () => ({
       ligado,
       reduzido,

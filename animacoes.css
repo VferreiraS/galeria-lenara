@@ -1,0 +1,139 @@
+/* animacoes.css — v91: aba só de animações na tela cheia do buquê.
+   Seletor em chips no rodapé, título no topo, código rolando e um
+   canvas por animação recriada (código próprio). Nada aqui aparece
+   fora da aba: tudo vive dentro de .buque-overlay. */
+
+.anim-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+}
+
+.anim-canvas[hidden],
+.anim-codigo[hidden],
+.buque-overlay [hidden] {
+  display: none;
+}
+
+.anim-titulo {
+  position: absolute;
+  z-index: 3;
+  top: calc(24px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  max-width: 64vw;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 248, 230, 0.92);
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.95);
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.anim-codigo {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  bottom: 74px;
+  height: 52px;
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  color: rgba(255, 248, 230, 0.36);
+  white-space: pre;
+  pointer-events: none;
+  mask-image: linear-gradient(180deg, transparent, #000 45%);
+}
+
+.anim-codigo-inner {
+  animation: buque-codigo-rola 14s linear infinite;
+}
+
+.anim-seletor {
+  position: absolute;
+  z-index: 4;
+  left: 0;
+  right: 0;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  display: flex;
+  gap: 8px;
+  padding: 4px 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.anim-seletor::-webkit-scrollbar {
+  display: none;
+}
+
+.anim-chip {
+  flex: 0 0 auto;
+  min-height: 48px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 248, 230, 0.45);
+  background: rgba(0, 0, 0, 0.58);
+  color: #fff8e6;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+
+.anim-chip[aria-pressed="true"] {
+  background: #ffd75e;
+  border-color: #ffd75e;
+  color: #3a2703;
+}
+
+.anim-chip:focus-visible {
+  outline: 3px solid #ffd75e;
+  outline-offset: 2px;
+}
+
+/* com a aba, frases/etiqueta/código do buquê sobem p/ não brigar
+   com o seletor */
+.buque-overlay.com-aba .buque-textos {
+  padding-bottom: calc(150px + env(safe-area-inset-bottom));
+}
+
+.buque-overlay.com-aba .buque-codigo {
+  bottom: 74px;
+}
+
+.buque-overlay.com-aba .buque-etiqueta {
+  top: 57%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-codigo-inner {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .anim-canvas {
+    display: none;
+  }
+}
+
+@media (max-height: 540px) {
+  .anim-codigo {
+    display: none;
+  }
+
+  .buque-overlay.com-aba .buque-textos {
+    padding-bottom: calc(120px + env(safe-area-inset-bottom));
+  }
+}
