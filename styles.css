@@ -3322,3 +3322,75 @@ html[data-theme="dark"] .showcase-shade{background:linear-gradient(180deg,rgba(0
 html[data-theme="dark"] .showcase-skip{background:rgba(17,17,17,.8)}
 /* topbar/nav vencem o vidro #111 acima: barra fixa é preto puro */
 html[data-theme="dark"] .topbar.glass,html[data-theme="dark"] .bottom-nav.glass{background:#000!important}
+
+/* ===== v90 · correções visuais (print iPhone 25/12: "todos eles do app") =====
+   Causa raiz: no escuro --ink vira creme, mas superfícies creme fixas
+   (post de texto/poesia do feed) não tinham override: creme sobre creme.
+   Regra: superfície clara fixa = texto escuro fixo; no AMOLED, cartão
+   de texto vira degrau #0a0a0a com texto creme e borda dourada. */
+.post-text{color:#2a2118}
+.text-card{color:#2a2118}
+html[data-theme="dark"] .post-text{background:linear-gradient(160deg,#111,#0a0a0a);color:#fff8e6;border:1px solid rgba(245,185,33,.45)}
+html[data-theme="dark"] .text-card{color:#fff8e6}
+html[data-theme="dark"] .profile-choice.selected{background:#1a1a1a;color:#fff8e6}
+html[data-theme="dark"] .photo-caption,html[data-theme="dark"] .photo-sub{color:#fff8e6}
+html[data-theme="dark"] .photo-sub{color:#d8c9a3}
+/* Toast discreto: menor, acima da navegação, some sozinho e no toque */
+.snackbar{left:12px;right:12px;max-width:440px;padding:11px 15px;font-size:13.5px;line-height:1.4;border-radius:12px;bottom:calc(var(--nav-h) + 10px + env(safe-area-inset-bottom));cursor:pointer}
+/* Topo sem corte/sobreposição: ações com respiro, logo não estoura */
+.topbar{padding-top:calc(10px + env(safe-area-inset-top,0px));overflow:visible}
+.top-actions{flex:none}
+.brand-logo{min-width:0}
+@media (max-width:380px){.brand-logo{font-size:32px}.topbar{gap:8px;padding-left:12px;padding-right:12px}}
+
+/* v90 varredura 20 agentes: gate/feed/stories/chat/perfil/config/lightbox */
+:root{color-scheme:light}
+.bottom-nav{z-index:30} /* nav não cobre chat/composer/config/lightbox/story */
+body.locked .auth-gate:is([data-gate-style="split"],[data-gate-style="minimal"]) .gate-help-note{color:#3d4a63}
+html[data-theme="dark"] body.locked .auth-gate[data-gate-style="minimal"] .gate-help-note{color:#c3d3f2}
+body.locked .auth-gate[data-gate-style="glass"] .gate-wrap{background:rgba(10,22,48,.82)}
+body.locked .auth-gate[data-gate-style="social"] .gate-link{background:rgba(8,16,38,.74)}
+.gate-style-btn{font-size:12px;padding:6px 1px}
+.neste-dia{background:rgba(10,18,40,.92)!important;color:#fff8e6}
+html[data-theme="dark"] .neste-dia{background:#0a0a0a!important;border:1px solid #262626}
+.post-who small,.comment small{color:#eaf1ff}
+.post-head,.post-likes,.post-caption,.comment-list{text-shadow:0 1px 6px rgba(5,11,29,.55)}
+.story-delete{bottom:calc(148px + env(safe-area-inset-bottom))}
+.story-caption-view{padding-right:80px}
+.poesia-card .poesia-kicker{color:#ffe9a8!important}
+.poesia-texto,.poesia-arquivo p,.post-text,.text-card .text-body{overflow-wrap:anywhere}
+.text-tile-body{font-size:14px}
+#publishBtn:disabled{opacity:1;background:#e8dcc0;color:#6b5d4f}
+html[data-theme="dark"] #publishBtn:disabled{background:#2a2a2a;color:#b9c9e8}
+.sheet{scroll-padding-bottom:128px}
+#cancelSheetBtn{color:#fff8e6}
+.search-box{height:44px}.search-box input{min-height:44px}
+.chip-btn{min-height:44px}
+.chat-reply-btn{width:44px;height:44px}
+.chat-msg{padding-right:48px}
+#chatReplyCancel{flex-basis:44px;width:44px;height:44px}
+.chat-voice-dl{min-height:44px;padding:10px 8px}
+.chat-new-btn{min-height:44px}
+.preview-remove{width:44px;height:44px}
+.ig-link{min-height:44px;max-width:100%;overflow-wrap:anywhere}
+.cfg-search input{height:44px}
+.type-tab{min-width:0;padding:8px 4px}
+@media (max-width:360px){.type-tab{font-size:14px}.ig-avatar-wrap .avatar.big{width:72px;height:72px}.profile-counters span{font-size:11px;overflow-wrap:normal}}
+.ig-music{min-width:0}.ig-music span{min-width:0}
+.profile-tabs button{flex:1 1 0;min-width:0;padding:6px 2px;font-size:13px}
+.cfg-label{min-width:0}.cfg-value{flex:none;white-space:nowrap}
+.chat-head,.chat-form,.cfg-head,.cfg-row{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+:focus-visible{outline:3px solid #f5b921;box-shadow:0 0 0 5px #14264c}
+html:not([data-theme="dark"]) input::placeholder,html:not([data-theme="dark"]) textarea::placeholder{color:#5a4c3e;opacity:1}
+html[data-theme="dark"] input::placeholder,html[data-theme="dark"] textarea::placeholder{color:#b9c9e8;opacity:1}
+#chatSendBtn:disabled,.primary-btn:disabled{opacity:1;background:#8a7a5c;color:#fff8e6}
+.lb-btn{background:rgba(6,12,30,.55);border:1.5px solid rgba(255,248,230,.5)}
+.lightbox>.lb-prev,.lightbox>.lb-next{position:fixed;z-index:2}
+.lb-prev{left:max(10px,env(safe-area-inset-left))}
+.lb-next{right:max(10px,env(safe-area-inset-right))}
+.lb-counter{position:fixed}
+.lb-figure figcaption{overflow-wrap:anywhere}
+.place-link{min-height:44px;padding:10px 6px}
+body:has(.fx49-top.on) .natal-arvore-btn{opacity:0;pointer-events:none}
+.girassol-movimento-btn{max-width:calc(100vw - 96px);bottom:calc(var(--nav-h) + 12px + env(safe-area-inset-bottom))}
+label.choice-card:focus-within,.chat-attach-menu label:focus-within{outline:3px solid #f5b921;outline-offset:2px}

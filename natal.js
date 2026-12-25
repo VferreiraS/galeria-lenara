@@ -231,8 +231,8 @@
     root.appendChild(montarPisca());
     root.appendChild(montarGuirlanda());
     root.appendChild(montarTreno());
-    root.appendChild(montarArvore());
     document.body.appendChild(root);
+    document.body.appendChild(montarArvore()); /* v90: botão fora da root z0 */
     montarSaudacaoECartao();
     sincronizarClassesRoot();
     dimensionarNeve();
@@ -281,6 +281,7 @@
     removerSaudacaoECartao();
     pararNeve();
     if (root) root.remove();
+    document.querySelectorAll(".natal-arvore-btn").forEach((n) => n.remove()); /* v90 */
     root = null; neve = null; ctx = null; flocos = [];
   }
   function sincronizarClassesRoot() {

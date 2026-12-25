@@ -671,3 +671,23 @@ html[data-natal="on"][data-theme="dark"]{
 html[data-natal="on"][data-theme="dark"] .natal-card{
   background:linear-gradient(145deg,#14532d,#0a0a0a 70%);
 }
+
+/* ===== v90 · correções visuais (print iPhone 25/12) =====
+   Neve/pisca/guirlanda/trenó atrás do conteúdo (z0, igual girassóis);
+   guirlanda do topo some no app (sobrepunha sino/música e cortava na
+   safe-area) e fica só no gate; trenó abaixo da topbar, discreto;
+   árvore-botão fixa própria, menor, sem cobrir a navegação. */
+.natal-root{z-index:0}
+body.locked .natal-root{z-index:0}
+.natal-guirlanda-topo{display:none}
+body.locked .natal-guirlanda-topo{display:block;top:calc(10px + env(safe-area-inset-top,0px));right:10px;width:46px;height:46px;opacity:.9}
+.natal-treno{top:calc(118px + env(safe-area-inset-top,0px));opacity:.55;font-size:18px}
+.natal-arvore-btn{position:fixed;z-index:36;width:52px;height:68px;min-width:52px;min-height:68px;right:10px;bottom:calc(var(--nav-h,72px) + env(safe-area-inset-bottom,0px) + 10px)}
+html[data-natal="off"] .natal-arvore-btn{display:none}
+html[data-natal="on"] .topbar .brand-logo::after{display:none} /* v90: sino caía sobre o pisca-pisca */
+
+/* v90: neve atrás do conteúdo; pisca duplicado do topo fora; presentes fora do seletor */
+html[data-natal="on"] body::before,html[data-natal="on"] body::after{z-index:0}
+.natal-pisca{display:none}
+html[data-natal="on"] body.locked .auth-gate .gate-wrap::after{content:none}
+.natal-neve-canvas{opacity:.35}

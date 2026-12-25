@@ -190,6 +190,7 @@ let snackTimer = null;
 function snackbar(msg, ms) {
   const el = $("snackbar");
   el.textContent = msg; el.hidden = false;
+  el.onclick = () => { el.hidden = true; clearTimeout(snackTimer); };
   clearTimeout(snackTimer);
   snackTimer = setTimeout(() => { el.hidden = true; }, ms || 4200);
 }
@@ -4896,9 +4897,7 @@ async function backupAutomatico(email) {
     try { sessionStorage.setItem(chave, "1"); } catch (e) {}
     snackbar(nivelUsado === 0
       ? "Backup por e-mail solicitado 🌻 confira o e-mail para confirmar se chegou."
-      : "Backup por e-mail solicitado, mas REDUZIDO por tamanho (" +
-        (nivelUsado === 1 ? "sem as fotos cheias, só miniaturas" : "sem fotos nem miniaturas") +
-        ") — confira o e-mail. A cópia completa sai em Configurações → Exportar.", 10000);
+      : "Backup por e-mail solicitado (reduzido por tamanho) 🌻 Cópia completa: Configurações → Exportar.", 6000);
   } catch (e) {
     snackbar("⚠️ Não consegui solicitar o backup por e-mail (rede ou sessão). Tento de novo no próximo login.", 8000);
   } finally { backupEmAndamento = false; }
@@ -7578,7 +7577,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=89",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=90",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();
