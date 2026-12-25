@@ -3246,3 +3246,79 @@ body.locked .auth-gate[data-gate-style="creative"] .gate-medal {
   background: #232325;
   border-color: #f5c542;
 }
+
+/* ===== v87 · AMOLED (ordem do Vitor: "Deixe o site AMOLED") =====
+   Tema escuro em preto puro: fundo #000 (pixel OLED apagado),
+   elevação por degraus #0a0a0a -> #111 -> #1a1a1a + borda creme
+   translúcida (sombra some no preto). Texto/dourado atuais mantidos
+   (creme #fff8e6 sobre #000 = 19,8:1 AAA). Tema claro intocado:
+   tudo escopado em html[data-theme="dark"]. Girassóis/pisca-pisca
+   continuam sobre o preto, um pouco mais discretos. */
+html[data-theme="dark"]{
+  --card:#0a0a0a;
+  --ct-surface:#111111;
+  --ct-line:rgba(255,248,230,.4);
+  background:#000;
+}
+html[data-theme="dark"] body{background:#000;color:var(--cream)}
+html[data-theme="dark"] .sky{background:#000}
+html[data-theme="dark"] .sky-art,html[data-theme="dark"] .sky-svg{opacity:.28}
+html[data-theme="dark"] #main,html[data-theme="dark"] #gallery{background:#000}
+/* Barras fixas pretas (inclusive no toque, onde regra antiga forçava azul) */
+html[data-theme="dark"] .topbar{background:#000!important;border-bottom-color:rgba(245,185,33,.35);backdrop-filter:none;-webkit-backdrop-filter:none}
+html[data-theme="dark"] .bottom-nav{background:#000!important;border-top-color:rgba(245,185,33,.35);backdrop-filter:none;-webkit-backdrop-filter:none}
+/* Gate (5 estilos de entrada) sobre preto puro */
+html[data-theme="dark"] body.locked,
+html[data-theme="dark"] body.locked:has(.auth-gate[data-gate-style="minimal"]){background:#000 fixed}
+html[data-theme="dark"] body.locked .auth-gate{background:#000}
+html[data-theme="dark"] body.locked .auth-gate[data-gate-style="minimal"] .gate-style-btn{background:#1a1a1a}
+html[data-theme="dark"] body.locked .auth-gate[data-gate-style="minimal"] .gate-planb{background:#111}
+/* Cartões em repouso: degrau mínimo + borda */
+html[data-theme="dark"] .profile-view,html[data-theme="dark"] .photo-card,
+html[data-theme="dark"] .text-card{background:#0a0a0a;color:var(--cream);border:1px solid #262626}
+html[data-theme="dark"] .poesia-card{background:#0a0a0a!important;border:1px solid #262626}
+html[data-theme="dark"] .empty{background:#0a0a0a}
+html[data-theme="dark"] .search-grid>.text-tile{background:#0a0a0a}
+html[data-theme="dark"] .carousel,html[data-theme="dark"] .video-box{background:#000}
+html[data-theme="dark"] .photo-card img{background:#111}
+/* Superfícies elevadas/modais */
+html[data-theme="dark"] .sheet{background:#111!important;color:var(--cream);border-top:1px solid rgba(255,248,230,.4)}
+html[data-theme="dark"] .glass{background:#111!important;backdrop-filter:none;-webkit-backdrop-filter:none}
+html[data-theme="dark"] .search-box{background:#111!important;border:1px solid rgba(255,248,230,.4)}
+html[data-theme="dark"] .reaction-picker{background:#111;border:1px solid rgba(255,248,230,.4)}
+html[data-theme="dark"] .snackbar{background:#111!important;border-color:rgba(245,185,33,.6)}
+html[data-theme="dark"] .dynamic-island{background:rgba(17,17,17,.92)}
+html[data-theme="dark"] .backdrop{background:rgba(0,0,0,.72)}
+html[data-theme="dark"] .cfg-panel,html[data-theme="dark"] .chat-panel{background:#000}
+html[data-theme="dark"] .lightbox{background:#000}
+html[data-theme="dark"] .story-viewer{background:#000}
+html[data-theme="dark"] .chat-photo-viewer{background:rgba(0,0,0,.96)}
+/* Controles e inputs: degrau + borda visível (WCAG 1.4.11, alpha >= .4) */
+html[data-theme="dark"] .ig-music,html[data-theme="dark"] .ig-btn,
+html[data-theme="dark"] .profile-switch button,html[data-theme="dark"] .google-btn,
+html[data-theme="dark"] .choice-card,html[data-theme="dark"] .type-tab,
+html[data-theme="dark"] .text-card .text-actions button{background:#1a1a1a;color:var(--cream);border-color:rgba(255,248,230,.4)}
+html[data-theme="dark"] .field input,html[data-theme="dark"] .field select,
+html[data-theme="dark"] .field textarea,html[data-theme="dark"] .comment-form input,
+html[data-theme="dark"] .email-link-input,html[data-theme="dark"] .map-search-row input,
+html[data-theme="dark"] .map-exact-row input{background:#111;color:var(--cream);border-color:rgba(255,248,230,.4)}
+html[data-theme="dark"] .ig-hl-ring img,html[data-theme="dark"] .ig-hl-ring span{background:#000;border-color:#000}
+/* Chat: fundo preto, arte discreta, bolha alheia em degrau (minha segue dourada) */
+html[data-theme="dark"] #chatPanel .chat-art{filter:saturate(.85) brightness(.5)}
+html[data-theme="dark"] #chatPanel::before{background:rgba(0,0,0,.82)}
+html[data-theme="dark"] #chatPanel .chat-msg{background:#1a1a1a;border-color:rgba(255,248,230,.4)}
+html[data-theme="dark"] #chatPanel .chat-msg.mine{background:linear-gradient(145deg,#ffcf3f,#f5b921);color:#3d2c00}
+html[data-theme="dark"] #chatPanel .chat-day,html[data-theme="dark"] #chatPanel .chat-empty{background:#111}
+html[data-theme="dark"] #chatPanel .chat-form input{background:#111}
+html[data-theme="dark"] .chat-reply-preview,html[data-theme="dark"] .chat-attach-menu,
+html[data-theme="dark"] .chat-record-bar{background:#111}
+/* Showcase sobre preto */
+html[data-theme="dark"] .showcase{background:#000}
+/* Girassóis um pouco mais discretos sobre o preto (identidade mantida) */
+html[data-theme="dark"] #starlightCanvas{opacity:.5}
+html[data-theme="dark"] body.locked #starlightCanvas{opacity:.5}
+html[data-theme="dark"] .showcase-stage{background:radial-gradient(120% 90% at 50% 0%,rgba(46,90,168,.28) 0%,#000 62%)}
+html[data-theme="dark"] .showcase-shade{background:linear-gradient(180deg,rgba(0,0,0,.78) 0%,rgba(0,0,0,.1) 28%,rgba(0,0,0,.08) 50%,rgba(0,0,0,.85) 88%,#000 100%),radial-gradient(115% 85% at 50% 42%,transparent 42%,rgba(0,0,0,.68) 100%)}
+html[data-theme="dark"] .showcase-skip{background:rgba(17,17,17,.8)}
+/* topbar/nav vencem o vidro #111 acima: barra fixa é preto puro */
+html[data-theme="dark"] .topbar.glass,html[data-theme="dark"] .bottom-nav.glass{background:#000!important}

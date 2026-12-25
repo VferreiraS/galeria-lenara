@@ -4457,7 +4457,7 @@ function applyDarkMode(on) {
   if (on) document.documentElement.dataset.theme = "dark";
   else delete document.documentElement.dataset.theme;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = on ? "#050b1d" : "#14264c";
+  if (meta) meta.content = on ? "#000000" : "#14264c";
   const t = document.getElementById("prefDark"); if (t) t.checked = !!on;
   const v = document.getElementById("cfgDarkValue"); if (v) v.textContent = on ? "Ligado" : "Desligado";
 }
@@ -7578,7 +7578,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=86",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=87",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

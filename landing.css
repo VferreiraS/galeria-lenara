@@ -243,3 +243,14 @@ body.paused .sky-glow,body.paused .spiral,body.paused .marquee-track{animation-p
 
 /* v81 — logo dourada premium na landing */
 .nav-brand img, .phone-head img { border-radius: 50%; object-fit: cover; }
+
+/* ===== v87 · AMOLED: landing (sempre escura) em preto puro =====
+   Halo Van Gogh discreto só no topo; arte mais suave sobre o preto. */
+:root{--noite:#000;--ink:#000}
+html{background:#000}
+body{background:#000}
+.sky{background:radial-gradient(120% 90% at 50% 0%,rgba(46,90,168,.32) 0%,#000 58%)}
+.sky-art{opacity:.24}
+.nav{background:rgba(0,0,0,.85)}
+.phone{background:#0a0a0a}
+.phone-notch{background:#000}

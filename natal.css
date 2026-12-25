@@ -661,3 +661,13 @@ body.locked .natal-arvore-btn{bottom:18px}
 .natal-card-cena .natal-presente{width:38px}
 .natal-card-cena .natal-sino{width:36px}
 .natal-card-cena .natal-arvore{width:72px}
+
+/* ===== v87 · Natal sobre AMOLED: luzes/neve brilham mais no preto,
+   então suaviza para não virar strobe; cartão desce para o degrau. */
+html[data-natal="on"][data-theme="dark"]{
+  --natal-neve-opacidade:.6;
+  --natal-luz-min:.5;
+}
+html[data-natal="on"][data-theme="dark"] .natal-card{
+  background:linear-gradient(145deg,#14532d,#0a0a0a 70%);
+}

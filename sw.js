@@ -1,4 +1,4 @@
-/* Service worker v86 (v86: versão Natal — pisca-pisca, árvore interativa, guirlanda, trenó, neve leve, cartão Natal brasileiro, interruptor Natal; v85: importação endurecida — papel da sessão, transação, datas exatas, hash; v84: importação por arquivo; v83: poesia futura fora de atividade/configurações; v82: poesias pré-publicadas com listener próprio por id — cartão atualiza sozinho todo dia; v81: logo dourada premium escolhida pelo Vitor — ícones/favicon regenerados; v80: 5 estilos de entrada + efeito líquido; v79: missão 1 dos 20 agentes — Neste dia, skeleton, rolagem nativa, selo/persistência; v78: botão Entrar no gate — app não abre automaticamente; v77: girassóis com parallax do celular no lugar das estrelas; v76: correções missão 20 agentes+navegação real; v75: dois toques curte igual Instagram; v74: login limpo; v73: push real, handlers push/pushsubscriptionchange abaixo; v72: App Check vendor no precache, desligado sem site key; backup cifrado no aparelho; v71 Vercel: vercel.json + escopo dinâmico do "Atualizar app"; v70: vídeo em pedaços pela nuvem; o vídeo em si nunca entra no cache) — landing em / e app em /app/.
+/* Service worker v87 (v87: AMOLED — tema escuro e landing em preto puro #000, theme-color #000000 no escuro; v86: versão Natal — pisca-pisca, árvore interativa, guirlanda, trenó, neve leve, cartão Natal brasileiro, interruptor Natal; v85: importação endurecida — papel da sessão, transação, datas exatas, hash; v84: importação por arquivo; v83: poesia futura fora de atividade/configurações; v82: poesias pré-publicadas com listener próprio por id — cartão atualiza sozinho todo dia; v81: logo dourada premium escolhida pelo Vitor — ícones/favicon regenerados; v80: 5 estilos de entrada + efeito líquido; v79: missão 1 dos 20 agentes — Neste dia, skeleton, rolagem nativa, selo/persistência; v78: botão Entrar no gate — app não abre automaticamente; v77: girassóis com parallax do celular no lugar das estrelas; v76: correções missão 20 agentes+navegação real; v75: dois toques curte igual Instagram; v74: login limpo; v73: push real, handlers push/pushsubscriptionchange abaixo; v72: App Check vendor no precache, desligado sem site key; backup cifrado no aparelho; v71 Vercel: vercel.json + escopo dinâmico do "Atualizar app"; v70: vídeo em pedaços pela nuvem; o vídeo em si nunca entra no cache) — landing em / e app em /app/.
    - Navegação (HTML): NETWORK-FIRST com limite de 3 s; sem rede usa a cópia
      guardada; sem cópia mostra uma página offline simples (nunca tela branca).
    - JS/CSS/manifest/ícones com "?v=NN": CACHE-FIRST pela URL EXATA (cada
@@ -17,21 +17,21 @@
      chave nova envenenaria o cache-first: uma correção de segurança ficaria
      fora do aparelho até o próximo bump, sem nenhum sinal visível.
    Suba a versão (CACHE e todos os "?v=") a cada publicação. */
-const CACHE = "galeria-lenara-v86";
+const CACHE = "galeria-lenara-v87";
 const ASSETS = [
-  "./", "./index.html", "./landing.css?v=86", "./landing.js?v=86",
+  "./", "./index.html", "./landing.css?v=87", "./landing.js?v=87",
   "./app/", "./app/index.html",
-  "./styles.css?v=86", "./natal.css?v=86", "./app.js?v=86", "./natal.js?v=86", "./starlight.js?v=86",
-  "./vendor/firebase-app-compat.js?v=86",
-  "./vendor/firebase-app-check-compat.js?v=86",
-  "./vendor/firebase-auth-compat.js?v=86",
-  "./vendor/firebase-firestore-compat.js?v=86",
-  "./camera.js?v=86", "./camera-fx.js?v=86",
-  "./firebase-config.js?v=86", "./firebase-sync.js?v=86",
-  "./manifest.webmanifest?v=86",
-  "./icons/icon-192.png?v=86", "./icons/icon-512.png?v=86",
-  "./icons/icon-maskable-512.png?v=86", "./icons/apple-touch-icon.png?v=86",
-  "./icons/favicon-32.png?v=86", "./icons/favicon.ico?v=86",
+  "./styles.css?v=87", "./natal.css?v=87", "./app.js?v=87", "./natal.js?v=87", "./starlight.js?v=87",
+  "./vendor/firebase-app-compat.js?v=87",
+  "./vendor/firebase-app-check-compat.js?v=87",
+  "./vendor/firebase-auth-compat.js?v=87",
+  "./vendor/firebase-firestore-compat.js?v=87",
+  "./camera.js?v=87", "./camera-fx.js?v=87",
+  "./firebase-config.js?v=87", "./firebase-sync.js?v=87",
+  "./manifest.webmanifest?v=87",
+  "./icons/icon-192.png?v=87", "./icons/icon-512.png?v=87",
+  "./icons/icon-maskable-512.png?v=87", "./icons/apple-touch-icon.png?v=87",
+  "./icons/favicon-32.png?v=87", "./icons/favicon.ico?v=87",
 ];
 const NAV_TIMEOUT = 3000;
 
@@ -204,7 +204,7 @@ self.addEventListener("push", (event) => {
   const c = pushConteudo(event);
   event.waitUntil(self.registration.showNotification(c.title, {
     body: c.body, tag: c.tag, renotify: false,
-    icon: "./icons/icon-192.png?v=86",
+    icon: "./icons/icon-192.png?v=87",
     data: { url: "./app/" }, // notificationclick revalida o escopo
   }).catch(() => {}));
 });
