@@ -1,0 +1,1059 @@
+/*
+ * chamada.js — Galeria Lenara v95, Frente 5: chamada de voz do casal.
+ *
+ * Custo zero: WebRTC só áudio (DTLS-SRTP, criptografado de ponta a
+ * ponta entre os aparelhos) + sinalização no Firestore (coleção
+ * `chamadas`, regras propostas em frentes-v95/firestore-chamadas.rules.txt)
+ * + STUN público gratuito do Google. SEM TURN pago: em rede com NAT
+ * simétrico/operadora fechada a chamada pode não conectar — a tela diz
+ * isso com honestidade em vez de fingir que chamou.
+ * NUNCA grava: nenhum MediaRecorder, nenhum upload de áudio; o som só
+ * passa de um aparelho ao outro e os tracks param ao encerrar.
+ *
+ * Módulo autônomo (IIFE, vanilla): botão 📞 no cabeçalho do chat,
+ * tela cheia romântica animada (ondas em canvas atrás do conteúdo),
+ * toque sonoro original via Web Audio + vibração ao receber.
+ * Listener de chamadas recebidas SÓ depois de login autorizado
+ * (GaleriaSync.userEmail() + coupleRole() nos dois e-mails do casal).
+ * Se as regras publicadas no console ainda não tiverem `chamadas`,
+ * permission-denied vira aviso claro na tela ("falta ativar as regras
+ * da chamada no Firebase") — nunca silêncio nem sucesso fingido.
+ * ZERO innerHTML, sem inline style (CSP forte), alvos ≥44px, dois
+ * temas, prefers-reduced-motion = quadro parado.
+ * API: window.GaleriaChamada = { ligar, encerrar, estado, destruir }.
+ * Gancho de teste: window.__galeriaChamadaTest (máquina de estados
+ * pura + injeção de transporte/mídia falsos p/ Playwright).
+ */
+(function () {
+  if (window.GaleriaChamada || window.__galeriaFramed) return;
+
+  const TIMEOUT_MS = 45000; // tocando sem resposta -> sem-resposta
+  const EXPIRA_MS = 60000; // chamada recebida mais velha que isso é lixo
+  const SERVIDORES_ICE = [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+    { urls: "stun:stun2.l.google.com:19302" }
+  ];
+  const MSG_REGRAS =
+    "A chamada ainda não foi ativada: falta ativar as regras da chamada no Firebase. " +
+    "Peça para o Vitor colar o bloco de chamadas nas regras do Firestore (console) e publicar.";
+  const mqReduzido = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+
+  /* ---------- máquina de estados pura (testável sem DOM/rede) ---------- */
+  const TRANSICOES = {
+    idle: { ligar: "chamando", receber: "recebendo", erro: "erro" },
+    chamando: {
+      aceita: "conectando", recusada: "recusada", semResposta: "sem-resposta",
+      encerrada: "encerrada", cancelar: "idle", erro: "erro"
+    },
+    recebendo: {
+      atender: "conectando", recusar: "idle", semResposta: "idle",
+      encerrada: "encerrada", erro: "erro"
+    },
+    conectando: { conectou: "em-chamada", encerrada: "encerrada", erro: "erro" },
+    "em-chamada": { encerrada: "encerrada", erro: "erro" },
+    recusada: { fechar: "idle", ligar: "chamando", receber: "recebendo" },
+    "sem-resposta": { fechar: "idle", ligar: "chamando", receber: "recebendo" },
+    encerrada: { fechar: "idle", ligar: "chamando", receber: "recebendo" },
+    erro: { fechar: "idle", ligar: "chamando", receber: "recebendo" }
+  };
+  function transicao(estadoAtual, evento) {
+    const mapa = TRANSICOES[estadoAtual];
+    if (!mapa) return estadoAtual;
+    return mapa[evento] || estadoAtual;
+  }
+
+  /* ---------- estado do módulo ---------- */
+  let estadoAtual = "idle";
+  let destruido = false;
+  let sessao = 0; // invalida async de chamada anterior
+  let chamada = null; // {id, direcao, offer}
+  let pc = null;
+  let streamLocal = null;
+  let mudo = false;
+  let inicioConversa = 0;
+  let timerTempo = 0;
+  let timerTimeout = 0;
+  let timerFechar = 0;
+  let unsubs = [];
+  let candidatosPendentes = [];
+  let candidatosLocaisFila = []; // ICE local antes do doc existir (quem liga)
+  let remotoPronto = false;
+  let ambEstavaTocando = false;
+  let regrasPendentes = false;
+  let ouvindoRecebidas = false;
+  let unsubRecebidas = null;
+  let emailOuvindo = "";
+  let proximaTentativaListener = 0;
+  let timerSessao = 0;
+  let transporteTeste = null;
+  let midiaTeste = null;
+  let identidadeTeste = null;
+  let audioCtx = null;
+  let timerToque = 0;
+  let timerVibra = 0;
+  let analisador = null;
+  let saidasAudio = [];
+  let saidaAtual = 0;
+
+  /* ---------- DOM (criado via createElement, zero innerHTML) ---------- */
+  function el(tag, classe, texto) {
+    const n = document.createElement(tag);
+    if (classe) n.className = classe;
+    if (texto != null) n.textContent = texto;
+    return n;
+  }
+  const tela = el("section", "chamada-tela");
+  tela.id = "chamadaTela";
+  tela.hidden = true;
+  tela.setAttribute("role", "dialog");
+  tela.setAttribute("aria-modal", "true");
+  tela.setAttribute("aria-label", "Chamada de voz");
+  tela.dataset.estado = "idle";
+  const canvas = el("canvas", "chamada-ondas");
+  canvas.setAttribute("aria-hidden", "true");
+  const conteudo = el("div", "chamada-conteudo");
+  const avatar = el("div", "chamada-avatar", "🌻");
+  avatar.setAttribute("aria-hidden", "true");
+  const nomeEl = el("h2", "chamada-nome", "");
+  const statusEl = el("p", "chamada-status", "");
+  statusEl.setAttribute("aria-live", "polite");
+  const tempoEl = el("p", "chamada-tempo", "");
+  tempoEl.hidden = true;
+  const notaEl = el("p", "chamada-nota", "Só vocês dois · a chamada não é gravada 🌻");
+  const botoes = el("div", "chamada-botoes");
+  function botao(classe, rotulo, aria) {
+    const b = el("button", "chamada-btn " + classe);
+    b.type = "button";
+    b.setAttribute("aria-label", aria);
+    const icone = el("span", "chamada-btn-icone", rotulo.split(" ")[0]);
+    icone.setAttribute("aria-hidden", "true");
+    const texto = el("span", "chamada-btn-texto", rotulo.split(" ").slice(1).join(" "));
+    b.appendChild(icone);
+    b.appendChild(texto);
+    botoes.appendChild(b);
+    return b;
+  }
+  const btnAtender = botao("chamada-atender", "📞 Atender", "Atender a chamada");
+  const btnRecusar = botao("chamada-recusar", "✕ Recusar", "Recusar a chamada");
+  const btnMudo = botao("chamada-mudo", "🎤 Mudo", "Silenciar o microfone");
+  btnMudo.setAttribute("aria-pressed", "false");
+  const btnSaida = botao("chamada-saida", "🔊 Som", "Trocar a saída de áudio");
+  btnSaida.hidden = true;
+  const btnEncerrar = botao("chamada-encerrar", "📞 Encerrar", "Encerrar a chamada");
+  const audioRemoto = el("audio", "chamada-audio-remoto");
+  audioRemoto.autoplay = true;
+  audioRemoto.setAttribute("playsinline", "");
+  conteudo.appendChild(avatar);
+  conteudo.appendChild(nomeEl);
+  conteudo.appendChild(statusEl);
+  conteudo.appendChild(tempoEl);
+  conteudo.appendChild(notaEl);
+  conteudo.appendChild(botoes);
+  tela.appendChild(canvas);
+  tela.appendChild(conteudo);
+  tela.appendChild(audioRemoto);
+
+  const aviso = el("div", "chamada-aviso");
+  aviso.hidden = true;
+  aviso.setAttribute("role", "alert");
+  const avisoTexto = el("span", "chamada-aviso-texto", MSG_REGRAS);
+  const avisoFechar = el("button", "chamada-aviso-fechar", "✕");
+  avisoFechar.type = "button";
+  avisoFechar.setAttribute("aria-label", "Fechar o aviso da chamada");
+  aviso.appendChild(avisoTexto);
+  aviso.appendChild(avisoFechar);
+
+  let btnLigar = null;
+  function montarBotaoChat() {
+    if (btnLigar && document.contains(btnLigar)) return;
+    const cabeca = document.querySelector("#chatPanel .chat-head");
+    if (!cabeca) return;
+    btnLigar = el("button", "chamada-btn-chat", "📞");
+    btnLigar.id = "chamadaBtn";
+    btnLigar.type = "button";
+    btnLigar.setAttribute("aria-label", "Ligar por voz");
+    btnLigar.title = "Ligar por voz 🌻";
+    const fechar = cabeca.querySelector("#chatClose");
+    if (fechar) cabeca.insertBefore(btnLigar, fechar);
+    else cabeca.appendChild(btnLigar);
+    btnLigar.addEventListener("click", function () { ligar(); });
+    atualizarRotuloBotao();
+  }
+  function atualizarRotuloBotao() {
+    if (!btnLigar) return;
+    const id = identidade();
+    const outro = id ? id.outroNome : "seu amor";
+    btnLigar.setAttribute("aria-label", "Ligar por voz para " + outro);
+    btnLigar.title = "Ligar por voz para " + outro + " 🌻";
+    btnLigar.classList.toggle("chamada-btn-chat-pendente", regrasPendentes);
+  }
+
+  /* ---------- identidade (só os dois e-mails do casal) ---------- */
+  function identidade() {
+    if (identidadeTeste) return identidadeTeste;
+    const sync = window.GaleriaSync;
+    if (!sync || typeof sync.userEmail !== "function" || typeof sync.coupleRole !== "function") return null;
+    let email = "";
+    try { email = String(sync.userEmail() || "").trim().toLowerCase(); } catch { email = ""; }
+    if (!email) return null;
+    const papel = sync.coupleRole(email);
+    if (papel !== "Vitor" && papel !== "Lenara") return null;
+    const cfg = window.GALERIA_FIREBASE || {};
+    const lista = Array.isArray(cfg.coupleEmails) ? cfg.coupleEmails : [];
+    let outroEmail = "";
+    for (let i = 0; i < lista.length; i++) {
+      const candidato = String(lista[i] || "").trim().toLowerCase();
+      if (candidato && candidato !== email && sync.coupleRole(candidato)) outroEmail = candidato;
+    }
+    if (!outroEmail) return null;
+    return {
+      meuEmail: email,
+      meuNome: papel,
+      outroEmail: outroEmail,
+      outroNome: papel === "Vitor" ? "Lenara" : "Vitor"
+    };
+  }
+
+  /* ---------- transporte de sinalização (Firestore ou falso de teste) ---------- */
+  function firestoreDb() {
+    const fb = window.firebase;
+    if (!fb || !fb.apps || !fb.apps.length || typeof fb.firestore !== "function") return null;
+    try { return fb.firestore(); } catch { return null; }
+  }
+  function transporte() {
+    if (transporteTeste) return transporteTeste;
+    const db = firestoreDb();
+    if (!db) return null;
+    const col = function () { return db.collection("chamadas"); };
+    return {
+      criar: function (doc) {
+        const ref = col().doc();
+        return ref.set(doc).then(function () { return ref.id; });
+      },
+      atualizar: function (id, patch) { return col().doc(id).update(patch); },
+      ouvirChamada: function (id, cb, errCb) {
+        return col().doc(id).onSnapshot(function (snap) {
+          cb(snap.exists ? snap.data() : null);
+        }, errCb);
+      },
+      ouvirRecebidas: function (meuEmail, cb, errCb) {
+        return col().where("para", "==", meuEmail).where("estado", "==", "chamando")
+          .onSnapshot(function (snap) {
+            const docs = [];
+            snap.forEach(function (d) {
+              const dados = d.data() || {};
+              dados.id = d.id;
+              docs.push(dados);
+            });
+            cb(docs);
+          }, errCb);
+      },
+      adicionarCandidato: function (id, cand) {
+        return col().doc(id).collection("candidatos").add(cand);
+      },
+      ouvirCandidatos: function (id, cb, errCb) {
+        return col().doc(id).collection("candidatos").onSnapshot(function (snap) {
+          snap.docChanges().forEach(function (mudanca) {
+            if (mudanca.type === "added") cb(mudanca.doc.data());
+          });
+        }, errCb);
+      },
+      apagar: function (id) {
+        const ref = col().doc(id);
+        return ref.collection("candidatos").get().then(function (snap) {
+          const promessas = [];
+          snap.forEach(function (d) { promessas.push(d.ref.delete().catch(function () {})); });
+          return Promise.all(promessas);
+        }).then(function () { return ref.delete(); });
+      }
+    };
+  }
+  function ehPermissaoNegada(e) {
+    const codigo = (e && e.code) || "";
+    return codigo === "permission-denied" || /permission-denied|insufficient permissions/i.test(String((e && e.message) || ""));
+  }
+  function marcarRegrasPendentes() {
+    regrasPendentes = true;
+    aviso.hidden = false;
+    atualizarRotuloBotao();
+  }
+
+  /* ---------- listener de recebidas: só após login autorizado ---------- */
+  function verificarSessao() {
+    if (destruido) return;
+    montarBotaoChat();
+    const id = identidade();
+    if (!id) {
+      if (ouvindoRecebidas) pararListenerRecebidas();
+      if (estadoAtual !== "idle" && !identidadeTeste) encerrarLocal("encerrada", "Você saiu da conta — chamada encerrada.");
+      atualizarRotuloBotao();
+      return;
+    }
+    atualizarRotuloBotao();
+    if (ouvindoRecebidas && emailOuvindo === id.meuEmail) return;
+    if (Date.now() < proximaTentativaListener) return;
+    const t = transporte();
+    if (!t) return; // Firebase ainda subindo: tenta no próximo ciclo
+    pararListenerRecebidas();
+    try {
+      unsubRecebidas = t.ouvirRecebidas(id.meuEmail, function (docs) {
+        regrasPendentes = false;
+        aviso.hidden = true;
+        atualizarRotuloBotao();
+        (docs || []).forEach(function (doc) { aoReceberDoc(doc); });
+      }, function (e) {
+        ouvindoRecebidas = false;
+        emailOuvindo = "";
+        proximaTentativaListener = Date.now() + 60000;
+        if (ehPermissaoNegada(e)) marcarRegrasPendentes();
+      });
+      ouvindoRecebidas = true;
+      emailOuvindo = id.meuEmail;
+    } catch (e) {
+      proximaTentativaListener = Date.now() + 60000;
+      if (ehPermissaoNegada(e)) marcarRegrasPendentes();
+    }
+  }
+  function pararListenerRecebidas() {
+    if (unsubRecebidas) { try { unsubRecebidas(); } catch { /* já fechado */ } }
+    unsubRecebidas = null;
+    ouvindoRecebidas = false;
+    emailOuvindo = "";
+  }
+
+  /* ---------- tela / estados visuais ---------- */
+  function mostrarTela(nome, status) {
+    nomeEl.textContent = nome || "";
+    statusEl.textContent = status || "";
+    tela.hidden = false;
+    dimensionarCanvas();
+    iniciarOndas();
+  }
+  function fecharTela() {
+    tela.hidden = true;
+    pararOndas();
+    if (btnLigar && document.contains(btnLigar)) {
+      try { btnLigar.focus({ preventScroll: true }); } catch { btnLigar.focus(); }
+    }
+  }
+  function definirEstado(novo, status) {
+    estadoAtual = novo;
+    tela.dataset.estado = novo;
+    if (status != null) statusEl.textContent = status;
+    tempoEl.hidden = novo !== "em-chamada";
+    btnEncerrar.querySelector(".chamada-btn-texto").textContent =
+      (novo === "recusada" || novo === "sem-resposta" || novo === "encerrada" || novo === "erro")
+        ? "Fechar" : "Encerrar";
+  }
+  function focarPrincipal() {
+    const alvo = estadoAtual === "recebendo" ? btnAtender : btnEncerrar;
+    try { alvo.focus({ preventScroll: true }); } catch { alvo.focus(); }
+  }
+
+  /* ---------- som ambiente do app: pausa durante a chamada ---------- */
+  function pausarAmbiente() {
+    const amb = document.getElementById("ambAudio");
+    if (amb && !amb.paused) { ambEstavaTocando = true; amb.pause(); }
+  }
+  function retomarAmbiente() {
+    if (!ambEstavaTocando) return;
+    ambEstavaTocando = false;
+    const amb = document.getElementById("ambAudio");
+    if (amb && amb.paused) {
+      const p = amb.play();
+      if (p && p.catch) p.catch(function () { /* autoplay barrado: fica pausado */ });
+    }
+  }
+
+  /* ---------- toque sonoro original (Web Audio) + vibração ---------- */
+  function garantirAudioCtx() {
+    if (audioCtx) {
+      if (audioCtx.state === "suspended") audioCtx.resume().catch(function () {});
+      return audioCtx;
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try { audioCtx = new AC(); } catch { audioCtx = null; }
+    return audioCtx;
+  }
+  function tocarNota(freq, atrasoSeg, durSeg, volume) {
+    const ctx = garantirAudioCtx();
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const ganho = ctx.createGain();
+    const t0 = ctx.currentTime + atrasoSeg;
+    osc.type = "sine";
+    osc.frequency.value = freq;
+    ganho.gain.setValueAtTime(0.0001, t0);
+    ganho.gain.exponentialRampToValueAtTime(volume, t0 + 0.03);
+    ganho.gain.exponentialRampToValueAtTime(0.0001, t0 + durSeg);
+    osc.connect(ganho);
+    ganho.connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + durSeg + 0.05);
+  }
+  function iniciarToque(recebendo) {
+    pararToque();
+    const tocar = function () {
+      if (recebendo) {
+        // melodia original curtinha, tipo caixinha de música
+        tocarNota(659.25, 0, 0.55, 0.16);
+        tocarNota(880, 0.28, 0.55, 0.16);
+        tocarNota(1046.5, 0.56, 0.8, 0.14);
+      } else {
+        tocarNota(440, 0, 0.7, 0.05);
+        tocarNota(440, 1.1, 0.7, 0.05);
+      }
+    };
+    tocar();
+    timerToque = setInterval(tocar, recebendo ? 2600 : 3400);
+    if (recebendo && navigator.vibrate) {
+      const vibrar = function () { try { navigator.vibrate([420, 180, 420]); } catch { /* sem vibração */ } };
+      vibrar();
+      timerVibra = setInterval(vibrar, 2600);
+    }
+  }
+  function pararToque() {
+    if (timerToque) clearInterval(timerToque);
+    if (timerVibra) clearInterval(timerVibra);
+    timerToque = 0;
+    timerVibra = 0;
+    if (navigator.vibrate) { try { navigator.vibrate(0); } catch { /* idem */ } }
+  }
+
+  /* ---------- ondas em canvas (nada estático; reduced-motion para) ---------- */
+  let rafOndas = 0;
+  let ultimoQuadro = 0;
+  function dimensionarCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    canvas.width = Math.max(1, Math.round(window.innerWidth * dpr));
+    canvas.height = Math.max(1, Math.round(window.innerHeight * dpr));
+  }
+  function amplitudeVoz() {
+    if (!analisador) return 0;
+    const dados = new Uint8Array(analisador.frequencyBinCount);
+    analisador.getByteTimeDomainData(dados);
+    let soma = 0;
+    for (let i = 0; i < dados.length; i++) {
+      const v = (dados[i] - 128) / 128;
+      soma += v * v;
+    }
+    return Math.min(1, Math.sqrt(soma / dados.length) * 3.2);
+  }
+  function desenharOndas(agora) {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const w = canvas.width;
+    const h = canvas.height;
+    const escuro = document.documentElement.dataset.theme === "dark";
+    ctx.clearRect(0, 0, w, h);
+    const amp = amplitudeVoz();
+    const respiro = 0.35 + 0.2 * Math.sin(agora / 900) + amp * 0.9;
+    const cores = escuro
+      ? ["rgba(247,209,84,0.55)", "rgba(255,248,230,0.35)", "rgba(127,178,229,0.45)"]
+      : ["rgba(245,185,33,0.6)", "rgba(46,90,168,0.4)", "rgba(255,207,63,0.55)"];
+    for (let camada = 0; camada < 3; camada++) {
+      ctx.beginPath();
+      const baseY = h * (0.52 + camada * 0.09);
+      const altura = h * 0.055 * respiro * (1 - camada * 0.22);
+      for (let x = 0; x <= w; x += 6) {
+        const y = baseY
+          + Math.sin(x / (w * 0.16) + agora / (620 + camada * 180) + camada * 1.7) * altura
+          + Math.sin(x / (w * 0.045) - agora / 410) * altura * 0.35;
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = cores[camada];
+      ctx.lineWidth = Math.max(1.5, h * 0.0035);
+      ctx.stroke();
+    }
+    // anéis pulsando ao redor do avatar (centro alto da tela)
+    const cx = w / 2;
+    const cy = h * 0.34;
+    for (let anel = 0; anel < 3; anel++) {
+      const fase = ((agora / 2400) + anel / 3) % 1;
+      const raio = (0.09 + fase * 0.22 + amp * 0.03) * Math.min(w, h);
+      ctx.beginPath();
+      ctx.arc(cx, cy, raio, 0, Math.PI * 2);
+      ctx.strokeStyle = escuro
+        ? "rgba(247,209,84," + (0.4 * (1 - fase)).toFixed(3) + ")"
+        : "rgba(245,185,33," + (0.5 * (1 - fase)).toFixed(3) + ")";
+      ctx.lineWidth = Math.max(1.5, h * 0.003);
+      ctx.stroke();
+    }
+    // pontinhos de girassol girando devagar
+    const giro = agora / 14000;
+    for (let i = 0; i < 36; i++) {
+      const ang = giro + (i / 36) * Math.PI * 2;
+      const raio = Math.min(w, h) * (0.2 + 0.02 * Math.sin(agora / 700 + i));
+      const x = cx + Math.cos(ang) * raio;
+      const y = cy + Math.sin(ang) * raio * 0.92;
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(1.6, h * 0.004), 0, Math.PI * 2);
+      ctx.fillStyle = escuro ? "rgba(255,207,63,0.75)" : "rgba(214,144,10,0.8)";
+      ctx.fill();
+    }
+  }
+  function iniciarOndas() {
+    pararOndas();
+    if (mqReduzido && mqReduzido.matches) { desenharOndas(1200); return; }
+    const passo = function (agora) {
+      if (tela.hidden || destruido) return;
+      rafOndas = requestAnimationFrame(passo);
+      if (document.hidden) return;
+      if (agora - ultimoQuadro < 33) return; // ~30fps
+      ultimoQuadro = agora;
+      desenharOndas(agora);
+    };
+    rafOndas = requestAnimationFrame(passo);
+  }
+  function pararOndas() {
+    if (rafOndas) cancelAnimationFrame(rafOndas);
+    rafOndas = 0;
+  }
+
+  /* ---------- mídia e PeerConnection ---------- */
+  function obterMidia() {
+    if (midiaTeste) return midiaTeste();
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+      return Promise.reject(new Error("sem-microfone"));
+    }
+    return navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: false
+    });
+  }
+  function mensagemErroMidia(e) {
+    const nome = (e && e.name) || "";
+    if (nome === "NotAllowedError" || nome === "SecurityError") {
+      return "O microfone está bloqueado. Libere o microfone para este site nas configurações do navegador e tente de novo.";
+    }
+    if (nome === "NotFoundError" || nome === "OverconstrainedError" || (e && e.message) === "sem-microfone") {
+      return "Não achei um microfone neste aparelho.";
+    }
+    return "Não consegui abrir o microfone agora. Tente de novo em instantes.";
+  }
+  function criarPc(minhaSessao, id, t) {
+    const conexao = new RTCPeerConnection({ iceServers: SERVIDORES_ICE });
+    conexao.onicecandidate = function (ev) {
+      if (!ev.candidate || minhaSessao !== sessao) return;
+      const c = ev.candidate;
+      const cand = {
+        de: id.meuEmail,
+        candidate: c.candidate,
+        sdpMid: c.sdpMid != null ? c.sdpMid : null,
+        sdpMLineIndex: c.sdpMLineIndex != null ? c.sdpMLineIndex : null,
+        usernameFragment: c.usernameFragment != null ? c.usernameFragment : null,
+        criadaEm: Date.now()
+      };
+      if (!chamada) { candidatosLocaisFila.push(cand); return; }
+      t.adicionarCandidato(chamada.id, cand)
+        .catch(function () { /* candidato perdido: os próximos seguem */ });
+    };
+    conexao.ontrack = function (ev) {
+      const remoto = (ev.streams && ev.streams[0]) || null;
+      if (!remoto) return;
+      audioRemoto.srcObject = remoto;
+      const p = audioRemoto.play();
+      if (p && p.catch) p.catch(function () { /* toque em Atender/Encerrar destrava */ });
+      try {
+        const ctx = garantirAudioCtx();
+        if (ctx && ctx.createMediaStreamSource) {
+          analisador = ctx.createAnalyser();
+          analisador.fftSize = 512;
+          ctx.createMediaStreamSource(remoto).connect(analisador);
+        }
+      } catch { analisador = null; }
+      prepararSaidasAudio();
+    };
+    const aoConectar = function () {
+      if (minhaSessao !== sessao) return;
+      if (estadoAtual === "conectando") {
+        definirEstado(transicao(estadoAtual, "conectou"), "Em chamada 🌻");
+        iniciarRelogio();
+      }
+    };
+    conexao.onconnectionstatechange = function () {
+      if (minhaSessao !== sessao) return;
+      const s = conexao.connectionState;
+      if (s === "connected") aoConectar();
+      else if (s === "failed") {
+        encerrarLocal("erro",
+          "Não conectou desta vez. Sem servidor TURN (custo zero), algumas redes de operadora " +
+          "bloqueiam a ligação direta — tentem no Wi-Fi ou troquem de rede e liguem de novo.");
+      } else if (s === "disconnected" && estadoAtual === "em-chamada") {
+        statusEl.textContent = "Conexão fraca… tentando voltar 🌻";
+      }
+    };
+    conexao.oniceconnectionstatechange = function () {
+      const s = conexao.iceConnectionState;
+      if (s === "connected" || s === "completed") aoConectar();
+    };
+    return conexao;
+  }
+  function prepararSaidasAudio() {
+    btnSaida.hidden = true;
+    if (typeof audioRemoto.setSinkId !== "function" || !navigator.mediaDevices
+        || typeof navigator.mediaDevices.enumerateDevices !== "function") return;
+    navigator.mediaDevices.enumerateDevices().then(function (disp) {
+      saidasAudio = disp.filter(function (d) { return d.kind === "audiooutput" && d.deviceId; });
+      btnSaida.hidden = saidasAudio.length < 2;
+    }).catch(function () { btnSaida.hidden = true; });
+  }
+  function ouvirCandidatos(t, id) {
+    const unsub = t.ouvirCandidatos(chamada.id, function (cand) {
+      if (!cand || cand.de === id.meuEmail || !cand.candidate) return;
+      const init = {
+        candidate: cand.candidate,
+        sdpMid: cand.sdpMid != null ? cand.sdpMid : undefined,
+        sdpMLineIndex: cand.sdpMLineIndex != null ? cand.sdpMLineIndex : undefined,
+        usernameFragment: cand.usernameFragment != null ? cand.usernameFragment : undefined
+      };
+      if (pc && remotoPronto) pc.addIceCandidate(init).catch(function () {});
+      else candidatosPendentes.push(init);
+    }, function () { /* sinalização principal avisa o erro */ });
+    if (typeof unsub === "function") unsubs.push(unsub);
+  }
+  function aplicarCandidatosPendentes() {
+    if (!pc) return;
+    const fila = candidatosPendentes;
+    candidatosPendentes = [];
+    fila.forEach(function (init) { pc.addIceCandidate(init).catch(function () {}); });
+  }
+  function iniciarRelogio() {
+    if (timerTempo) return;
+    inicioConversa = Date.now();
+    const tick = function () {
+      const seg = Math.max(0, Math.floor((Date.now() - inicioConversa) / 1000));
+      const mm = String(Math.floor(seg / 60)).padStart(2, "0");
+      const ss = String(seg % 60).padStart(2, "0");
+      tempoEl.textContent = mm + ":" + ss;
+    };
+    tick();
+    timerTempo = setInterval(tick, 500);
+  }
+
+  /* ---------- limpeza ---------- */
+  function limparRecursos() {
+    pararToque();
+    if (timerTimeout) clearTimeout(timerTimeout);
+    if (timerTempo) clearInterval(timerTempo);
+    timerTimeout = 0;
+    timerTempo = 0;
+    unsubs.forEach(function (u) { try { u(); } catch { /* já fechado */ } });
+    unsubs = [];
+    candidatosPendentes = [];
+    candidatosLocaisFila = [];
+    remotoPronto = false;
+    analisador = null;
+    if (pc) { try { pc.close(); } catch { /* idem */ } pc = null; }
+    if (streamLocal) {
+      streamLocal.getTracks().forEach(function (track) { try { track.stop(); } catch { /* idem */ } });
+      streamLocal = null;
+    }
+    audioRemoto.srcObject = null;
+    mudo = false;
+    btnMudo.setAttribute("aria-pressed", "false");
+    btnMudo.querySelector(".chamada-btn-texto").textContent = "Mudo";
+    btnSaida.hidden = true;
+    retomarAmbiente();
+  }
+  function apagarDocDepois(t, idChamada, atrasoMs) {
+    if (!t || !idChamada) return;
+    setTimeout(function () {
+      t.apagar(idChamada).catch(function () { /* outro aparelho limpa / expira */ });
+    }, atrasoMs);
+  }
+  // Encerra localmente mostrando um estado final breve (ou fecha já).
+  function encerrarLocal(estadoFinal, status) {
+    sessao++;
+    const t = transporte();
+    const idChamada = chamada ? chamada.id : null;
+    chamada = null;
+    limparRecursos();
+    if (estadoFinal === "idle") {
+      definirEstado("idle", "");
+      fecharTela();
+      return;
+    }
+    definirEstado(estadoFinal, status);
+    if (tela.hidden) {
+      const id = identidade();
+      mostrarTela(id ? id.outroNome : "", status);
+    }
+    focarPrincipal();
+    if (timerFechar) clearTimeout(timerFechar);
+    timerFechar = setTimeout(function () {
+      if (estadoAtual === estadoFinal) { definirEstado("idle", ""); fecharTela(); }
+    }, estadoFinal === "erro" ? 12000 : 3500);
+    return { t: t, idChamada: idChamada };
+  }
+  function erroNaTela(mensagem) {
+    encerrarLocal("erro", mensagem);
+  }
+
+  /* ---------- ligar (quem chama) ---------- */
+  async function ligar() {
+    if (destruido) return false;
+    if (estadoAtual === "chamando" || estadoAtual === "recebendo"
+        || estadoAtual === "conectando" || estadoAtual === "em-chamada") return false;
+    const id = identidade();
+    if (!id) {
+      mostrarTela("Chamada de voz", "");
+      erroNaTela("Entre com o e-mail do casal para ligar. A chamada é só entre Vitor e Lenara 🌻");
+      return false;
+    }
+    const t = transporte();
+    if (!t) {
+      mostrarTela(id.outroNome, "");
+      erroNaTela("A conexão com a nuvem ainda está subindo. Espere alguns segundos e tente de novo.");
+      return false;
+    }
+    if (timerFechar) clearTimeout(timerFechar);
+    sessao++;
+    const minhaSessao = sessao;
+    definirEstado(transicao(estadoAtual, "ligar"), "Chamando " + id.outroNome + "… tocando 🌻");
+    mostrarTela(id.outroNome, statusEl.textContent);
+    focarPrincipal();
+    pausarAmbiente();
+    try {
+      streamLocal = await obterMidia();
+      if (minhaSessao !== sessao) { pararStreamSolto(); return false; }
+      pc = criarPc(minhaSessao, id, t);
+      streamLocal.getTracks().forEach(function (track) { pc.addTrack(track, streamLocal); });
+      const oferta = await pc.createOffer();
+      await pc.setLocalDescription(oferta);
+      if (minhaSessao !== sessao) return false;
+      const agora = Date.now();
+      const callId = await t.criar({
+        de: id.meuEmail,
+        para: id.outroEmail,
+        estado: "chamando",
+        criadaEm: agora,
+        atualizadaEm: agora,
+        offer: { type: oferta.type, sdp: oferta.sdp }
+      });
+      if (minhaSessao !== sessao) { apagarDocDepois(t, callId, 0); return false; }
+      chamada = { id: callId, direcao: "saida" };
+      regrasPendentes = false;
+      aviso.hidden = true;
+      atualizarRotuloBotao();
+      // candidatos ICE que nasceram antes do doc existir saem agora
+      const filaLocal = candidatosLocaisFila;
+      candidatosLocaisFila = [];
+      filaLocal.forEach(function (cand) {
+        t.adicionarCandidato(callId, cand).catch(function () {});
+      });
+      ouvirCandidatos(t, id);
+      const unsub = t.ouvirChamada(callId, function (doc) {
+        if (minhaSessao !== sessao) return;
+        aoAtualizarDocSaida(doc, id, t);
+      }, function (e) {
+        if (minhaSessao !== sessao) return;
+        if (ehPermissaoNegada(e)) { marcarRegrasPendentes(); erroNaTela(MSG_REGRAS); }
+      });
+      if (typeof unsub === "function") unsubs.push(unsub);
+      iniciarToque(false);
+      timerTimeout = setTimeout(function () {
+        if (minhaSessao !== sessao || estadoAtual !== "chamando") return;
+        t.atualizar(callId, { estado: "encerrada", atualizadaEm: Date.now() }).catch(function () {});
+        apagarDocDepois(t, callId, 2000);
+        encerrarLocal(transicao(estadoAtual, "semResposta"),
+          id.outroNome + " não atendeu agora. Tente de novo daqui a pouco 🌻");
+      }, TIMEOUT_MS);
+      return true;
+    } catch (e) {
+      if (minhaSessao !== sessao) return false;
+      if (ehPermissaoNegada(e)) {
+        marcarRegrasPendentes();
+        erroNaTela(MSG_REGRAS);
+      } else if (e && (e.name === "NotAllowedError" || e.name === "NotFoundError"
+          || e.name === "SecurityError" || e.message === "sem-microfone")) {
+        erroNaTela(mensagemErroMidia(e));
+      } else {
+        erroNaTela("Não consegui iniciar a chamada agora. Confira a internet e tente de novo.");
+      }
+      return false;
+    }
+  }
+  function pararStreamSolto() {
+    if (streamLocal) {
+      streamLocal.getTracks().forEach(function (track) { try { track.stop(); } catch { /* idem */ } });
+      streamLocal = null;
+    }
+  }
+  async function aoAtualizarDocSaida(doc, id, t) {
+    if (!doc) {
+      if (estadoAtual === "chamando") {
+        encerrarLocal(transicao(estadoAtual, "recusada"), id.outroNome + " recusou a chamada.");
+      } else if (estadoAtual === "conectando" || estadoAtual === "em-chamada") {
+        encerrarLocal(transicao(estadoAtual, "encerrada"), "Chamada encerrada 🌻");
+      }
+      return;
+    }
+    if (doc.estado === "aceita" && doc.answer && estadoAtual === "chamando" && pc) {
+      pararToque();
+      if (timerTimeout) clearTimeout(timerTimeout);
+      timerTimeout = 0;
+      definirEstado(transicao(estadoAtual, "aceita"), "Conectando com " + id.outroNome + "… 🌻");
+      try {
+        await pc.setRemoteDescription({ type: doc.answer.type, sdp: doc.answer.sdp });
+        remotoPronto = true;
+        aplicarCandidatosPendentes();
+      } catch {
+        erroNaTela("A resposta da chamada veio inválida. Encerrem e liguem de novo.");
+      }
+    } else if (doc.estado === "recusada" && estadoAtual === "chamando") {
+      const idChamada = chamada ? chamada.id : null;
+      encerrarLocal(transicao(estadoAtual, "recusada"), id.outroNome + " recusou a chamada.");
+      apagarDocDepois(t, idChamada, 500);
+    } else if (doc.estado === "encerrada"
+        && (estadoAtual === "chamando" || estadoAtual === "conectando" || estadoAtual === "em-chamada")) {
+      const texto = estadoAtual === "chamando"
+        ? id.outroNome + " não atendeu agora. Tente de novo daqui a pouco 🌻"
+        : "Chamada encerrada 🌻";
+      const evento = estadoAtual === "chamando" ? "semResposta" : "encerrada";
+      const idChamada = chamada ? chamada.id : null;
+      encerrarLocal(transicao(estadoAtual, evento), texto);
+      apagarDocDepois(t, idChamada, 500);
+    }
+  }
+
+  /* ---------- receber / atender / recusar ---------- */
+  function aoReceberDoc(doc) {
+    const id = identidade();
+    if (!id || !doc || !doc.id) return;
+    if (doc.para !== id.meuEmail || doc.de !== id.outroEmail) return;
+    if (doc.estado !== "chamando" || !doc.offer || typeof doc.offer.sdp !== "string") return;
+    const idade = Date.now() - (Number(doc.criadaEm) || 0);
+    const t = transporte();
+    if (idade > EXPIRA_MS || idade < -15000) {
+      if (t) apagarDocDepois(t, doc.id, 0); // lixo expirado: limpa
+      return;
+    }
+    if (chamada && chamada.id === doc.id) return;
+    if (estadoAtual !== "idle" && estadoAtual !== "recusada"
+        && estadoAtual !== "sem-resposta" && estadoAtual !== "encerrada" && estadoAtual !== "erro") {
+      // ocupado: recusa a segunda chamada sem derrubar a atual
+      if (t) t.atualizar(doc.id, { estado: "recusada", atualizadaEm: Date.now() }).catch(function () {});
+      return;
+    }
+    if (timerFechar) clearTimeout(timerFechar);
+    sessao++;
+    const minhaSessao = sessao;
+    chamada = { id: doc.id, direcao: "entrada", offer: doc.offer };
+    definirEstado(transicao(estadoAtual, "receber"), id.outroNome + " está ligando para você 🌻");
+    mostrarTela(id.outroNome, statusEl.textContent);
+    focarPrincipal();
+    pausarAmbiente();
+    iniciarToque(true);
+    timerTimeout = setTimeout(function () {
+      if (minhaSessao !== sessao || estadoAtual !== "recebendo") return;
+      if (t) {
+        t.atualizar(doc.id, { estado: "encerrada", atualizadaEm: Date.now() }).catch(function () {});
+        apagarDocDepois(t, doc.id, 2000);
+      }
+      encerrarLocal(transicao(estadoAtual, "semResposta"), "");
+    }, TIMEOUT_MS);
+  }
+  async function atender() {
+    if (estadoAtual !== "recebendo" || !chamada) return false;
+    const id = identidade();
+    const t = transporte();
+    if (!id || !t) { erroNaTela("A conexão caiu. Peça para ligarem de novo."); return false; }
+    const minhaSessao = sessao;
+    const callId = chamada.id;
+    const oferta = chamada.offer;
+    pararToque();
+    if (timerTimeout) clearTimeout(timerTimeout);
+    timerTimeout = 0;
+    definirEstado(transicao(estadoAtual, "atender"), "Conectando com " + id.outroNome + "… 🌻");
+    focarPrincipal();
+    try {
+      streamLocal = await obterMidia();
+      if (minhaSessao !== sessao) { pararStreamSolto(); return false; }
+      pc = criarPc(minhaSessao, id, t);
+      streamLocal.getTracks().forEach(function (track) { pc.addTrack(track, streamLocal); });
+      ouvirCandidatos(t, id);
+      await pc.setRemoteDescription({ type: oferta.type || "offer", sdp: oferta.sdp });
+      remotoPronto = true;
+      aplicarCandidatosPendentes();
+      const resposta = await pc.createAnswer();
+      await pc.setLocalDescription(resposta);
+      if (minhaSessao !== sessao) return false;
+      await t.atualizar(callId, {
+        estado: "aceita",
+        answer: { type: resposta.type, sdp: resposta.sdp },
+        atualizadaEm: Date.now()
+      });
+      const unsub = t.ouvirChamada(callId, function (doc) {
+        if (minhaSessao !== sessao) return;
+        if (!doc || doc.estado === "encerrada") {
+          if (estadoAtual === "conectando" || estadoAtual === "em-chamada") {
+            encerrarLocal(transicao(estadoAtual, "encerrada"), "Chamada encerrada 🌻");
+            apagarDocDepois(t, callId, 500);
+          }
+        }
+      }, function () { /* erro de sinalização não derruba o áudio já aberto */ });
+      if (typeof unsub === "function") unsubs.push(unsub);
+      return true;
+    } catch (e) {
+      if (minhaSessao !== sessao) return false;
+      if (ehPermissaoNegada(e)) {
+        marcarRegrasPendentes();
+        erroNaTela(MSG_REGRAS);
+      } else if (e && (e.name === "NotAllowedError" || e.name === "NotFoundError"
+          || e.name === "SecurityError" || e.message === "sem-microfone")) {
+        t.atualizar(callId, { estado: "recusada", atualizadaEm: Date.now() }).catch(function () {});
+        apagarDocDepois(t, callId, 3000);
+        erroNaTela(mensagemErroMidia(e));
+      } else {
+        erroNaTela("Não consegui atender agora. Peça para ligarem de novo.");
+      }
+      return false;
+    }
+  }
+  function recusar() {
+    if (estadoAtual !== "recebendo" || !chamada) return;
+    const t = transporte();
+    const callId = chamada.id;
+    if (t) {
+      t.atualizar(callId, { estado: "recusada", atualizadaEm: Date.now() }).catch(function () {});
+      apagarDocDepois(t, callId, 4000); // tempo do outro lado ver "recusada"
+    }
+    encerrarLocal(transicao(estadoAtual, "recusar"), "");
+  }
+
+  /* ---------- encerrar (botão / API) ---------- */
+  function encerrar() {
+    if (estadoAtual === "recebendo") { recusar(); return; }
+    if (estadoAtual === "idle") { fecharTela(); return; }
+    if (estadoAtual === "recusada" || estadoAtual === "sem-resposta"
+        || estadoAtual === "encerrada" || estadoAtual === "erro") {
+      if (timerFechar) clearTimeout(timerFechar);
+      definirEstado(transicao(estadoAtual, "fechar"), "");
+      fecharTela();
+      return;
+    }
+    const t = transporte();
+    const callId = chamada ? chamada.id : null;
+    const eraChamando = estadoAtual === "chamando";
+    if (t && callId) {
+      t.atualizar(callId, { estado: "encerrada", atualizadaEm: Date.now() }).catch(function () {});
+      apagarDocDepois(t, callId, 2000);
+    }
+    encerrarLocal(eraChamando ? transicao(estadoAtual, "cancelar") : transicao(estadoAtual, "encerrada"),
+      eraChamando ? "" : "Chamada encerrada 🌻");
+  }
+
+  /* ---------- eventos da tela ---------- */
+  btnAtender.addEventListener("click", function () { atender(); });
+  btnRecusar.addEventListener("click", function () { recusar(); });
+  btnEncerrar.addEventListener("click", function () { encerrar(); });
+  btnMudo.addEventListener("click", function () {
+    mudo = !mudo;
+    if (streamLocal) {
+      streamLocal.getAudioTracks().forEach(function (track) { track.enabled = !mudo; });
+    }
+    btnMudo.setAttribute("aria-pressed", mudo ? "true" : "false");
+    btnMudo.querySelector(".chamada-btn-texto").textContent = mudo ? "Desmutar" : "Mudo";
+    btnMudo.setAttribute("aria-label", mudo ? "Reativar o microfone" : "Silenciar o microfone");
+    if (estadoAtual === "em-chamada") {
+      statusEl.textContent = mudo ? "Microfone silenciado 🔇" : "Em chamada 🌻";
+    }
+  });
+  btnSaida.addEventListener("click", function () {
+    if (!saidasAudio.length || typeof audioRemoto.setSinkId !== "function") return;
+    saidaAtual = (saidaAtual + 1) % saidasAudio.length;
+    audioRemoto.setSinkId(saidasAudio[saidaAtual].deviceId).then(function () {
+      statusEl.textContent = "Saída de áudio trocada 🔊";
+    }).catch(function () {
+      statusEl.textContent = "Este aparelho não deixou trocar a saída de áudio.";
+    });
+  });
+  avisoFechar.addEventListener("click", function () { aviso.hidden = true; });
+  tela.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") { ev.preventDefault(); encerrar(); return; }
+    if (ev.key !== "Tab") return;
+    const visiveis = [btnAtender, btnRecusar, btnMudo, btnSaida, btnEncerrar]
+      .filter(function (b) { return !b.hidden && b.offsetParent !== null; });
+    if (!visiveis.length) return;
+    const primeiro = visiveis[0];
+    const ultimo = visiveis[visiveis.length - 1];
+    if (ev.shiftKey && document.activeElement === primeiro) { ev.preventDefault(); ultimo.focus(); }
+    else if (!ev.shiftKey && document.activeElement === ultimo) { ev.preventDefault(); primeiro.focus(); }
+  });
+  window.addEventListener("resize", function () {
+    if (!tela.hidden) { dimensionarCanvas(); if (mqReduzido && mqReduzido.matches) desenharOndas(1200); }
+  });
+  window.addEventListener("pagehide", function () {
+    if (chamada && (estadoAtual === "chamando" || estadoAtual === "conectando" || estadoAtual === "em-chamada")) {
+      const t = transporte();
+      if (t) t.atualizar(chamada.id, { estado: "encerrada", atualizadaEm: Date.now() }).catch(function () {});
+    }
+    pararToque();
+    pararStreamSolto();
+  });
+
+  /* ---------- arranque ---------- */
+  function arrancar() {
+    if (destruido) return;
+    document.body.appendChild(tela);
+    document.body.appendChild(aviso);
+    montarBotaoChat();
+    verificarSessao();
+    timerSessao = setInterval(verificarSessao, 2000);
+  }
+  if (document.body) arrancar();
+  else document.addEventListener("DOMContentLoaded", arrancar);
+
+  window.GaleriaChamada = {
+    ligar: ligar,
+    encerrar: encerrar,
+    estado: function () {
+      const id = identidade();
+      return {
+        estado: estadoAtual,
+        papel: id ? id.meuNome : "",
+        outroNome: id ? id.outroNome : "",
+        mudo: mudo,
+        duracaoSeg: estadoAtual === "em-chamada" && inicioConversa
+          ? Math.floor((Date.now() - inicioConversa) / 1000) : 0,
+        ouvindoRecebidas: ouvindoRecebidas,
+        regrasPendentes: regrasPendentes
+      };
+    },
+    destruir: function () {
+      destruido = true;
+      sessao++;
+      if (timerSessao) clearInterval(timerSessao);
+      if (timerFechar) clearTimeout(timerFechar);
+      pararListenerRecebidas();
+      chamada = null;
+      limparRecursos();
+      pararOndas();
+      if (tela.parentNode) tela.parentNode.removeChild(tela);
+      if (aviso.parentNode) aviso.parentNode.removeChild(aviso);
+      if (btnLigar && btnLigar.parentNode) btnLigar.parentNode.removeChild(btnLigar);
+      estadoAtual = "idle";
+    }
+  };
+
+  /* Gancho mínimo de teste: máquina pura + transporte/mídia falsos.
+     Não expõe dado nenhum do casal. */
+  window.__galeriaChamadaTest = {
+    transicao: transicao,
+    estados: Object.keys(TRANSICOES),
+    injetarTransporte: function (t, identidadeFalsa) {
+      transporteTeste = t || null;
+      identidadeTeste = identidadeFalsa || null;
+      proximaTentativaListener = 0;
+      pararListenerRecebidas();
+      verificarSessao();
+    },
+    injetarMidia: function (fn) { midiaTeste = typeof fn === "function" ? fn : null; },
+    simularRecebida: function (doc) { aoReceberDoc(doc); },
+    atender: atender,
+    recusar: recusar
+  };
+})();

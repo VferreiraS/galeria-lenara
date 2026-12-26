@@ -1,0 +1,185 @@
+/* datas.css — Frente 2 v95: cartão discreto de feriados + virada.
+   Fica no fluxo do feed (após #poesiaCard), nunca cobre conteúdo.
+   Chip pulsa suavemente (nada estático); reduced-motion pausa tudo.
+   Dois temas legíveis; alvo de toque >= 44px; sem inline style. */
+
+.datas-card {
+  margin: 10px 12px 4px;
+  padding: 6px 10px;
+  border-radius: 20px;
+  color: #fff8e6;
+  background: linear-gradient(135deg, rgba(30, 58, 115, 0.55), rgba(10, 18, 40, 0.72));
+  border: 1px solid rgba(255, 207, 63, 0.28);
+  box-shadow: 0 6px 22px rgba(10, 20, 50, 0.28);
+  animation: datas-entrada 0.6s ease-out both;
+}
+
+.datas-card[hidden] {
+  display: none !important;
+}
+
+html[data-theme="dark"] .datas-card {
+  background: linear-gradient(135deg, rgba(19, 42, 87, 0.6), rgba(0, 0, 0, 0.85));
+  border-color: rgba(255, 215, 94, 0.35);
+  color: #fff8e6;
+}
+
+.datas-chip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.datas-chip:focus-visible {
+  outline: 3px solid #ffcf3f;
+  outline-offset: 2px;
+}
+
+/* ponto que pulsa suavemente (girassol) */
+.datas-ponto {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff3b0, #f5b921 70%);
+  box-shadow: 0 0 0 0 rgba(245, 185, 33, 0.55);
+  animation: datas-pulso 2.6s ease-in-out infinite;
+}
+
+.datas-texto {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.datas-titulo {
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.datas-virada {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  opacity: 0.88;
+}
+
+.datas-contador {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  min-width: 48px;
+  padding: 4px 8px;
+  border-radius: 14px;
+  background: rgba(245, 185, 33, 0.16);
+  border: 1px solid rgba(255, 207, 63, 0.4);
+}
+
+.datas-numero {
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1.05;
+  color: #ffd75e;
+  font-variant-numeric: tabular-nums;
+}
+
+.datas-rotulo {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.datas-lista {
+  margin: 4px 0 8px;
+  padding: 8px 4px 2px;
+  border-top: 1px solid rgba(255, 248, 230, 0.18);
+  list-style: none;
+  animation: datas-entrada 0.35s ease-out both;
+}
+
+.datas-lista[hidden] {
+  display: none !important;
+}
+
+.datas-lista li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  padding: 4px 0;
+  font-size: 14px;
+}
+
+.datas-lista-nome {
+  font-weight: 700;
+}
+
+.datas-lista-quando {
+  flex: 0 0 auto;
+  opacity: 0.88;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+@keyframes datas-pulso {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(245, 185, 33, 0.55);
+  }
+
+  50% {
+    transform: scale(1.18);
+    box-shadow: 0 0 0 9px rgba(245, 185, 33, 0);
+  }
+}
+
+@keyframes datas-entrada {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (forced-colors: active) {
+  .datas-card {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+    animation: none;
+  }
+
+  .datas-ponto {
+    animation: none;
+    border: 1px solid CanvasText;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .datas-card,
+  .datas-lista,
+  .datas-ponto {
+    animation: none;
+  }
+}

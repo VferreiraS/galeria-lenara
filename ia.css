@@ -1,0 +1,239 @@
+/* v95 Frente 6 — Cupido IA 💘. Dois temas (claro/escuro via
+   html[data-theme="dark"]), alvos ≥44px, reduced-motion respeitado.
+   Sem estilo inline: tudo aqui (CSP style-src 'self'). */
+
+.ia-chat-btn {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 20px;
+  cursor: pointer;
+  flex: none;
+}
+
+.ia-fundo {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(5, 11, 29, 0.62);
+  padding: 12px;
+}
+
+.ia-fundo[hidden] {
+  display: none;
+}
+
+.ia-painel {
+  width: min(560px, 100%);
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  background: var(--card, #fffdf4);
+  color: var(--ink, #2a2118);
+  border: 2px solid rgba(245, 185, 33, 0.65);
+  border-radius: 20px;
+  box-shadow: var(--shadow, 0 6px 22px rgba(10, 20, 50, 0.28));
+  padding: 16px;
+  animation: ia-sobe 0.22s ease-out;
+}
+
+@keyframes ia-sobe {
+  from {
+    transform: translateY(14px);
+    opacity: 0;
+  }
+
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.ia-cab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ia-titulo {
+  margin: 0;
+  font-size: 21px;
+}
+
+.ia-fechar {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-size: 18px;
+  cursor: pointer;
+  flex: none;
+}
+
+.ia-aviso {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted, #6b5d4f);
+  background: rgba(245, 185, 33, 0.14);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.ia-abas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.ia-aba {
+  min-height: 44px;
+  border: 2px solid rgba(245, 185, 33, 0.7);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+.ia-aba-ativa {
+  background: linear-gradient(145deg, var(--sun-2, #f7d154), var(--sun, #f5b921));
+  color: #3d2c00;
+}
+
+.ia-rotulo {
+  display: block;
+  margin-top: 14px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--muted, #6b5d4f);
+}
+
+.ia-campo {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 6px;
+  border: 1.5px solid rgba(245, 185, 33, 0.7);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--ink, #2a2118);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.45;
+  padding: 12px;
+  resize: vertical;
+}
+
+.ia-gerar {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 12px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(145deg, var(--sun-2, #f7d154), var(--sun, #f5b921));
+  color: #3d2c00;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.ia-gerar:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.ia-status {
+  min-height: 20px;
+  margin: 10px 2px 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--muted, #6b5d4f);
+}
+
+.ia-resultado {
+  margin-top: 8px;
+  border-radius: 14px;
+  background: rgba(245, 185, 33, 0.12);
+  padding: 14px;
+  font-size: 15.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ia-resultado[hidden],
+.ia-acoes[hidden] {
+  display: none;
+}
+
+.ia-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.ia-acao {
+  min-height: 44px;
+  flex: 1 1 auto;
+  border: 2px solid rgba(245, 185, 33, 0.7);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 700;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+.ia-usar {
+  background: linear-gradient(145deg, var(--sun-2, #f7d154), var(--sun, #f5b921));
+  color: #3d2c00;
+}
+
+.ia-chat-btn:focus-visible,
+.ia-fechar:focus-visible,
+.ia-aba:focus-visible,
+.ia-campo:focus-visible,
+.ia-gerar:focus-visible,
+.ia-acao:focus-visible {
+  outline: 3px solid var(--sky, #2e5aa8);
+  outline-offset: 2px;
+}
+
+/* Tema escuro (AMOLED/noite do app) */
+html[data-theme="dark"] .ia-painel {
+  background: #0d1c3d;
+  color: var(--cream, #fff8e6);
+}
+
+html[data-theme="dark"] .ia-aviso,
+html[data-theme="dark"] .ia-rotulo,
+html[data-theme="dark"] .ia-status {
+  color: #b9c9e8;
+}
+
+html[data-theme="dark"] .ia-campo {
+  background: #0a1730;
+  color: var(--cream, #fff8e6);
+  border-color: rgba(255, 248, 230, 0.3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ia-painel {
+    animation: none;
+  }
+}

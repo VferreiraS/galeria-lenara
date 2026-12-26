@@ -3840,6 +3840,23 @@ async function sendChatPhotos(files) {
   const reply = replyFields();
   for (const f of list) {
     if (f.size > 25 * 1024 * 1024) { snackbar("Foto muito grande (máx. 25 MB). Tente outra 🌻"); continue; }
+    /* v95 GIF: animado não passa pelo canvas (viraria JPEG estático).
+       ≤650 KB = MAX_CHAT_FILE; SAFE_IMG_RE e mime das regras já
+       aceitam image/gif. thumb "" (bolha usa thumb||dataUrl). */
+    if ((f.type || "") === "image/gif") {
+      if (f.size > MAX_CHAT_FILE) { snackbar("GIF grande demais para sincronizar (máx. 650 KB). Escolha outro 🌻"); continue; }
+      const gifUrl = await new Promise((res, rej) => {
+        const r = new FileReader();
+        r.onload = () => res(r.result); r.onerror = rej;
+        r.readAsDataURL(f);
+      }).catch(() => "");
+      if (!gifUrl) { snackbar("Não consegui ler esse GIF neste aparelho."); continue; }
+      const gifItem = { ...baseItem("chat"), text: legenda, author: profile.role,
+        mediaType: "image", mime: "image/gif", dataUrl: gifUrl, thumb: "", ...reply };
+      legenda = "";
+      await pushChatItem(gifItem);
+      continue;
+    }
     try {
       const { dataUrl, thumb } = await photoToDataUrls(f); // v64: chat com a mesma qualidade máxima
       const item = { ...baseItem("chat"), text: legenda, author: profile.role,
@@ -7577,7 +7594,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=94",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=95",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();
