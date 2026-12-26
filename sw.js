@@ -1,4 +1,4 @@
-/* Service worker v93 (v93: sem enfeites de Natal — fora pisca-pisca, árvore, guirlanda, trenó, neve, saudação/cartão e interruptor Natal (ordem do Vitor 26/12); v92: animações mais reais + toque rico, libs GitHub vendorizadas simplex-noise MIT + canvas-confetti ISC; v91: aba só de animações na tela cheia do buquê — 7 efeitos recriados; v90: correções visuais — buquê/neve atrás do conteúdo, post de texto legível claro/escuro, topo sem sobreposição, toast discreto; v89 (v89: canvas ambiente do buquê em tela cheia de verdade — width/height 100%; v88 (v88: buquê de girassóis de pontinhos no app todo + tela cheia Para Lenara; v87: AMOLED — tema escuro e landing em preto puro #000, theme-color #000000 no escuro; v86: versão Natal — pisca-pisca, árvore interativa, guirlanda, trenó, neve leve, cartão Natal brasileiro, interruptor Natal; v85: importação endurecida — papel da sessão, transação, datas exatas, hash; v84: importação por arquivo; v83: poesia futura fora de atividade/configurações; v82: poesias pré-publicadas com listener próprio por id — cartão atualiza sozinho todo dia; v81: logo dourada premium escolhida pelo Vitor — ícones/favicon regenerados; v80: 5 estilos de entrada + efeito líquido; v79: missão 1 dos 20 agentes — Neste dia, skeleton, rolagem nativa, selo/persistência; v78: botão Entrar no gate — app não abre automaticamente; v77: girassóis com parallax do celular no lugar das estrelas; v76: correções missão 20 agentes+navegação real; v75: dois toques curte igual Instagram; v74: login limpo; v73: push real, handlers push/pushsubscriptionchange abaixo; v72: App Check vendor no precache, desligado sem site key; backup cifrado no aparelho; v71 Vercel: vercel.json + escopo dinâmico do "Atualizar app"; v70: vídeo em pedaços pela nuvem; o vídeo em si nunca entra no cache) — landing em / e app em /app/.
+/* Service worker v94 (v94: Ano Novo com som — fogos/contagem/saudação animados em cada aba + som ambiente Web Audio com interruptor, ordem do Vitor 26/12; v93: sem enfeites de Natal — fora pisca-pisca, árvore, guirlanda, trenó, neve, saudação/cartão e interruptor Natal (ordem do Vitor 26/12); v92: animações mais reais + toque rico, libs GitHub vendorizadas simplex-noise MIT + canvas-confetti ISC; v91: aba só de animações na tela cheia do buquê — 7 efeitos recriados; v90: correções visuais — buquê/neve atrás do conteúdo, post de texto legível claro/escuro, topo sem sobreposição, toast discreto; v89 (v89: canvas ambiente do buquê em tela cheia de verdade — width/height 100%; v88 (v88: buquê de girassóis de pontinhos no app todo + tela cheia Para Lenara; v87: AMOLED — tema escuro e landing em preto puro #000, theme-color #000000 no escuro; v86: versão Natal — pisca-pisca, árvore interativa, guirlanda, trenó, neve leve, cartão Natal brasileiro, interruptor Natal; v85: importação endurecida — papel da sessão, transação, datas exatas, hash; v84: importação por arquivo; v83: poesia futura fora de atividade/configurações; v82: poesias pré-publicadas com listener próprio por id — cartão atualiza sozinho todo dia; v81: logo dourada premium escolhida pelo Vitor — ícones/favicon regenerados; v80: 5 estilos de entrada + efeito líquido; v79: missão 1 dos 20 agentes — Neste dia, skeleton, rolagem nativa, selo/persistência; v78: botão Entrar no gate — app não abre automaticamente; v77: girassóis com parallax do celular no lugar das estrelas; v76: correções missão 20 agentes+navegação real; v75: dois toques curte igual Instagram; v74: login limpo; v73: push real, handlers push/pushsubscriptionchange abaixo; v72: App Check vendor no precache, desligado sem site key; backup cifrado no aparelho; v71 Vercel: vercel.json + escopo dinâmico do "Atualizar app"; v70: vídeo em pedaços pela nuvem; o vídeo em si nunca entra no cache) — landing em / e app em /app/.
    - Navegação (HTML): NETWORK-FIRST com limite de 3 s; sem rede usa a cópia
      guardada; sem cópia mostra uma página offline simples (nunca tela branca).
    - JS/CSS/manifest/ícones com "?v=NN": CACHE-FIRST pela URL EXATA (cada
@@ -17,22 +17,22 @@
      chave nova envenenaria o cache-first: uma correção de segurança ficaria
      fora do aparelho até o próximo bump, sem nenhum sinal visível.
    Suba a versão (CACHE e todos os "?v=") a cada publicação. */
-const CACHE = "galeria-lenara-v93";
+const CACHE = "galeria-lenara-v94";
 const ASSETS = [
-  "./", "./index.html", "./landing.css?v=93", "./landing.js?v=93",
+  "./", "./index.html", "./landing.css?v=94", "./landing.js?v=94",
   "./app/", "./app/index.html",
-  "./styles.css?v=93", "./buque.css?v=93", "./animacoes.css?v=93", "./app.js?v=93", "./buque.js?v=93", "./animacoes.js?v=93", "./starlight.js?v=93",
-  "./vendor/simplex-noise.js?v=93", "./vendor/canvas-confetti.js?v=93",
-  "./vendor/firebase-app-compat.js?v=93",
-  "./vendor/firebase-app-check-compat.js?v=93",
-  "./vendor/firebase-auth-compat.js?v=93",
-  "./vendor/firebase-firestore-compat.js?v=93",
-  "./camera.js?v=93", "./camera-fx.js?v=93",
-  "./firebase-config.js?v=93", "./firebase-sync.js?v=93",
-  "./manifest.webmanifest?v=93",
-  "./icons/icon-192.png?v=93", "./icons/icon-512.png?v=93",
-  "./icons/icon-maskable-512.png?v=93", "./icons/apple-touch-icon.png?v=93",
-  "./icons/favicon-32.png?v=93", "./icons/favicon.ico?v=93",
+  "./styles.css?v=94", "./buque.css?v=94", "./animacoes.css?v=94", "./ano-novo.css?v=94", "./app.js?v=94", "./buque.js?v=94", "./animacoes.js?v=94", "./ano-novo.js?v=94", "./starlight.js?v=94",
+  "./vendor/simplex-noise.js?v=94", "./vendor/canvas-confetti.js?v=94",
+  "./vendor/firebase-app-compat.js?v=94",
+  "./vendor/firebase-app-check-compat.js?v=94",
+  "./vendor/firebase-auth-compat.js?v=94",
+  "./vendor/firebase-firestore-compat.js?v=94",
+  "./camera.js?v=94", "./camera-fx.js?v=94",
+  "./firebase-config.js?v=94", "./firebase-sync.js?v=94",
+  "./manifest.webmanifest?v=94",
+  "./icons/icon-192.png?v=94", "./icons/icon-512.png?v=94",
+  "./icons/icon-maskable-512.png?v=94", "./icons/apple-touch-icon.png?v=94",
+  "./icons/favicon-32.png?v=94", "./icons/favicon.ico?v=94",
 ];
 const NAV_TIMEOUT = 3000;
 
@@ -205,7 +205,7 @@ self.addEventListener("push", (event) => {
   const c = pushConteudo(event);
   event.waitUntil(self.registration.showNotification(c.title, {
     body: c.body, tag: c.tag, renotify: false,
-    icon: "./icons/icon-192.png?v=93",
+    icon: "./icons/icon-192.png?v=94",
     data: { url: "./app/" }, // notificationclick revalida o escopo
   }).catch(() => {}));
 });

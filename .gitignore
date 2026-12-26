@@ -24,3 +24,20 @@ prints-*.mjs
 # v72 — segredos locais (VAPID etc.) nunca no repo; api/ É público (Function)
 .env
 .env*
+
+# Staging Ano Novo (26/12/2026) — internos nunca no repo (git add -A):
+# composição/render HyperFrames, painel, instruções de publicação,
+# prints e relatórios das frentes.
+hyperframes/
+PAINEL.md
+PUBLICAR-DEPOIS.md
+prints/
+prints-*/
+prints-*.png
+prints-*.jpg
+relatorios/
+relatorio*.md
+*relatorio*.md
+
+revisao-claude-ano-novo.md
+revisao-som.md

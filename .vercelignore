@@ -30,3 +30,20 @@ playwright-report/
 .env*
 AGENTS.md
 CHANGELOG.md
+
+# Staging Ano Novo (26/12/2026) — internos nunca sobem no deploy futuro:
+# composição/render HyperFrames, painel, instruções de publicação,
+# prints e relatórios das frentes.
+hyperframes/
+PAINEL.md
+PUBLICAR-DEPOIS.md
+prints/
+prints-*/
+prints-*.png
+prints-*.jpg
+relatorios/
+relatorio*.md
+*relatorio*.md
+
+revisao-claude-ano-novo.md
+revisao-som.md

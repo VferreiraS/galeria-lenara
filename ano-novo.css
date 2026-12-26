@@ -1,0 +1,223 @@
+/* ano-novo.css — temporada de Ano Novo da Galeria Lenara (v94).
+   Canvas ambiente em movimento contínuo atrás do conteúdo +
+   saudação discreta com contagem + interruptor nas configurações.
+   Sem inline style: tudo aqui (CSP style-src 'self'). */
+
+/* ---------- canvas ambiente: atrás de tudo, nunca sobre texto/foto ----------
+   z-index 0 fica acima do fundo .sky (z-3) e atrás de main (z1),
+   topbar (z20), navegação (z30) e do conteúdo do gate (gate-wrap z1).
+   Em chat/configurações/notificações (painéis opacos z50/55/60) o JS
+   move o canvas para dentro do painel; a regra seguinte levanta os
+   filhos do painel para z-index 1, mantendo o canvas atrás deles. */
+.ano-novo-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.55;
+}
+
+html[data-theme="dark"] .ano-novo-canvas {
+  opacity: 0.68;
+}
+
+html:not([data-theme="dark"]) .ano-novo-canvas {
+  opacity: 0.5;
+}
+
+html[data-ano-novo="off"] .ano-novo-canvas,
+html[data-ano-novo="off"] .ano-novo-saudacao {
+  display: none;
+}
+
+#chatPanel > :not(.ano-novo-canvas, .chat-art),
+#cfgPanel > :not(.ano-novo-canvas),
+#notifPanel > :not(.ano-novo-canvas) {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------- saudação: chip fino acima da navegação inferior ----------
+   Escolha de posição: pill centrada logo acima da bottom-nav
+   (z29, abaixo da nav z30 e das folhas/painéis), pointer-events
+   none — não cobre navegação, não bloqueia toque e flutua sobre
+   a margem do feed; no login (sem nav) desce para a safe-area.
+   Brilho/pulso contínuos (nada estático); dois temas legíveis. */
+.ano-novo-saudacao {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--nav-h, 72px) + env(safe-area-inset-bottom) + 10px);
+  transform: translateX(-50%);
+  z-index: 29;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  max-width: calc(100vw - 24px);
+  padding: 7px 18px 8px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(245, 185, 33, 0.75);
+  background: linear-gradient(120deg, rgba(255, 248, 230, 0.96), rgba(255, 240, 196, 0.92), rgba(255, 248, 230, 0.96));
+  background-size: 200% 100%;
+  color: #5a3b08;
+  text-align: center;
+  pointer-events: none;
+  box-shadow:
+    0 8px 26px rgba(6, 12, 30, 0.42),
+    0 0 18px rgba(247, 201, 72, 0.35);
+  animation: ano-novo-brilho 3.2s ease-in-out infinite;
+  transition: opacity 0.45s ease, visibility 0.45s;
+}
+
+.ano-novo-saudacao-hero {
+  opacity: 0;
+  visibility: hidden;
+}
+
+html[data-theme="dark"] .ano-novo-saudacao {
+  background: linear-gradient(120deg, rgba(2, 6, 18, 0.92), rgba(24, 18, 2, 0.9), rgba(2, 6, 18, 0.92));
+  background-size: 200% 100%;
+  color: #ffe08a;
+  border-color: rgba(255, 215, 94, 0.65);
+  box-shadow:
+    0 8px 26px rgba(0, 0, 0, 0.7),
+    0 0 22px rgba(247, 201, 72, 0.4);
+}
+
+body.locked .ano-novo-saudacao {
+  bottom: calc(env(safe-area-inset-bottom) + 14px);
+}
+
+/* player ambiente aberto: chip sobe p/ não ficar atrás dele */
+body.amb-open .ano-novo-saudacao {
+  bottom: calc(var(--nav-h, 72px) + env(safe-area-inset-bottom) + 84px);
+}
+
+.ano-novo-titulo {
+  font-size: 14.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.ano-novo-contagem {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  opacity: 0.88;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ano-novo-saudacao.ano-novo-pulso .ano-novo-contagem {
+  animation: ano-novo-pulso 0.55s ease-out;
+}
+
+@keyframes ano-novo-brilho {
+  0%,
+  100% {
+    background-position: 0% 50%;
+    box-shadow:
+      0 8px 26px rgba(6, 12, 30, 0.42),
+      0 0 12px rgba(247, 201, 72, 0.25);
+  }
+
+  50% {
+    background-position: 100% 50%;
+    box-shadow:
+      0 8px 26px rgba(6, 12, 30, 0.42),
+      0 0 26px rgba(247, 201, 72, 0.55);
+  }
+}
+
+@keyframes ano-novo-pulso {
+  0% {
+    transform: scale(1.22);
+  }
+
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* ---------- interruptor em Configurações > Tema ---------- */
+.ano-novo-toggle {
+  width: 100%;
+  min-height: 48px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+}
+
+.ano-novo-toggle-valor {
+  color: #ffd75e;
+  font-weight: 800;
+}
+
+/* tema e som desligados: valor esmaecido, ainda legível */
+.ano-novo-toggle[aria-pressed="false"] .ano-novo-toggle-valor {
+  color: inherit;
+  opacity: 0.7;
+}
+
+.ano-novo-toggle:focus-visible {
+  outline: 3px solid #ffd75e;
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+/* ---------- acessibilidade / telas baixas (padrão da casa, v90) ---------- */
+@media (forced-colors: active) {
+  .ano-novo-canvas {
+    display: none;
+  }
+
+  .ano-novo-saudacao {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .ano-novo-canvas {
+    opacity: 0.2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ano-novo-canvas {
+    opacity: 0.3;
+  }
+
+  .ano-novo-saudacao,
+  .ano-novo-saudacao.ano-novo-pulso .ano-novo-contagem {
+    animation: none;
+  }
+}
+
+@media (max-height: 540px) {
+  .ano-novo-saudacao {
+    padding: 5px 14px 6px;
+  }
+
+  .ano-novo-titulo {
+    font-size: 13px;
+  }
+
+  .ano-novo-contagem {
+    font-size: 11.5px;
+  }
+}
+
+/* Chip de movimento (iPhone) ocupa o canto inferior esquerdo acima da
+   nav: com ele presente, a saudação sobe e nunca sobrepõe o botão. */
+body:not(.locked):has(> .girassol-movimento-btn) .ano-novo-saudacao {
+  bottom: calc(var(--nav-h, 72px) + env(safe-area-inset-bottom) + 68px);
+}
