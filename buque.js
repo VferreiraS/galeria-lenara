@@ -20,7 +20,7 @@
  * casal). ZERO innerHTML (createElement/textContent), sem inline
  * style (CSP style-src 'self'), preferência própria
  * localStorage["galeria-buque"]="on"|"off" (ausente = ligado) com
- * interruptor em Configurações > Tema, padrão do natal.js.
+ * interruptor em Configurações > Tema, padrão da casa.
  * Performance: ~30fps, DPR ≤1,25 ambiente / ≤1,5 tela cheia,
  * partículas adaptativas (Save-Data reduz), pausa real sem rAF com
  * aba oculta ou tela cheia aberta (ambiente), reduced-motion =

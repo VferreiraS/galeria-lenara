@@ -3252,8 +3252,7 @@ body.locked .auth-gate[data-gate-style="creative"] .gate-medal {
    elevação por degraus #0a0a0a -> #111 -> #1a1a1a + borda creme
    translúcida (sombra some no preto). Texto/dourado atuais mantidos
    (creme #fff8e6 sobre #000 = 19,8:1 AAA). Tema claro intocado:
-   tudo escopado em html[data-theme="dark"]. Girassóis/pisca-pisca
-   continuam sobre o preto, um pouco mais discretos. */
+   tudo escopado em html[data-theme="dark"]. Girassóis continuam sobre o preto, um pouco mais discretos. */
 html[data-theme="dark"]{
   --card:#0a0a0a;
   --ct-surface:#111111;
@@ -3391,6 +3390,5 @@ html[data-theme="dark"] input::placeholder,html[data-theme="dark"] textarea::pla
 .lb-counter{position:fixed}
 .lb-figure figcaption{overflow-wrap:anywhere}
 .place-link{min-height:44px;padding:10px 6px}
-body:has(.fx49-top.on) .natal-arvore-btn{opacity:0;pointer-events:none}
 .girassol-movimento-btn{max-width:calc(100vw - 96px);bottom:calc(var(--nav-h) + 12px + env(safe-area-inset-bottom))}
 label.choice-card:focus-within,.chat-attach-menu label:focus-within{outline:3px solid #f5b921;outline-offset:2px}

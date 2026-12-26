@@ -1,7 +1,7 @@
 /* buque.css — v88: buquê de girassóis de pontinhos no app todo.
    Camada ambiente fixa sobre o fundo (pointer-events:none, nunca
    bloqueia toque) + tela cheia especial com etiqueta "Para Lenara".
-   Sem inline style: tudo aqui ou via CSSOM (padrão natal.js). */
+   Sem inline style: tudo aqui ou via CSSOM (padrão da casa). */
 
 #buqueCanvas {
   position: fixed;
