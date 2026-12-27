@@ -65,33 +65,33 @@
 <script>try{var _p=JSON.parse(localStorage.getItem("galeria-prefs")||"{}");if(_p.dark){document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#000000";}}catch(e){}</script>
 <meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
 <title>Vitor &amp; Lenara — Galeria 🌻</title>
-<link rel="manifest" href="../manifest.webmanifest?v=95">
-<link rel="icon" href="../icons/favicon-32.png?v=95" type="image/png" sizes="32x32">
-<link rel="icon" href="../icons/favicon.ico?v=95" sizes="any">
-<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=95">
-<link rel="stylesheet" href="../styles.css?v=95">
-<link rel="stylesheet" href="../buque.css?v=95">
-<link rel="stylesheet" href="../animacoes.css?v=95">
-<link rel="stylesheet" href="../ano-novo.css?v=95">
-<link rel="stylesheet" href="../ceu.css?v=95">
-<link rel="stylesheet" href="../datas.css?v=95">
-<link rel="stylesheet" href="../gifs.css?v=95">
-<link rel="stylesheet" href="../sentidos.css?v=95">
-<link rel="stylesheet" href="../chamada.css?v=95">
-<link rel="stylesheet" href="../ia.css?v=95">
+<link rel="manifest" href="../manifest.webmanifest?v=96">
+<link rel="icon" href="../icons/favicon-32.png?v=96" type="image/png" sizes="32x32">
+<link rel="icon" href="../icons/favicon.ico?v=96" sizes="any">
+<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=96">
+<link rel="stylesheet" href="../styles.css?v=96">
+<link rel="stylesheet" href="../buque.css?v=96">
+<link rel="stylesheet" href="../animacoes.css?v=96">
+<link rel="stylesheet" href="../ano-novo.css?v=96">
+<link rel="stylesheet" href="../ceu.css?v=96">
+<link rel="stylesheet" href="../datas.css?v=96">
+<link rel="stylesheet" href="../gifs.css?v=96">
+<link rel="stylesheet" href="../sentidos.css?v=96">
+<link rel="stylesheet" href="../chamada.css?v=96">
+<link rel="stylesheet" href="../ia.css?v=96">
 </head>
 <body class="locked">
 <canvas id="starlightCanvas" aria-hidden="true"></canvas>
 
 <!-- Entrada obrigatória: só Vitor e Lenara, pelos e-mails autorizados -->
-<section id="authGate" class="auth-gate" data-gate-style="split" aria-labelledby="gateTitle">
+<section id="authGate" class="auth-gate" data-gate-style="cheia" aria-labelledby="gateTitle">
   <div id="gateLiquid" class="gate-liquid" aria-hidden="true"></div>
   <div class="gate-wrap">
     <div class="gate-hero">
       <div class="gate-frame">
         <img class="auth-gate-art" data-art="conta" alt="Girassóis, pintura de Vincent van Gogh" loading="eager" decoding="async">
       </div>
-      <p class="gate-medal" aria-hidden="true"><img src="../icons/icon-192.png?v=95" alt="" width="56" height="56"></p>
+      <p class="gate-medal" aria-hidden="true"><img src="../icons/icon-192.png?v=96" alt="" width="56" height="56"></p>
       <h1 id="gateTitle" class="gate-title">Vitor &amp; Lenara</h1>
       <p class="gate-sub">A galeria só de vocês dois 🌻</p>
     </div>
@@ -102,10 +102,10 @@
       </div>
       <p id="gateMsg" class="auth-gate-msg" role="status">Verificando seu acesso…</p>
       <button id="gateEnterBtn" class="gate-enter-btn" type="button" hidden>Entrar <span aria-hidden="true">🌻</span></button>
-      <button id="gateLoginBtn" class="google-btn auth-gate-btn gate-google" type="button"><svg class="gate-g" viewBox="0 0 48 48" width="20" height="20" aria-hidden="true" focusable="false"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg><span>Entrar com Google</span></button>
+      <button id="gateLoginBtn" class="google-btn auth-gate-btn gate-google" type="button"><svg class="gate-g" viewBox="0 0 48 48" width="20" height="20" aria-hidden="true" focusable="false"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg><span>Entrar com Google</span><span class="gate-ultimo" data-ultimo-uso="google" hidden>Último uso</span></button>
+      <button id="gateEmailToggle" class="gate-email-btn" type="button" aria-expanded="false" aria-controls="gatePlanB"><span aria-hidden="true">✉️</span><span>Continuar com e-mail</span><span class="gate-ultimo" data-ultimo-uso="email" hidden>Último uso</span></button>
       <div class="gate-links">
         <button id="gateSwitchBtn" class="gate-link auth-switch-btn" type="button">Usar outra conta</button>
-        <button id="gateEmailToggle" class="gate-link" type="button" aria-expanded="false" aria-controls="gatePlanB">Entrar por e-mail</button>
       </div>
       <div id="gatePlanB" class="email-link-box gate-planb" hidden>
         <label class="email-link-label" for="gateEmailInput">Seu e-mail autorizado</label>
@@ -121,12 +121,11 @@
           <button id="gateLogoutBtn" class="gate-row" type="button">Sair desta conta</button>
           <button id="gateUpdateBtn" class="gate-row" type="button">Atualizar o app</button>
           <p class="gate-help-note">Atualizar não apaga suas fotos e textos.</p>
-        </div>
-      </details>
       <div class="gate-style-picker" role="group" aria-labelledby="gateStyleLabel">
         <p id="gateStyleLabel" class="gate-style-label">Visual da entrada</p>
         <div class="gate-style-options">
-          <button class="gate-style-btn" type="button" data-gate-style-option="split" aria-pressed="true" aria-label="Estilo Dois Lados: girassóis de um lado, entrada do outro">Dois lados</button>
+          <button class="gate-style-btn" type="button" data-gate-style-option="cheia" aria-pressed="true" aria-label="Estilo Tela Cheia: arte inteira, botões embaixo">Tela cheia</button>
+          <button class="gate-style-btn" type="button" data-gate-style-option="split" aria-pressed="false" aria-label="Estilo Dois Lados: girassóis de um lado, entrada do outro">Dois lados</button>
           <button class="gate-style-btn" type="button" data-gate-style-option="minimal" aria-pressed="false" aria-label="Estilo Tela Limpa: só o essencial">Tela limpa</button>
           <button class="gate-style-btn" type="button" data-gate-style-option="glass" aria-pressed="false" aria-label="Estilo Vidro do Jardim: painel de vidro sobre os girassóis">Vidro</button>
           <button class="gate-style-btn" type="button" data-gate-style-option="social" aria-pressed="false" aria-label="Estilo Entrada Rápida: Google em destaque">Rápida</button>
@@ -134,7 +133,20 @@
         </div>
         <p id="gateStyleStatus" class="sr-only" role="status"></p>
       </div>
-      <p class="app-version">versão v95</p>
+        </div>
+      </details>
+      <div id="gateLegal" class="gate-legal" hidden>
+        <h2 id="gateLegalTitle" class="gate-legal-title">Política de privacidade</h2>
+        <p id="gateLegalText" class="gate-legal-text"></p>
+        <button id="gateLegalClose" class="gate-legal-close" type="button">Fechar</button>
+      </div>
+      <footer class="gate-footer">
+        <button id="gatePrivacyBtn" class="gate-legal-btn" type="button" aria-expanded="false" aria-controls="gateLegal">Política de privacidade</button>
+        <span aria-hidden="true">·</span>
+        <button id="gateTermsBtn" class="gate-legal-btn" type="button" aria-expanded="false" aria-controls="gateLegal">Termos de uso</button>
+        <span aria-hidden="true">·</span>
+        <p class="app-version">versão v96</p>
+      </footer>
     </div>
   </div>
 </section>
@@ -161,7 +173,7 @@
 </div>
 
 <header class="topbar glass">
-  <span class="brand-logo"><img src="../icons/icon-192.png?v=95" alt="Vitor e Lenara" width="38" height="38"><span aria-hidden="true">V&amp;L</span></span>
+  <span class="brand-logo"><img src="../icons/icon-192.png?v=96" alt="Vitor e Lenara" width="38" height="38"><span aria-hidden="true">V&amp;L</span></span>
   <span class="local-seal sr-only" id="syncSeal" title="Estado da sincronização"></span>
   <div class="top-actions">
     <button id="soundBtn" class="bell-btn" type="button" aria-label="Som ambiente" aria-pressed="false">🎵</button>
@@ -391,7 +403,7 @@
     <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico" aria-hidden="true">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico" aria-hidden="true">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logoutErase" data-search="sair apagar aparelho limpar dados"><span class="cfg-ico" aria-hidden="true">🧹</span><span class="cfg-label">Sair e apagar deste aparelho<small>remove cópia local, preferências e notificações deste celular</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
-    <p class="cfg-version">V&amp;L · versão v95 🌻</p>
+    <p class="cfg-version">V&amp;L · versão v96 🌻</p>
   </div>
 </section>
 
@@ -651,25 +663,25 @@
 
 <div id="snackbar" class="snackbar" role="status" aria-live="polite" hidden></div>
 
-<script src="../vendor/firebase-app-compat.js?v=95" defer></script>
-<script src="../vendor/firebase-auth-compat.js?v=95" defer></script>
-<script src="../vendor/firebase-firestore-compat.js?v=95" defer></script>
-<script src="../firebase-config.js?v=95" defer></script>
-<script src="../firebase-sync.js?v=95" defer></script>
-<script src="../camera-fx.js?v=95" defer></script>
-<script src="../camera.js?v=95" defer></script>
-<script src="../starlight.js?v=95" defer></script>
-<script src="../app.js?v=95" defer></script>
-<script src="../vendor/simplex-noise.js?v=95" defer></script>
-<script src="../vendor/canvas-confetti.js?v=95" defer></script>
-<script src="../buque.js?v=95" defer></script>
-<script src="../animacoes.js?v=95" defer></script>
-<script src="../ano-novo.js?v=95" defer></script>
-<script src="../ceu.js?v=95" defer></script>
-<script src="../datas.js?v=95" defer></script>
-<script src="../gifs.js?v=95" defer></script>
-<script src="../sentidos.js?v=95" defer></script>
-<script src="../chamada.js?v=95" defer></script>
-<script src="../ia.js?v=95" defer></script>
+<script src="../vendor/firebase-app-compat.js?v=96" defer></script>
+<script src="../vendor/firebase-auth-compat.js?v=96" defer></script>
+<script src="../vendor/firebase-firestore-compat.js?v=96" defer></script>
+<script src="../firebase-config.js?v=96" defer></script>
+<script src="../firebase-sync.js?v=96" defer></script>
+<script src="../camera-fx.js?v=96" defer></script>
+<script src="../camera.js?v=96" defer></script>
+<script src="../starlight.js?v=96" defer></script>
+<script src="../app.js?v=96" defer></script>
+<script src="../vendor/simplex-noise.js?v=96" defer></script>
+<script src="../vendor/canvas-confetti.js?v=96" defer></script>
+<script src="../buque.js?v=96" defer></script>
+<script src="../animacoes.js?v=96" defer></script>
+<script src="../ano-novo.js?v=96" defer></script>
+<script src="../ceu.js?v=96" defer></script>
+<script src="../datas.js?v=96" defer></script>
+<script src="../gifs.js?v=96" defer></script>
+<script src="../sentidos.js?v=96" defer></script>
+<script src="../chamada.js?v=96" defer></script>
+<script src="../ia.js?v=96" defer></script>
 </body>
 </html>

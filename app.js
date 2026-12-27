@@ -4136,7 +4136,7 @@ function mostrarGateEntrar() {
   if (loginBtn) loginBtn.hidden = true;
   /* v78 revisão: "Usar outra conta" continua visível sob o Entrar
      (conta autorizada errada troca sem logout escondido); só o
-     "Entrar por e-mail" some, pois já há sessão. */
+     "Continuar com e-mail" some, pois já há sessão. */
   const emailToggle = $("gateEmailToggle");
   if (emailToggle) emailToggle.hidden = true;
   const planB = $("gatePlanB");
@@ -5778,7 +5778,7 @@ document.addEventListener("keydown", (e) => {
   renderNow(); focusAfterRender("react|" + id);
 });
 /* v72 (nova tela de login): uma ação principal visível, resto sob demanda.
-   - Plano B (e-mail) recolhido; abre pelo “Entrar por e-mail”, sozinho
+   - Plano B (e-mail) recolhido; abre pelo “Continuar com e-mail”, sozinho
      quando a URL veio do link do e-mail (mode=signIn/oobCode) e no
      navegador de app (WhatsApp/Instagram), onde o Google não funciona.
    - “Precisa de ajuda?” (details) guarda Sair/Atualizar.
@@ -5799,8 +5799,9 @@ function gateLinkNaUrl() {
    identidade do casal + efeito líquido na troca. A escolha fica só
    neste aparelho (localStorage), nada muda no acesso: Google real,
    Entrar v78, outra conta e Plano B seguem os mesmos handlers. */
-const GATE_ESTILOS = ["split", "minimal", "glass", "social", "creative"];
+const GATE_ESTILOS = ["cheia", "split", "minimal", "glass", "social", "creative"];
 const GATE_ESTILO_NOMES = {
+  cheia: "Tela cheia",
   split: "Dois lados", minimal: "Tela limpa", glass: "Vidro do Jardim",
   social: "Entrada rápida", creative: "Ateliê",
 };
@@ -5808,9 +5809,15 @@ let gateLiquidOcupado = false;
 let gateLiquidFila = null;
 function gateEstiloSalvo() {
   try {
+    /* v96: a entrada nova (arte tela cheia, botões embaixo) vira o
+       padrão uma única vez; depois a escolha da pessoa manda. */
+    if (localStorage.getItem("galeria-gate-v96") !== "1") {
+      localStorage.setItem("galeria-gate-v96", "1");
+      return "cheia";
+    }
     const v = localStorage.getItem("galeria-gate-estilo");
-    return GATE_ESTILOS.includes(v) ? v : "split";
-  } catch (e) { return "split"; }
+    return GATE_ESTILOS.includes(v) ? v : "cheia";
+  } catch (e) { return "cheia"; }
 }
 function aplicarGateEstilo(estilo, anunciar) {
   const gate = $("authGate");
@@ -5931,12 +5938,61 @@ function bindGateExtras(emailInput, emailLinkBtn) {
     const abrir = !!planB?.hidden;
     gateLiquidTransicao(() => setPlanB(abrir, true));
   });
+  /* v96: etiqueta "Último uso" — o método fica gravado só neste
+     aparelho (firebase-sync grava após autenticação validada). */
+  const aplicarUltimoUso = () => {
+    let metodo = "";
+    try { metodo = localStorage.getItem("galeria-ultimo-login") || ""; } catch (e) {}
+    document.querySelectorAll("[data-ultimo-uso]").forEach((el) => {
+      el.hidden = el.dataset.ultimoUso !== metodo;
+    });
+  };
+  aplicarUltimoUso();
+  window.addEventListener("storage", (e) => {
+    if (!e || e.key === "galeria-ultimo-login") aplicarUltimoUso();
+  });
+  /* v96: rodapé privacidade/termos — texto curto e honesto, sem sair
+     do gate e sem página pública nova. */
+  const legal = $("gateLegal");
+  const legalTitulo = $("gateLegalTitle");
+  const legalTexto = $("gateLegalText");
+  const legalBtns = { privacidade: $("gatePrivacyBtn"), termos: $("gateTermsBtn") };
+  const LEGAL = {
+    privacidade: ["Política de privacidade",
+      "Esta galeria é privada, só do Vitor e da Lenara. Fotos, textos e mensagens ficam guardados na conta do casal e neste aparelho; nada é vendido nem usado para anúncio. O login usa só o e-mail autorizado de vocês, e a etiqueta \u201cÚltimo uso\u201d fica só neste aparelho."],
+    termos: ["Termos de uso",
+      "Uso pessoal do Vitor e da Lenara: só os dois e-mails autorizados entram. Não compartilhe o acesso nem o link de entrada por e-mail. O conteúdo publicado aqui é do casal e continua sendo de vocês."],
+  };
+  let legalAberto = "";
+  const fecharLegal = () => {
+    legalAberto = "";
+    if (legal) legal.hidden = true;
+    Object.values(legalBtns).forEach((b) => b && b.setAttribute("aria-expanded", "false"));
+  };
+  Object.entries(legalBtns).forEach(([chave, btn]) => {
+    if (!btn || !legal) return;
+    btn.addEventListener("click", () => {
+      if (legalAberto === chave) { fecharLegal(); return; }
+      legalAberto = chave;
+      if (legalTitulo) legalTitulo.textContent = LEGAL[chave][0];
+      if (legalTexto) legalTexto.textContent = LEGAL[chave][1];
+      legal.hidden = false;
+      Object.entries(legalBtns).forEach(([k, b]) =>
+        b && b.setAttribute("aria-expanded", String(k === chave)));
+    });
+  });
+  const legalClose = $("gateLegalClose");
+  if (legalClose) legalClose.addEventListener("click", () => {
+    const voltar = legalBtns[legalAberto];
+    fecharLegal();
+    if (voltar) voltar.focus();
+  });
   if (emailInput) emailInput.addEventListener("input", rotuloEmail);
   const reagir = () => {
     const t = msg ? msg.textContent || "" : "";
     if (gate) gate.classList.toggle("gate-promote-switch", /Usar outra conta/.test(t));
     if (help && /Atualizar o app|Sair desta conta/.test(t)) help.open = true;
-    if (/Entrar por e-mail|Enviar link para meu e-mail|Concluir entrada|link colado|e-mail autorizado aqui|Digite seu e-mail|digite seu e-mail/.test(t)) setPlanB(true, false);
+    if (/Continuar com e-mail|Enviar link para meu e-mail|Concluir entrada|link colado|e-mail autorizado aqui|Digite seu e-mail|digite seu e-mail/.test(t)) setPlanB(true, false);
     rotuloEmail();
   };
   if (msg && "MutationObserver" in window)
@@ -7594,7 +7650,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=95",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=96",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

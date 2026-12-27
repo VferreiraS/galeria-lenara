@@ -71,8 +71,8 @@
       "auth/credential-already-in-use": "Essa conta já está em uso. Toque em “Usar outra conta” e escolha o e-mail certo.",
       "auth/invalid-email": "Esse e-mail não parece válido. Confira e toque de novo.",
       "auth/missing-email": "Digite seu e-mail autorizado para receber o link.",
-      "auth/invalid-action-code": "Esse link de e-mail já foi usado ou expirou. Peça um link novo em “Entrar por e-mail”.",
-      "auth/expired-action-code": "Esse link de e-mail expirou. Peça um link novo em “Entrar por e-mail”.",
+      "auth/invalid-action-code": "Esse link de e-mail já foi usado ou expirou. Peça um link novo em “Continuar com e-mail”.",
+      "auth/expired-action-code": "Esse link de e-mail expirou. Peça um link novo em “Continuar com e-mail”.",
       "auth/quota-exceeded": "Muitos links pedidos seguidos. Espere alguns minutos e tente de novo."
     };
     return "⚠️ " + (map[code] || "Não consegui entrar. Toque em “Usar outra conta” e escolha o e-mail certo.") + (code ? " (código: " + code + ")" : "");
@@ -127,14 +127,14 @@
     });
   }
   /* v61: contrato com a frente do HTML/SW — SDK compat 10.12.2 vendor
-     local em ../vendor/ primeiro (mesmo ?v=95 do precache), CDN gstatic
+     local em ../vendor/ primeiro (mesmo ?v=96 do precache), CDN gstatic
      só como reserva se o arquivo local faltar/falhar. ATENÇÃO: se a CSP
      da página não listar www.gstatic.com em script-src, o navegador
      bloqueia a reserva CDN e só o vendor funciona (ver relatório). */
   async function loadSdkPart(file, pronto) {
     if (pronto()) return;
     try {
-      await loadScript("../vendor/" + file + "?v=95");
+      await loadScript("../vendor/" + file + "?v=96");
       if (pronto()) return;
       throw { code: "local/sdk-missing" };
     } catch (eVendor) {
@@ -1205,6 +1205,12 @@
             status("⛔ Essa forma de entrar não é autorizada. Use Google ou o link no e-mail.", "⛔ Entrada não autorizada");
             return;
           }
+          /* v96: etiqueta "Último uso" do gate — só neste aparelho,
+             só depois de provedor + e-mail do casal validados. */
+          try {
+            localStorage.setItem("galeria-ultimo-login",
+              prov === "google.com" ? "google" : "email");
+          } catch (e) {}
           notifyAuth(u.email, true);
           status("☁️ Sincronizando entre vocês", "☁️ Sincronizando");
           blockedRetried = false; // v61: novo login dá nova chance aos bloqueados
@@ -1235,6 +1241,13 @@
              offline — modo avião não ressuscita sessão morta. Conta
              fora do casal continua bloqueada no ramo anterior. */
           if (decisaoErroToken(e, navigator.onLine) === "local" && coupleOk(u.email)) {
+            try {
+              var provLocal = u.providerData && u.providerData[0] &&
+                u.providerData[0].providerId;
+              if (provLocal === "google.com" || provLocal === "password")
+                localStorage.setItem("galeria-ultimo-login",
+                  provLocal === "google.com" ? "google" : "email");
+            } catch (e2) {}
             notifyAuth(u.email, true);
             status("📴 Sem internet agora: abri seu acervo guardado neste aparelho. A sincronização volta sozinha ao reconectar.", "📴 Sem internet · acervo local");
             blockedRetried = false;
@@ -1314,7 +1327,7 @@
     if (!pending || !auth || typeof auth.getRedirectResult !== "function") return;
     auth.getRedirectResult().then(function (r) {
       if (!(r && r.user) && !auth.currentUser)
-        status("⚠️ O navegador não devolveu o login do Google. Tente “Entrar com Google” de novo ou use “Entrar por e-mail” (link sem senha).", "⚠️ Login não concluiu");
+        status("⚠️ O navegador não devolveu o login do Google. Tente “Entrar com Google” de novo ou use “Continuar com e-mail” (link sem senha).", "⚠️ Login não concluiu");
     }, function (e) {
       if (!(e && e.code === "auth/no-auth-event")) status(erroLogin(e), "⚠️ Login não concluiu");
     });
@@ -1326,7 +1339,7 @@
     saindo = false; // entrar de novo, por vontade da pessoa
     if ((loggingIn || switching) && Date.now() - loginStartedAt < LOGIN_STALE_MS) {
       /* v68: toque durante a tentativa não fica mudo */
-      status("⏳ A janela do Google já está aberta: conclua lá (ou feche e toque de novo em instantes). Se ela não apareceu, use “Entrar por e-mail”.", "🔐 Entrando");
+      status("⏳ A janela do Google já está aberta: conclua lá (ou feche e toque de novo em instantes). Se ela não apareceu, use “Continuar com e-mail”.", "🔐 Entrando");
       return;
     }
     if (!configured) {
