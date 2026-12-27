@@ -67,7 +67,9 @@
 
 /* valor legível nos dois temas do painel de configurações */
 .sentidos-toggle-valor {
-  color: #8a5a00;
+  /* v97: painel de configurações é sempre escuro; dourado claro
+     nos dois temas (antes ilegível no claro, 2,4:1). */
+  color: #ffd75e;
   font-weight: 800;
 }
 

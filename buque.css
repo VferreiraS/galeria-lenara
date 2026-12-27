@@ -181,3 +181,9 @@ html[data-buque="off"] #buqueCanvas {
 @media (prefers-reduced-transparency:reduce){#buqueCanvas{opacity:.15}}
 @media (prefers-reduced-motion:reduce){#buqueCanvas{opacity:.25}}
 @media (max-height:540px){.buque-codigo{display:none}.buque-etiqueta{top:58%}.buque-textos{padding-bottom:64px}.buque-frase{font-size:clamp(17px,4.5vw,24px)}}
+
+/* v97: véu atrás das frases do buquê (contraste sobre os pontinhos). */
+.buque-textos {
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.55), transparent 72%);
+  border-radius: 24px;
+}

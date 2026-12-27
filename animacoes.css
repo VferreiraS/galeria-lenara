@@ -171,3 +171,15 @@
 @media (prefers-reduced-motion: reduce) {
   .anim-dica { transition: none; }
 }
+
+/* v97: título sem encostar nos botões, dica sem cobrir a frase,
+   foco dos chips sem corte, véu atrás do título. */
+.anim-titulo {
+  max-width: calc(100vw - 144px);
+  background: rgba(0, 0, 0, 0.45);
+  padding: 4px 14px;
+  border-radius: 999px;
+}
+.anim-dica { bottom: calc(196px + env(safe-area-inset-bottom)); }
+.anim-seletor { padding-top: 6px; padding-bottom: 6px; }
+.anim-chip { backdrop-filter: none; background: rgba(0, 0, 0, 0.72); }

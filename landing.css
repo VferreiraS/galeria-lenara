@@ -254,3 +254,43 @@ body{background:#000}
 .nav{background:rgba(0,0,0,.85)}
 .phone{background:#0a0a0a}
 .phone-notch{background:#000}
+
+/* v97: nav sem espremer em 320-360px e alvo de toque de 44px. */
+.btn-small { min-height: 44px; white-space: nowrap; }
+.phone-seal { font-size: 11px; }
+@media (max-width: 520px) {
+  .nav { gap: 10px; padding: 0 12px; }
+  .btn-small { padding: 7px 10px; }
+  .nav-brand { font-size: 15px; }
+}
+
+/* v97 frente 1: botão da nav alinhado à direita no mobile,
+   mock sem espremer, safe-area do PWA, marquee sem salto e
+   hero com espaço reservado. */
+@media (max-width: 820px) {
+  .btn-small { margin-left: auto; }
+}
+@media (max-width: 520px) {
+  .phone-head { flex-wrap: wrap; }
+  .phone-seal {
+    order: 3;
+    flex-basis: 100%;
+    margin-left: 36px;
+    text-align: center;
+  }
+}
+.nav {
+  height: calc(52px + env(safe-area-inset-top));
+  padding:
+    env(safe-area-inset-top)
+    max(20px, env(safe-area-inset-right)) 0
+    max(20px, env(safe-area-inset-left));
+}
+main { padding-top: calc(52px + env(safe-area-inset-top)); }
+.foot { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
+.marquee-track { padding-right: 34px; }
+.hero-art img {
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: #14264c;
+}

@@ -221,3 +221,12 @@ body.amb-open .ano-novo-saudacao {
 body:not(.locked):has(> .girassol-movimento-btn) .ano-novo-saudacao {
   bottom: calc(var(--nav-h, 72px) + env(safe-area-inset-bottom) + 68px);
 }
+
+/* v97: reduced-motion também desliga a transição da saudação. */
+@media (prefers-reduced-motion: reduce) {
+  .ano-novo-saudacao { transition: none; }
+}
+/* v97: saudação não cobre ajuda/rodapé do login com painel aberto. */
+body.locked:has(#gatePlanB:not([hidden])) .ano-novo-saudacao,
+body.locked:has(#gateLegal:not([hidden])) .ano-novo-saudacao,
+body.locked:has(.gate-help[open]) .ano-novo-saudacao { display: none; }

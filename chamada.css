@@ -344,3 +344,27 @@ html[data-theme="dark"] .chamada-aviso {
     transition: none;
   }
 }
+
+/* v97: chamada acima do buquê (130), sem corte em paisagem/tela
+   baixa e com contraste AA nos botões e no tema claro. */
+.chamada-tela {
+  z-index: 140;
+  overflow-y: auto;
+}
+.chamada-conteudo { margin: auto; }
+html:not([data-theme="dark"]) .chamada-tela {
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(255, 207, 63, 0.4), rgba(255, 207, 63, 0) 55%),
+    linear-gradient(180deg, #2e5aa8 0%, #1d3a73 55%, #14264c 100%);
+}
+.chamada-atender { background: linear-gradient(145deg, #1e8e4d, #146c39); }
+.chamada-recusar,
+.chamada-encerrar { background: linear-gradient(145deg, #c23327, #8f1d16); }
+body:has(#chatPanel:not([hidden])) .chamada-aviso {
+  bottom: calc(150px + env(safe-area-inset-bottom));
+}
+@media (max-height: 520px) {
+  .chamada-avatar { width: 72px; height: 72px; font-size: 36px; }
+  .chamada-botoes { margin-top: 12px; }
+  .chamada-nome { font-size: 26px; }
+}

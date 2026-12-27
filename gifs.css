@@ -238,3 +238,8 @@ html[data-theme="dark"] .gif-panel {
     animation: none !important;
   }
 }
+
+/* v97: rótulos legíveis e crédito sem invadir a linha vizinha. */
+.gif-fig-rotulo,
+.gif-credito { font-size: 11.5px; }
+.gif-fonte { margin-top: 0; }

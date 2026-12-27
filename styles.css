@@ -3616,3 +3616,179 @@ body.locked .auth-gate[data-gate-style="cheia"] .gate-help > summary { min-heigh
   body.locked .auth-gate .gate-ultimo { border: 2px solid Highlight; }
   body.locked .auth-gate[data-gate-style="cheia"] .gate-frame { display: none; }
 }
+
+/* ===== v97: correção de erros gráficos (Demanda nº 1, 27/12/2026) =====
+   Auditoria das 5 frentes + prints 320/390/landscape/desktop.
+   Só apresentação: nenhuma função, dado ou decisão do Vitor muda. */
+
+/* 1. Perfil claro, aba Textos: card do feed (creme p/ fundo noturno)
+   sobre o perfil creme ficava invisível. */
+html:not([data-theme="dark"]) #profileContent .post-card { color: #2a2118; }
+html:not([data-theme="dark"]) #profileContent .post-menu,
+html:not([data-theme="dark"]) #profileContent .action-btn { color: #2a2118; }
+html:not([data-theme="dark"]) #profileContent .post-who small,
+html:not([data-theme="dark"]) #profileContent .comment small,
+html:not([data-theme="dark"]) #profileContent .comment-act { color: #5a4c3e; }
+html:not([data-theme="dark"]) #profileContent .reaction-chip {
+  color: #2a2118;
+  background: rgba(20, 38, 76, .06);
+  border-color: #e3d3a8;
+}
+html:not([data-theme="dark"]) #profileContent .comments-more { color: #8a5a12; }
+html:not([data-theme="dark"]) #profileContent .post-head,
+html:not([data-theme="dark"]) #profileContent .post-likes,
+html:not([data-theme="dark"]) #profileContent .comment-list { text-shadow: none; }
+
+/* 2. Topbar: altura casada com padding-top + filhos de 44px
+   (antes vazava ~5px sobre os stories). */
+.topbar {
+  height: calc(54px + env(safe-area-inset-top, 0px));
+  min-height: calc(54px + env(safe-area-inset-top, 0px));
+}
+
+/* 3. Perfil estreito: abas/contadores/título sem vazar nem cortar. */
+.profile-tabs button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ig-user {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 360px) {
+  .profile-counters span { overflow-wrap: anywhere; }
+}
+
+/* 4. Legenda longa quebra; dourado pequeno legível no céu claro. */
+.post-caption { overflow-wrap: anywhere; }
+.post-pinned,
+.comment-mention,
+.comments-more { color: #ffe08a; }
+html:not([data-theme="dark"]) #profileContent .post-pinned,
+html:not([data-theme="dark"]) #profileContent .comment-mention { color: #8a5a12; }
+
+/* 5. Placeholder legível nos painéis sempre escuros (config/GIF):
+   a regra global do tema claro vencia e apagava o texto. */
+#cfgPanel .cfg-search input::placeholder,
+.gif-busca-input::placeholder { color: #cfe0ff; opacity: 1; }
+
+/* 6. Composer do chat: campo utilizável no celular. Com anexar +
+   GIF + Cupido + mic + enviar, o campo caía p/ ~50px em 360px.
+   Até 430px o campo ganha a linha inteira e os botões descem. */
+.chat-form { align-items: center; }
+@media (max-width: 430px) {
+  .chat-form {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-left: max(10px, env(safe-area-inset-left));
+    padding-right: max(10px, env(safe-area-inset-right));
+  }
+  .chat-form #chatInput {
+    order: -1;
+    flex: 1 1 100%;
+    min-width: 0;
+    padding: 0 14px;
+  }
+  .chat-form #chatSendBtn { margin-left: auto; }
+  .chat-form .gif-btn { min-width: 48px; padding: 0 10px; }
+}
+
+/* 7. Toast/aviso não cobrem o composer com o chat aberto;
+   botão "novas mensagens" some com GIF/anexos abertos. */
+body:has(#chatPanel:not([hidden])) .snackbar {
+  bottom: calc(150px + env(safe-area-inset-bottom));
+}
+#chatPanel:has(#chatGifPanel:not([hidden])) .chat-new-btn,
+#chatPanel:has(#chatAttachMenu:not([hidden])) .chat-new-btn { display: none; }
+
+/* 8. Barra de seek do áudio: alvo de 44px, trilha de 8px desenhada. */
+.chat-voice-bar {
+  height: 44px;
+  background: transparent;
+  position: relative;
+}
+.chat-voice-bar::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 8px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .22);
+}
+.chat-voice-bar i {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  height: 8px;
+  transform: translateY(-50%);
+}
+
+/* 9. Alvos de toque restantes abaixo de 44px. */
+.chat-older { min-height: 44px; }
+.comment-form input,
+.comment-form button { min-height: 44px; }
+.comment-act,
+.comment-reply-cancel { width: 44px; height: 44px; min-height: 44px; }
+.reaction-chip { min-height: 44px; }
+.ambient-player button { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+.amb-credits summary { min-height: 44px; }
+.chat-msg.has-photo { padding-right: 52px; }
+
+/* 10. Recorte de foto: backdrop acima das Configurações (55) e
+   abaixo do recorte (70), só quando o recorte está aberto —
+   antes o fundo ficava claro e clicável atrás da folha. */
+body:has(#cropSheet:not([hidden])) #sheetBackdrop { z-index: 64; }
+
+/* 11. Saudação de Ano Novo não sobrepõe o "voltar ao topo". */
+body:has(.ano-novo-saudacao) .fx49-top {
+  bottom: calc(var(--nav-h, 50px) + env(safe-area-inset-bottom) + 68px);
+}
+
+/* 12. Botão desabilitado legível. */
+#chatSendBtn:disabled,
+.primary-btn:disabled { background: #75644a; }
+
+/* 13. Login em tela pequena/baixa: chips não cobrem a marca.
+   Print 320x568: "Mover com o celular" + chip da lua tapavam
+   título e subtítulo. Lua some no gate estreito/baixo (volta
+   dentro do app); hero ganha respiro abaixo do chip de movimento. */
+@media (max-width: 360px), (max-height: 700px) {
+  body.locked .ceu-lua-chip { display: none; }
+}
+@media (max-height: 700px) {
+  body.locked .auth-gate[data-gate-style="cheia"] .gate-hero { padding-top: 52px; }
+}
+/* Paisagem: o grid 2 colunas do v72 brigava com a largura de
+   440px do visual "cheia" e espremia os botões (texto quebrando). */
+@media (orientation: landscape) and (max-height: 540px) {
+  body.locked .auth-gate[data-gate-style="cheia"] .gate-wrap {
+    width: min(100%, 760px);
+    min-height: 100dvh;
+    padding-bottom: calc(env(safe-area-inset-bottom) + 64px);
+  }
+  body.locked .auth-gate[data-gate-style="cheia"] .gate-hero {
+    padding-top: 0;
+    justify-content: center;
+  }
+  body.locked .auth-gate[data-gate-style="cheia"] .gate-body { margin-top: 0; }
+  body.locked .auth-gate[data-gate-style="cheia"] .gate-google,
+  body.locked .auth-gate[data-gate-style="cheia"] .gate-email-btn { white-space: nowrap; }
+}
+
+/* v97 frente 1: véu do gate tela cheia mais forte no topo (título
+   legível sobre girassol claro), rodapé quebra com fonte grande,
+   etiqueta Último uso com respiro. */
+body.locked .auth-gate[data-gate-style="cheia"] .gate-frame::after {
+  background: linear-gradient(180deg, rgba(8, 16, 38, .58) 0%, rgba(8, 16, 38, .38) 34%, rgba(6, 12, 30, .85) 72%, rgba(4, 8, 22, .94) 100%);
+}
+body.locked .auth-gate .gate-footer {
+  flex-wrap: wrap;
+  white-space: normal;
+}
+body.locked .auth-gate[data-gate-style="cheia"] .gate-body { gap: 14px; }
