@@ -233,3 +233,11 @@ body:has(#profileView:not([hidden])) .ceu-lua-chip { display: none; }
 }
 /* v97: crédito NASA abaixo do chip de movimento no gate. */
 body.locked .ceu-nasa-credito { top: calc(env(safe-area-inset-top) + 64px); }
+
+/* v97 montagem: lua não cobre gate/perfil/config/chat (fila). */
+body.locked .ceu-lua-chip,
+body:has(#profileView:not([hidden])) .ceu-lua-chip,
+body:has(#cfgPanel:not([hidden])) .ceu-lua-chip,
+body:has(#chatPanel:not([hidden])) .ceu-lua-chip { display: none !important; }
+.ceu-lua-chip { max-width: min(88vw, 320px); }
+body.locked .ceu-canvas { opacity: .16 !important; }

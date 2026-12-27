@@ -96,8 +96,15 @@ const visiveis = (page, sel) => page.evaluate((s) =>
     return cs.display !== "none" && cs.visibility !== "hidden" && r.width > 0 && r.height > 0;
   }).length, sel);
 
-async function expectTemaLigado(page) {
+async function expectTemaLigado(page, { entrar = true } = {}) {
+  // v97: saudação recolhida no gate; aparece dentro do app.
+  if (entrar && await page.evaluate(() => document.body.classList.contains("locked")))
+    await destrancar(page);
   await expect.poll(() => visiveis(page, "#anoNovoCanvas.ano-novo-canvas")).toBe(1);
+  if (!entrar) { expect(await ligadoApi(page)).toBe(true); return; }
+  // v97: saudação some sobre o showcase; rola p/ fora dele.
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.waitForTimeout(400);
   await expect.poll(() => visiveis(page, ".ano-novo-saudacao")).toBeGreaterThanOrEqual(1);
   await expect(page.locator(".ano-novo-saudacao").first())
     .toContainText("Feliz Ano Novo, Lenara 🌻");
@@ -203,7 +210,7 @@ test("ligado por padrão (sem preferência): canvas+saudação atrás do conteú
     expect(Number(camada.z)).toBeLessThan(Number(camada.mainZ));
   expect(camada.ariaOculto).toBe("true"); // decorativo p/ leitor de tela
   // não bloqueia o login e os arquivos do tema foram pedidos localmente
-  await expect(page.locator("#gateLoginBtn")).toBeVisible();
+  await expect(page.locator("#authGate")).toBeHidden(); // saudação só dentro do app (v97)
   expect(pedidos.some((u) => /ano-novo\.js/.test(u))).toBe(true);
   expect(pedidos.some((u) => /ano-novo\.css/.test(u))).toBe(true);
   expect(erros).toEqual([]);
@@ -312,7 +319,7 @@ test("preferência off semeada nasce desligado (sem canvas nem saudação)", asy
   await expect(page.locator("#cfgAppearance #prefAnoNovo"))
     .toHaveAttribute("aria-pressed", "false");
   // o resto do app segue de pé (ausência não é tela quebrada)
-  await expect(page.locator("#cfgAppearance #prefDark")).toHaveCount(1);
+  await expect(page.locator("#cfgAppearance #prefDark")).toHaveCount(0); // v97 AMOLED único
   expect(erros).toEqual([]);
 });
 
@@ -327,6 +334,9 @@ test("preferência on semeada nasce ligado, claro e escuro", async ({ page }) =>
 
 test("reduced-motion: sem animação (quadros iguais), saudação legível", async ({ page }) => {
   const { erros } = await abrir(page, { reducedMotion: true });
+  await destrancar(page); // v97 saudação só dentro do app
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.waitForTimeout(400);
   // tema pode nascer ligado com quadro estático ou sem canvas animado;
   // o que não pode é mover. Saudação/contagem continuam legíveis.
   await expect.poll(() => visiveis(page, ".ano-novo-saudacao")).toBeGreaterThanOrEqual(1);
@@ -362,7 +372,7 @@ test("API GaleriaAnoNovo.definir liga/desliga e grava a preferência", async ({ 
 for (const escuro of [false, true]) {
   test(`axe gate com Ano Novo ${escuro ? "escuro AMOLED" : "claro"} sem crítico/sério`, async ({ page }) => {
     await abrir(page, { escuro });
-    await expectTemaLigado(page);
+    await expectTemaLigado(page, { entrar: false });
     const res = await new AxeBuilder({ page }).include("#authGate").analyze();
     const graves = res.violations.filter((v) => v.impact === "critical" || v.impact === "serious");
     expect(graves, JSON.stringify(graves.map((v) => [v.id, v.nodes.map((n) => n.target)]))).toEqual([]);
@@ -373,7 +383,7 @@ for (const escuro of [false, true]) {
 
 test("som: sem AudioContext antes da 1ª interação; clique cria o contexto", async ({ page }) => {
   const { erros } = await abrir(page); // abrir não clica/tecla: sem interação
-  await expectTemaLigado(page);
+  await expectTemaLigado(page, { entrar: false });
   const temApi = await page.evaluate(() =>
     !!window.GaleriaAnoNovo
     && typeof window.GaleriaAnoNovo.somLigado === "function"

@@ -116,7 +116,7 @@ test("texto malicioso da poesia aparece como texto e não cria elementos", async
 test("arquivo lista as anteriores sincronizadas, mais recentes primeiro", async ({ page }) => {
   const { datas } = await abrir(page);
   const arquivo = card(page).locator(".poesia-arquivo");
-  await expect(arquivo.locator("summary")).toHaveText("💌 Poesias anteriores");
+  await expect(arquivo.locator("summary")).toHaveText("💌 Poesias anteriores ▾");
   await arquivo.locator("summary").click();
   const artigos = arquivo.locator("article");
   await expect(artigos).toHaveCount(2);

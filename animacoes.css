@@ -183,3 +183,15 @@
 .anim-dica { bottom: calc(196px + env(safe-area-inset-bottom)); }
 .anim-seletor { padding-top: 6px; padding-bottom: 6px; }
 .anim-chip { backdrop-filter: none; background: rgba(0, 0, 0, 0.72); }
+
+/* v97 montagem: seletor sem chip cortado (fade+scroll-padding),
+   sem código decorativo, título legível. */
+.anim-codigo, .buque-overlay .buque-codigo { display: none !important; }
+.anim-seletor {
+  overflow-x: auto; scroll-padding-inline: 14px; padding-inline: 14px;
+  mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+}
+@media (min-width: 700px) { .anim-seletor { justify-content: center; } }
+.anim-titulo { font-size: 12.5px; background: rgba(0, 0, 0, .62); }
+.anim-chip { min-height: 48px; flex: 0 0 auto; }

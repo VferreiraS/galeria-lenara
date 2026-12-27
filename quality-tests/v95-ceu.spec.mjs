@@ -134,6 +134,12 @@ async function abrir(page, {
 }
 
 const estado = (page) => page.evaluate(() => window.GaleriaCeu.estado());
+async function destrancarCeu(page) { // v97 chip da lua só dentro do app
+  if (!(await page.evaluate(() => document.body.classList.contains("locked")))) return;
+  await page.evaluate(() => window.onAuth("autorizado@fixture.invalid", true));
+  await page.locator("#gateEnterBtn").click();
+  await page.waitForTimeout(300);
+}
 const quadro = (page) => page.evaluate(() => {
   const c = document.getElementById("ceuCanvas");
   return c ? c.toDataURL() : null;
@@ -192,6 +198,7 @@ test("chuva (mock Open-Meteo): estado, canvas atrás, chip da lua e movimento", 
   });
   expect(camada).toEqual({ z: "0", toque: "none", posicao: "fixed", aria: "true" });
 
+  await destrancarCeu(page);
   await expect.poll(() => visiveis(page, "#ceuLuaChip")).toBe(1);
   await expect(page.locator("#ceuLuaChip .ceu-lua-fase")).toContainText(/Lua (nova|crescente|cheia|minguante) · \d+%/);
   await expect(page.locator("#ceuLuaChip .ceu-lua-clima")).toContainText("chuva · 24° em Cuiabá");
@@ -353,6 +360,7 @@ test("interruptor #prefCeu desliga (some tudo), persiste e religa", async ({ pag
 
   await page.evaluate(() => document.getElementById("prefCeu").click());
   await expect.poll(() => visiveis(page, "#ceuCanvas")).toBe(1);
+  await destrancarCeu(page);
   await expect.poll(() => visiveis(page, "#ceuLuaChip")).toBe(1);
   await expect(page.locator("#cfgAppearance #prefCeu")).toHaveAttribute("aria-pressed", "true");
   expect(await page.evaluate((k) => localStorage.getItem(k), CHAVE)).toBe("on");
@@ -384,6 +392,7 @@ test("reduced-motion: quadro parado, sem crossfade, chip legível", async ({ pag
   expect(e.reduzido).toBe(true);
   expect(e.rodando).toBe(false);
   expect(e.nasa.alternando).toBe(false);
+  await destrancarCeu(page);
   await expect.poll(() => visiveis(page, "#ceuLuaChip")).toBe(1);
   await page.waitForTimeout(500);
   const q1 = await quadro(page);

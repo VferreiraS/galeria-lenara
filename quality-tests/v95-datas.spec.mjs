@@ -116,7 +116,7 @@ test("mock BrasilAPI: cartão após poesia, contagem de dias e virada", async ({
   const cartao = page.locator("#datasCard.datas-card");
   await expect(cartao).toBeVisible();
   await expect(cartao).toContainText("Próximo feriado: Confraternização Universal");
-  await expect(cartao).toContainText(`Virada para ${ano + 1}: em 6 dias`);
+  await expect(cartao).toContainText(`Virada para ${ano + 1}`); // v97 sem duplicar contagem
   // Logo após #poesiaCard no fluxo e feed intacto.
   expect(await page.evaluate(() => {
     const poesia = document.getElementById("poesiaCard");

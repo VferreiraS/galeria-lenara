@@ -47,8 +47,8 @@ test("favicon e apple-touch apontam para a logo nova nos dois HTMLs", () => {
     expect(html, f).not.toContain("icon.svg");
   }
   const manifest = JSON.parse(ler("manifest.webmanifest"));
-  expect(manifest.background_color).toBe("#232325");
-  expect(manifest.theme_color).toBe("#14264c");
+  expect(manifest.background_color).toBe("#000000"); // v97 AMOLED
+  expect(manifest.theme_color).toBe("#000000"); // v97 AMOLED
   for (const icone of manifest.icons) expect(icone.src).toContain("?v=97");
   expect(ler("sw.js")).toContain("./icons/favicon-32.png?v=97");
   expect(ler("sw.js")).not.toContain("icon.svg");

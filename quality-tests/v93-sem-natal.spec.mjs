@@ -103,7 +103,7 @@ test("feed e configurações sem Natal; escuro e buquê seguem lá", async ({ pa
   await expectSemNatal(page);
   await expect(page.locator("#buqueCanvas")).toHaveCount(1);
   // Configurações montou (ausência não é tela vazia): toggles que ficam
-  await expect(page.locator("#cfgAppearance #prefDark")).toHaveCount(1);
+  await expect(page.locator("#cfgAppearance #prefDark")).toHaveCount(0); // v97 AMOLED único
   await expect(page.locator("#cfgAppearance #prefBuque")).toHaveCount(1);
   await expect(page.locator("#cfgAppearance")).not.toContainText("Natal");
   expect(erros).toEqual([]);

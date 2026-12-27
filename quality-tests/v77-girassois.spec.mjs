@@ -94,6 +94,8 @@ test("evento deviceorientation real também alimenta o parallax", async ({ page 
     window.DeviceOrientationEvent.requestPermission = () => Promise.resolve("granted");
   });
   await abrir(page);
+  await page.evaluate(() => window.onAuth("autorizado@fixture.invalid", true));
+  await page.locator("#gateEnterBtn").click(); // v97 chip Mover só dentro do app
   const chip = page.locator("#girassolMovimentoBtn");
   await expect(chip).toBeVisible();
   await chip.click();
@@ -123,6 +125,8 @@ test("permissão negada: chip some e ambiente segue sem travar", async ({ page }
     window.DeviceOrientationEvent.requestPermission = () => Promise.resolve("denied");
   });
   const erros = await abrir(page);
+  await page.evaluate(() => window.onAuth("autorizado@fixture.invalid", true));
+  await page.locator("#gateEnterBtn").click();
   const chip = page.locator("#girassolMovimentoBtn");
   await expect(chip).toBeVisible();
   await chip.click();
@@ -130,7 +134,7 @@ test("permissão negada: chip some e ambiente segue sem travar", async ({ page }
   const est = await page.evaluate(() => window.__starlight.estado());
   expect(est.parallax.permissao).toBe("negado");
   expect(est.rodando).toBe(true); // fundo vivo no ambiente
-  await expect(page.locator("#gateLoginBtn")).toBeVisible(); // nada travado
+  await expect(page.locator(".bottom-nav")).toBeVisible(); // nada travado
   expect(erros).toEqual([]);
 });
 

@@ -187,12 +187,24 @@ function fixMojibake(t) {
   } catch (e) { return s0; }
 }
 let snackTimer = null;
+const snackFila = [];
 function snackbar(msg, ms) {
   const el = $("snackbar");
+  if (!el) return;
+  /* v97: fila FIFO (máx. 3) — um toast não sobrescreve o anterior */
+  if (!el.hidden && el.textContent && el.textContent !== msg) {
+    if (snackFila.length < 3) snackFila.push([msg, ms]);
+    return;
+  }
   el.textContent = msg; el.hidden = false;
-  el.onclick = () => { el.hidden = true; clearTimeout(snackTimer); };
+  const fechar = () => {
+    el.hidden = true; clearTimeout(snackTimer);
+    const prox = snackFila.shift();
+    if (prox) snackbar(prox[0], prox[1]);
+  };
+  el.onclick = fechar;
   clearTimeout(snackTimer);
-  snackTimer = setTimeout(() => { el.hidden = true; }, ms || 4200);
+  snackTimer = setTimeout(fechar, ms || 4200);
 }
 function esc(s) { const d = document.createElement("div"); d.textContent = s || ""; return d.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
 /* v59 segurança: mídia sincronizada só data: validado (sem tracker externo) */
@@ -834,7 +846,9 @@ function semAcento(t) {
 }
 function timelineItems() {
   return items
-    .filter((i) => !i.deleted && !i.archived && !isStory(i) && !poesiaFutura(i) && !["chat","like","comment","profile","reaction"].includes(i.type))
+    /* v97: poesia do dia mora no cartão + arquivo; fora do feed/busca
+       para não repetir 3x (365 pré-publicadas empurrariam as fotos) */
+    .filter((i) => !i.deleted && !i.archived && !isStory(i) && !poesiaFutura(i) && !/^poesia-\d{4}-\d{2}-\d{2}$/.test(i.id || "") && !["chat","like","comment","profile","reaction"].includes(i.type))
     .filter((i) => {
       /* v57: a busca só filtra a aba Buscar (antes o feed da Home
          continuava filtrado depois de voltar) e ignora acentos */
@@ -1188,6 +1202,8 @@ function postActions(p) {
   const input = document.createElement("input");
   input.maxLength = 300; input.enterKeyHint = "send";
   const send = document.createElement("button"); send.type = "submit"; send.textContent = "Enviar";
+  send.hidden = true;
+  input.addEventListener("input", () => { send.hidden = !input.value.trim(); });
   form._post = p;
   form.append(input, send);
   syncReplyChip(form, p);
@@ -1503,7 +1519,7 @@ function renderPoesia() {
   if (lista.length > 1) {
     const arquivo = document.createElement("details"); arquivo.className = "poesia-arquivo";
     const resumo = document.createElement("summary");
-    resumo.textContent = "💌 Poesias anteriores";
+    resumo.textContent = "💌 Poesias anteriores ▾";
     arquivo.appendChild(resumo);
     let arquivoPronto = false;
     const preencherArquivo = () => {
@@ -1514,7 +1530,9 @@ function renderPoesia() {
         const h = document.createElement("h3"); h.textContent = pa.titulo;
         const d = document.createElement("p"); d.className = "poesia-meta"; d.textContent = fmtDate(antiga.data);
         const t = document.createElement("p"); t.textContent = pa.texto;
+        const ass = document.createElement("p"); ass.className = "poesia-assinatura"; ass.textContent = pa.assinatura;
         art.append(h, d, t);
+        art.appendChild(ass);
         if (pa.acrostico) art.appendChild(acrosticoEl(pa.acrostico));
         if (pa.credito) {
           const c = document.createElement("p"); c.className = "poesia-credito";
@@ -1773,6 +1791,7 @@ function renderNow() {
   $("profileView").hidden = !isProfile;
   $("gallery").hidden = isProfile;
   document.querySelector(".stories-wrap").hidden = view !== "home";
+  const datasCardEl = $("datasCard"); if (datasCardEl) datasCardEl.hidden = view !== "home";
   const showcaseEl = document.querySelector(".showcase");
   if (showcaseEl) {
     let seenToday = false;
@@ -1851,7 +1870,6 @@ function renderNow() {
       });
     }
   }
-  updateProfileBtn();
   maybeLoadOlderPhotos(); // feed curto (sem rolagem) também completa
 }
 /* v67: memória do feed. Foto CHEIA (mediaSrc) só perto da tela: longe,
@@ -2038,8 +2056,7 @@ function renderProfile() {
   const av = $("profileAvatar");
   av.className = "avatar big";
   fillAvatar(av, who);
-  $("editAvatarBtn").hidden = who !== profile.role;
-  $("profileMessageBtn").hidden = who === profile.role;
+  const pb = $("profileBack"); if (pb) pb.hidden = who === profile.role;
   $("viewVitor").classList.toggle("active", who === "Vitor");
   $("viewLenara").classList.toggle("active", who === "Lenara");
   $("viewVitor").setAttribute("aria-selected", String(who === "Vitor"));
@@ -2078,9 +2095,6 @@ function renderProfile() {
   const grid = document.createElement("div"); grid.className = "search-grid";
   list.forEach((p) => grid.appendChild(p.type === "text" ? textTile(p) : searchThumb(p)));
   box.appendChild(grid);
-}
-function updateProfileBtn() {
-  $("profileBtn").textContent = profile.role ? "👤 " + profile.role : "Quem sou eu";
 }
 function updateChatBadge() {
   if (!gateEntered) return; /* v78: selo só depois de Entrar */
@@ -3627,8 +3641,8 @@ function renderChat() {
   const av = $("chatAvatar"); av.className = "avatar clickable";
   fillAvatar(av, other);
   av.onclick = () => openProfileOf(other);
-  $("chatName").classList.add("clickable-name");
-  $("chatName").onclick = () => openProfileOf(other);
+  av.setAttribute("role", "button");
+  av.setAttribute("aria-label", "Ver perfil de " + other);
   const box = $("chatMessages"); if (!box) return;
   chatBoxSetup(box);
   /* Fechado: não reconstrói (render() chama isto a cada sync/curtida). */
@@ -4139,6 +4153,8 @@ function mostrarGateEntrar() {
      "Continuar com e-mail" some, pois já há sessão. */
   const emailToggle = $("gateEmailToggle");
   if (emailToggle) emailToggle.hidden = true;
+  const switchBtn = $("gateSwitchBtn");
+  if (switchBtn) switchBtn.hidden = false;
   const planB = $("gatePlanB");
   if (planB) {
     if (gatePlanBEstavaAberto === null) gatePlanBEstavaAberto = !planB.hidden;
@@ -4162,6 +4178,8 @@ function restaurarGateLogin() {
   if (loginBtn) loginBtn.hidden = false;
   const emailToggle = $("gateEmailToggle");
   if (emailToggle) emailToggle.hidden = false;
+  const switchBtn = $("gateSwitchBtn");
+  if (switchBtn) switchBtn.hidden = true;
   const planB = $("gatePlanB");
   const abrirPlanB = gatePlanBEstavaAberto !== null
     ? gatePlanBEstavaAberto : (gateLinkNaUrl() || isInAppBrowser());
@@ -4211,6 +4229,8 @@ function onAuth(email, ok) {
   email = String(email || "").trim().toLowerCase();
   const se = $("settingsEmail");
   if (se) se.textContent = email ? "Conectado como " + email : "Nenhuma conta conectada.";
+  const gateLogout = $("gateLogoutBtn");
+  if (gateLogout) gateLogout.hidden = !email;
   const gateMsg = $("gateMsg");
   if (authorized) {
     gateAuthEmail = email;
@@ -4352,7 +4372,8 @@ function syncStatus(text, seal) {
   const gateMsg = $("gateMsg");
   /* v78: autorizado aguardando o Entrar mantém o "Bem-vindo(a)…" no gate;
      status de sync nunca destrava nem sobrescreve essa mensagem. */
-  if (gateMsg && !authorized) gateMsg.textContent = text;
+  if (gateMsg && !authorized)
+    gateMsg.textContent = /^Entre com Google ou pelo link/.test(text || "") ? "" : text; /* v97: botões já dizem */
   const info = $("syncInfo"); if (info) info.textContent = text;
   const s = $("syncSeal"); if (s && seal) { s.textContent = seal; s.title = text; }
   const note = $("syncNote");
@@ -4470,14 +4491,12 @@ function notifications() {
 function notifSeenAt() {
   try { return Number(localStorage.getItem("galeria-notif-vistas") || 0); } catch (e) { return 0; }
 }
-function galeriaPrefs() { try { return { bell: true, email: true, dark: false, backupEmail: true, ...JSON.parse(localStorage.getItem("galeria-prefs") || "{}") }; } catch (e) { return { bell: true, email: true, dark: false, backupEmail: true }; } }
-function applyDarkMode(on) {
-  if (on) document.documentElement.dataset.theme = "dark";
-  else delete document.documentElement.dataset.theme;
+function galeriaPrefs() { try { return { bell: true, email: true, backupEmail: true, ...JSON.parse(localStorage.getItem("galeria-prefs") || "{}"), dark: true }; } catch (e) { return { bell: true, email: true, dark: true, backupEmail: true }; } } /* v97: AMOLED único, claro migra */
+function applyDarkMode() {
+  /* v97 ordem Vitor: AMOLED único, sem opção clara */
+  document.documentElement.dataset.theme = "dark";
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = on ? "#000000" : "#14264c";
-  const t = document.getElementById("prefDark"); if (t) t.checked = !!on;
-  const v = document.getElementById("cfgDarkValue"); if (v) v.textContent = on ? "Ligado" : "Desligado";
+  if (meta) meta.content = "#000000";
 }
 function updateNotifBadge() {
   if (!gateEntered) return; /* v78: selo só depois de Entrar */
@@ -5293,7 +5312,6 @@ function confirmMapPlace() {
 /* ---------------- Eventos ---------------- */
 function bind() {
   $("publishFab").addEventListener("click", () => { vibrate(); openSheet(); });
-  $("cancelSheetBtn").addEventListener("click", () => closeSheet());
   $("sheetBackdrop").addEventListener("click", () => {
     if (backupAberta()) { if (!(backupEstado && backupEstado.ocupado)) closeBackupSheet(); }
     else if (!$("cropSheet").hidden) closeCrop();
@@ -5349,7 +5367,6 @@ function bind() {
     $("mapStatus").textContent = "📍 Você está aqui no Google Maps — confirme em “Usar este lugar” 🌻";
   }));
 
-  $("profileBtn").addEventListener("click", () => { profileWho = profile.role; setView("profile"); });
   $("tabChat").addEventListener("click", () => { vibrate(); openChat(); });
   $("chatClose").addEventListener("click", () => closeChat());
   $("chatReplyCancel").addEventListener("click", () => { cancelReply(); $("chatInput").focus(); });
@@ -5408,10 +5425,8 @@ function bind() {
     const text = $("chatInput").value.trim();
     if (!text) return;
     $("chatInput").value = "";
+    $("chatInput").dispatchEvent(new Event("input", { bubbles: true }));
     sendChat(text);
-  });
-  $("googleLoginBtn").addEventListener("click", () => {
-    if (comSync("login")) GaleriaSync.login();
   });
   $("gateLoginBtn").addEventListener("click", () => {
     const gateMsg = $("gateMsg");
@@ -5421,12 +5436,6 @@ function bind() {
   /* v78: "Entrar" com sessão já autorizada (cache misto sem o botão: guarda) */
   const gateEnterBtn = $("gateEnterBtn");
   if (gateEnterBtn) gateEnterBtn.addEventListener("click", entrarNaGaleria);
-  const logoutAccount = () => {
-    if (!confirm("Sair da conta? Você voltará para a tela de login.")) return;
-    closeProfile();
-    if (comSync("logout")) sairDaConta();
-  };
-  $("googleLogoutBtn").addEventListener("click", logoutAccount);
   const switchAccount = () => {
     closeProfile();
     const gateMsg = $("gateMsg");
@@ -5437,7 +5446,6 @@ function bind() {
     gateLiquidTransicao(null); // escorre junto, sem atrasar o popup
     switchAccount();
   });
-  $("googleSwitchBtn").addEventListener("click", switchAccount);
   const banner = $("inAppBanner");
   if (banner && isInAppBrowser()) banner.hidden = false;
   const copyBtn = $("copyLinkBtn");
@@ -5489,8 +5497,6 @@ function bind() {
   $("notifBtn").addEventListener("click", () => { vibrate(); openNotif(); });
   $("notifClose").addEventListener("click", () => closeNotif());
   $("profileBack").addEventListener("click", () => setView("home"));
-  $("profileMessageBtn").addEventListener("click", () => openChat());
-  $("editAvatarBtn").addEventListener("click", () => $("avatarInput").click());
   $("avatarInput").addEventListener("change", (e) => {
     const f = (e.target.files || [])[0]; e.target.value = "";
     if (f) openCrop(f);
@@ -5507,9 +5513,15 @@ function bind() {
   if (searchClearBtn) searchClearBtn.addEventListener("click", () => {
     search = ""; $("searchInput").value = ""; render(); $("searchInput").focus();
   });
-  const chatInputEl = $("chatInput"), chatSendEl = $("chatSendBtn");
+  const chatInputEl = $("chatInput"), chatSendEl = $("chatSendBtn"), chatMicEl = $("chatMicBtn");
   if (chatInputEl && chatSendEl) {
-    const syncChatSend = () => { chatSendEl.disabled = !chatInputEl.value.trim(); };
+    /* v97 composer 1 linha: 🎤 só vazio, ➤ só com texto */
+    const syncChatSend = () => {
+      const tem = !!chatInputEl.value.trim();
+      chatSendEl.disabled = !tem;
+      chatSendEl.hidden = !tem;
+      if (chatMicEl) chatMicEl.hidden = tem;
+    };
     chatInputEl.addEventListener("input", syncChatSend); syncChatSend();
   }
   const storyLikeBtn = $("storyLike");
@@ -5925,6 +5937,7 @@ function bindGateExtras(emailInput, emailLinkBtn) {
     if (!planB || !toggle) return;
     planB.hidden = !open;
     toggle.setAttribute("aria-expanded", String(!!open));
+    if (open) { try { planB.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) {} }
     if (open && focar && emailInput) emailInput.focus();
   };
   const rotuloEmail = () => {
@@ -5991,6 +6004,8 @@ function bindGateExtras(emailInput, emailLinkBtn) {
   const reagir = () => {
     const t = msg ? msg.textContent || "" : "";
     if (gate) gate.classList.toggle("gate-promote-switch", /Usar outra conta/.test(t));
+    const swBtn = $("gateSwitchBtn");
+    if (swBtn && /Usar outra conta/.test(t)) swBtn.hidden = false;
     if (help && /Atualizar o app|Sair desta conta/.test(t)) help.open = true;
     if (/Continuar com e-mail|Enviar link para meu e-mail|Concluir entrada|link colado|e-mail autorizado aqui|Digite seu e-mail|digite seu e-mail/.test(t)) setPlanB(true, false);
     rotuloEmail();
@@ -6232,9 +6247,7 @@ syncStatus=function(text,seal){ _syncStatus(text,seal);
   else if(/enviando|publicando/i.test(text||"")) island("⬆️",text);
 };
 const _snackbar=snackbar;
-snackbar=function(msg,ms){ _snackbar(msg,ms); /* v57: repassa a duração (erros longos sumiam em 4 s) */
-  if(gateEntered && /publicado|mensagem|curt|coment|story|atualizado/i.test(msg||"")) island("🌻",msg);
-};
+snackbar=function(msg,ms){ _snackbar(msg,ms); /* v97: toast é o aviso único; ilha não duplica a mesma mensagem */ };
 /* Som ambiente v31: faixas completas de bibliotecas públicas (CC BY), streaming, sem Spotify.
    Licenças verificadas faixa a faixa: Matthew C. Wright e Purrple Cat CC BY 4.0 (Internet Archive),
    Jason Shaw CC BY 3.0 US (Free Music Archive/Wikimedia Commons). Créditos visíveis no player. */
@@ -6417,16 +6430,14 @@ function renderIgProfile(who, mine) {
   const it = profileItem(who);
   const bio = $("igBio");
   if (bio) bio.textContent = fixMojibake(it && it.bio) || (who === "Lenara" ? "girassóis para o Vitor 🌻" : "girassóis para a Lenara 🌻");
-  const partner = who === "Lenara" ? "Vitor" : "Lenara";
-  const link = $("igPartnerLink");
-  if (link) { link.textContent = "com " + partner; link.onclick = () => openProfileOf(partner); }
   const edit = $("igEditBtn"); if (edit) edit.hidden = !own;
-  const avatarBtn = $("editAvatarBtn"); if (avatarBtn) avatarBtn.hidden = !own;
   const archTab = $("ptabArchived"); if (archTab) archTab.hidden = !own;
   const spotBtn = $("igSpotifyBtn");
   if (spotBtn) {
     const titulo = it && it.spotifyTitle;
-    spotBtn.textContent = titulo ? "🎧 Nossa música: " + titulo : "🎧 Nossa música no Spotify";
+    spotBtn.textContent = "🎧";
+    spotBtn.setAttribute("aria-label", titulo ? "Nossa música no Spotify: " + titulo : "Nossa música no Spotify");
+    spotBtn.title = titulo ? "Nossa música: " + titulo : "Nossa música no Spotify";
   }
   const musicName = $("igMusicName");
   if (musicName) {
@@ -6447,11 +6458,13 @@ function renderIgProfile(who, mine) {
     const sm = document.createElement("small"); sm.textContent = label;
     b.append(ring, sm); b.addEventListener("click", fn); box.appendChild(b);
   };
-  if (own) addHl("Novo", "", "+", () => openSheet("story"));
   const stories = activeStories().filter((s) => s.author === who);
+  const favsHl = groupCarousel(mine.filter((i) => isFav(i, who) && i.type !== "text")).slice(0, 5);
+  box.hidden = !stories.length && !favsHl.length;
+  if (box.hidden) return;
   if (stories.length) addHl("hoje", mediaThumbSrc(stories[stories.length - 1]), "⭕",
     () => openStory(0, stories), stories[stories.length - 1].mediaType === "video");
-  groupCarousel(mine.filter((i) => isFav(i, who) && i.type !== "text")).slice(0, 8).forEach((p) =>
+  favsHl.forEach((p) =>
     addHl(p.caption || fmtDate(p.date) || "favorita", mediaThumbSrc(p), "⭐", () => openLightbox(p.id), p.mediaType === "video"));
 }
 async function saveBio() {
@@ -6560,15 +6573,11 @@ function openCfg() {
   applyDarkMode(prefs.dark);
   const it = profileItem(profile.role);
   $("cfgBioInput").value = (it && it.bio) || "";
-  const mine = items.filter((i) => !i.deleted && !poesiaFutura(i) && i.author === profile.role);
-  $("cfgSavedValue").textContent = groupCarousel(mine.filter((i) => isFav(i) && !i.archived)).length || "";
-  $("cfgArchivedValue").textContent = groupCarousel(mine.filter((i) => i.archived)).length || "";
   if ($("cfgSearch")) $("cfgSearch").value = "";
   if ($("cfgPoesiasFile")) $("cfgPoesiasFile").value = "";
   if ($("cfgPoesiasStatus")) $("cfgPoesiasStatus").textContent = "";
-  const impRow = $("cfgImportPoesiasRow");
-  if (impRow) impRow.hidden = profile.role !== "Vitor";
-  if (profile.role !== "Vitor" && $("cfgImportPoesias")) $("cfgImportPoesias").hidden = true;
+  const impDetails = $("cfgImportPoesiasDetails");
+  if (impDetails) { impDetails.hidden = profile.role !== "Vitor"; impDetails.open = false; }
   $("cfgPanel").hidden = false;
   history.pushState({ cfg: true }, "");
 }
@@ -6726,7 +6735,7 @@ function cfgAction(action) {
   else if (action === "privacy") expand("cfgPrivacy");
   else if (action === "switch") { if (comSync("switchAccount")) GaleriaSync.switchAccount(); }
   else if (action === "update") {
-    if (confirm("Atualizar o app? Você sai da conta e entra de novo. Fotos e textos locais NÃO são apagados.")) updateApp();
+    if (confirm("Atualizar o app? Fotos e textos locais não são apagados.")) updateApp();
   }
   else if (action === "logoutErase") {
     if (!confirm("Sair e apagar deste aparelho? A cópia local, preferências e notificações deste celular serão removidas. O que já sincronizou continua na nuvem e volta no próximo login.")) return;
@@ -6749,7 +6758,6 @@ document.addEventListener("DOMContentLoaded", () => {
   on("cfgBioSave", "click", saveBio);
   on("cfgPoesiasImportBtn", "click", importarPoesiasArquivo);
   on("cfgAvatarBtn", "click", () => $("avatarInput").click());
-  on("cfgNotifOpen", "click", () => { closeCfg(); openNotif(); });
   on("igEditBtn", "click", () => { openCfg(); $("cfgEdit").hidden = false; });
   on("igMusicPill", "click", () => { if (typeof ambToggle === "function") ambToggle(); });
   on("igSpotifyBtn", "click", async () => {
@@ -6791,8 +6799,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const q = e.target.value.trim().toLowerCase();
     document.querySelectorAll("[data-cfg]").forEach((b) => {
       const hay = (b.textContent + " " + (b.dataset.search || "")).toLowerCase();
-      b.hidden = (!!q && !hay.includes(q)) ||
-        (b.id === "cfgImportPoesiasRow" && profile.role !== "Vitor");
+      b.hidden = !!q && !hay.includes(q);
     });
     document.querySelectorAll(".cfg-sec").forEach((sec) => {
       let el = sec.nextElementSibling, any = false;
@@ -6805,7 +6812,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   const savePrefs = () => {
     try { localStorage.setItem("galeria-prefs", JSON.stringify({
-      bell: $("prefBell").checked, email: $("prefEmail").checked, dark: $("prefDark").checked,
+      bell: $("prefBell").checked, email: $("prefEmail").checked, dark: true,
       backupEmail: $("prefBackupEmail") ? $("prefBackupEmail").checked : true })); } catch (e) {}
     updateNotifBadge();
     snackbar("Notificações atualizadas 🔔");
@@ -6813,12 +6820,6 @@ document.addEventListener("DOMContentLoaded", () => {
   on("prefBell", "change", savePrefs);
   on("prefEmail", "change", savePrefs);
   on("prefBackupEmail", "change", savePrefs);
-  on("prefDark", "change", (e) => {
-    const prefs = galeriaPrefs(); prefs.dark = e.target.checked;
-    try { localStorage.setItem("galeria-prefs", JSON.stringify(prefs)); } catch (err) {}
-    applyDarkMode(prefs.dark);
-    snackbar(prefs.dark ? "Modo escuro ligado 🌙" : "Modo escuro desligado 🌻");
-  });
 });
 
 /* ---- v44: efeitos premium (parallax, reveal, tilt, glow) ----

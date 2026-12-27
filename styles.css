@@ -3792,3 +3792,172 @@ body.locked .auth-gate .gate-footer {
   white-space: normal;
 }
 body.locked .auth-gate[data-gate-style="cheia"] .gate-body { gap: 14px; }
+
+/* ===== v97 montagem: poluição visual do app todo (27/12/2026) =====
+   Fila de overlays, composer 1 linha, colunas desktop, toque 44px,
+   contraste e duplicações removidas. Funções reais preservadas. */
+
+/* --- Fila de flutuantes: 1 por vez acima da nav (toast > chip) --- */
+body:has(#snackbar:not([hidden])) .ano-novo-saudacao,
+body:has(#snackbar:not([hidden])) .girassol-movimento-btn,
+body:has(#snackbar:not([hidden])) .fx49-top,
+body:has(#snackbar:not([hidden])) .dynamic-island,
+body:has(.chamada-aviso:not([hidden])) .ano-novo-saudacao,
+body:has(.chamada-aviso:not([hidden])) .girassol-movimento-btn,
+body:has(.chamada-aviso:not([hidden])) .fx49-top,
+body:has(#ambientPlayer:not([hidden])) .ano-novo-saudacao,
+body:has(#ambientPlayer:not([hidden])) .girassol-movimento-btn { display: none !important; }
+/* Saudação/lua/mover fora do gate, perfil, busca e configurações */
+body.locked .ano-novo-saudacao,
+body.locked .ceu-lua-chip,
+body.locked .ceu-nasa-credito,
+body.locked .girassol-movimento-btn,
+body:has(#profileView:not([hidden])) .ano-novo-saudacao,
+body:has(#cfgPanel:not([hidden])) .ano-novo-saudacao,
+body:has(#cfgPanel:not([hidden])) .ceu-lua-chip,
+body:has(#chatPanel:not([hidden])) .ano-novo-saudacao,
+body:has(#chatPanel:not([hidden])) .ceu-lua-chip,
+body:has(#chatPanel:not([hidden])) .girassol-movimento-btn { display: none !important; }
+/* Partículas atrás dos controles do gate, mais fracas */
+body.locked .ano-novo-canvas,
+body.locked .ceu-canvas,
+body.locked #starlightCanvas { opacity: .18; }
+body.locked .gate-wrap { position: relative; z-index: 2; }
+@media (hover: none) { .cursor-glow { display: none !important; } }
+.cursor-glow { z-index: 0 !important; }
+/* Ilha abaixo da topbar, 1 linha */
+.dynamic-island { top: calc(env(safe-area-inset-top) + 62px); }
+.dynamic-island span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Toast: máx 2 linhas + affordance de fechar */
+.snackbar { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+.snackbar::after { content: " ✕"; font-weight: 800; opacity: .8; }
+.snackbar[hidden] { display: none !important; }
+/* Voltar ao topo 44px */
+.fx49-top { width: 44px !important; height: 44px !important; min-width: 44px; min-height: 44px; }
+
+/* --- Topbar: compacta sem encolher toque; badge sem corte; 🎵 visível --- */
+html.fx49-compact .top-actions { transform: none !important; }
+.top-actions { padding-right: 6px; }
+#notifBadge { right: 0 !important; top: 0 !important; }
+.top-actions .bell-btn { min-width: 44px; min-height: 44px; background: rgba(20, 38, 76, .45); border: 1px solid rgba(255, 248, 230, .35); border-radius: 50%; }
+html:not([data-theme="dark"]) .top-actions .bell-btn { background: rgba(20, 38, 76, .55); }
+.brand-logo span[aria-hidden] { display: none; }
+
+/* --- Feed: texto legível no claro, ações sem quebrar, margens 1 régua --- */
+html:not([data-theme="dark"]) .post-head,
+html:not([data-theme="dark"]) .post-actions-wrap,
+html:not([data-theme="dark"]) .post-caption {
+  background: linear-gradient(180deg, rgba(10, 18, 40, .62), rgba(10, 18, 40, .45));
+  border-radius: 14px;
+}
+.post-head, .post-actions-wrap, .post-caption { padding-left: 12px; padding-right: 12px; }
+.action-btn { width: auto !important; min-width: 48px; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; font-size: 20px; }
+.action-btn.fav { margin-left: auto; }
+.comment-act, .comment-reply-cancel { width: auto !important; min-width: 44px; min-height: 44px; height: auto !important; padding: 0 10px; white-space: nowrap; }
+.comment-meta { flex-wrap: wrap; }
+.place-link { max-width: 55vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: bottom; min-height: 44px; }
+.carousel-count { display: none; }
+.story-bar { justify-content: center; }
+.poesia-arquivo summary { border-top: 1px solid rgba(255, 248, 230, .25); }
+.poesia-arquivo article { border-top: 1px solid rgba(255, 248, 230, .18); }
+.showcase-word { font-size: clamp(44px, 14vw, 120px) !important; max-width: 100vw; }
+.foot { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+#syncSeal.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* --- Chat: composer 1 linha [＋][campo][🎤/➤], coluna desktop --- */
+.chat-form { flex-wrap: nowrap !important; gap: 8px; align-items: center; }
+.chat-form #chatInput { order: 0 !important; flex: 1 1 auto !important; min-width: 0; }
+.chat-form #chatSendBtn { margin-left: 0 !important; }
+.chat-form button { flex: 0 0 44px; width: 44px; height: 44px; }
+.chat-form #chatAttachBtn { background: rgba(255, 248, 230, .16); color: #fff8e6; border: 1px solid rgba(255, 248, 230, .35); }
+.chat-attach-menu { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.chat-attach-menu[hidden] { display: none !important; }
+.chat-attach-menu > button,
+.chat-attach-menu > label {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: 64px; padding: 8px 4px; border-radius: 14px; text-align: center;
+  background: rgba(255, 248, 230, .12); color: #fff8e6; border: 1px solid rgba(255, 248, 230, .25);
+  font: inherit; font-weight: 700; cursor: pointer;
+}
+.chat-head .avatar { flex: 0 0 44px; width: 44px; height: 44px; min-width: 44px; min-height: 44px; cursor: pointer; }
+.chat-head { background: rgba(10, 23, 48, .92) !important; }
+#chatPanel .chat-msg { padding-right: 40px; }
+#chatPanel .chat-msg.has-photo { padding: 6px 40px 6px 6px; }
+.chat-reply-btn { width: 28px !important; height: 28px !important; background: transparent !important; opacity: .6; font-size: 16px; }
+.chat-reply-btn::after { content: ""; position: absolute; inset: -8px; }
+.chat-msg { max-width: min(82%, 560px); }
+.chat-msg small { font-size: 11.5px; }
+.chat-new-btn { bottom: calc(86px + env(safe-area-inset-bottom)) !important; min-height: 44px; }
+body:has(#chatPanel:not([hidden])) .snackbar { bottom: calc(86px + env(safe-area-inset-bottom)); }
+#chatRecordBar button { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+#chatRecTime { flex: 0 1 auto !important; }
+@media (min-width: 700px) {
+  #chatPanel .chat-messages, #chatPanel .chat-head, #chatForm,
+  #chatGifPanel, #chatAttachMenu, #chatReplyPreview, #chatRecordBar {
+    width: min(760px, 100%); margin-inline: auto;
+  }
+  #main { max-width: 760px; margin-inline: auto; }
+  .topbar, .bottom-nav { padding-inline: max(12px, calc((100vw - 760px) / 2)); }
+}
+
+/* --- Perfil enxuto --- */
+.ig-music-row { display: flex; gap: 8px; align-items: stretch; margin-top: 12px; }
+.ig-music-row .ig-music { flex: 1; margin-top: 0; min-height: 48px; min-width: 0; }
+.ig-spotify { flex: 0 0 48px; width: 48px; min-height: 48px; border-radius: 50%; border: 1.5px solid #e7dcc0; background: #fffdf4; font-size: 20px; cursor: pointer; }
+html[data-theme="dark"] .ig-spotify { background: #132a57; border-color: rgba(255, 248, 230, .25); }
+.ig-actions .ig-btn { flex: 1; min-height: 48px; white-space: nowrap; font-size: 14px; }
+.profile-tabs button { font-size: 12.5px; padding: 6px 0; min-height: 48px; white-space: nowrap; }
+.ig-counters > div { border: 0 !important; background: none !important; box-shadow: none !important; }
+.ig-highlights[hidden] { display: none !important; }
+#profileBack[hidden] { display: none !important; }
+
+/* --- Configurações: coluna 680, 1 padrão de interruptor, ícones --- */
+.cfg-head, .cfg-search, .cfg-scroll { width: min(680px, 100%); margin-inline: auto; box-sizing: border-box; }
+.cfg-search { margin-left: auto; margin-right: auto; width: min(648px, calc(100% - 32px)); }
+.cfg-toggle { width: 100%; min-height: 48px; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; box-sizing: border-box; }
+button.cfg-toggle { display: flex; align-items: center; justify-content: space-between; gap: 14px; font-weight: 700; }
+.cfg-toggle input[type="checkbox"] { width: 48px; height: 28px; min-width: 48px; appearance: none; -webkit-appearance: none; border-radius: 999px; background: rgba(255, 248, 230, .25); position: relative; cursor: pointer; transition: background .2s; }
+.cfg-toggle input[type="checkbox"]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff8e6; transition: left .2s; }
+.cfg-toggle input[type="checkbox"]:checked { background: #b8860b; }
+.cfg-toggle input[type="checkbox"]:checked::after { left: 23px; }
+.cfg-toggle:focus-visible, button.cfg-toggle:focus-visible { outline: 3px solid #ffd75e; outline-offset: 2px; border-radius: 10px; }
+.cfg-ico { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; min-width: 36px; border-radius: 12px; background: rgba(255, 248, 230, .10); font-size: 18px; }
+.cfg-act { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.cfg-act small { margin-left: auto; }
+.cfg-creditos summary, .cfg-import-details summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; font-weight: 700; padding: 0 4px; }
+.cfg-import-details { margin: 4px 16px; }
+.cfg-panel { background: linear-gradient(180deg, #0e1e40, #132a57); }
+
+/* --- Publicar: pílula, rodapé sem cobrir texto --- */
+#publishSheet { padding-bottom: calc(28px + env(safe-area-inset-bottom)); }
+.publish-main-btn { border-radius: 999px !important; margin: 16px; width: calc(100% - 32px); min-height: 52px; }
+.sheet { max-height: 92dvh; overflow-y: auto; }
+
+/* --- Gate: ajuda enxuta, medalha legível, email botão contraste --- */
+body.locked .auth-gate .gate-medal { background: #0d1a36; border: 2px solid #f5b921; border-radius: 50%; box-shadow: 0 6px 20px rgba(0, 0, 0, .45); }
+body.locked .gate-email-btn { background: rgba(8, 16, 38, .72) !important; }
+body.locked .auth-gate .gate-body { gap: 14px; }
+body.locked .auth-gate[data-gate-style="cheia"] .gate-wrap { padding-bottom: calc(env(safe-area-inset-bottom) + 20px); }
+html[data-theme="dark"] body.locked .auth-gate[data-gate-style="cheia"] .auth-gate-art { filter: brightness(.55) saturate(1.05); }
+.gate-help-body .gate-row[hidden], .gate-links button[hidden] { display: none !important; }
+
+/* --- Nav: FAB circular, ativo com peso+ponto --- */
+#publishFab { width: 48px; height: 48px; border-radius: 50% !important; margin-top: -14px; box-shadow: 0 8px 20px rgba(0, 0, 0, .35); }
+.nav-item.active { font-weight: 800; }
+.nav-item { position: relative; min-height: 50px; }
+.nav-item.active::after { content: ""; position: absolute; bottom: 3px; left: 50%; transform: translateX(-50%); width: 4px; height: 4px; border-radius: 50%; background: #f5b921; }
+
+/* --- Central: nota legível no claro --- */
+#profileSheet .pane-note { color: #5a4c3e; }
+html[data-theme="dark"] #profileSheet .pane-note { color: #cfe0ff; }
+#profileSheet .cfg-creditos { margin: 8px 0; }
+#profileSheet .cfg-creditos .google-btn,
+#profileSheet .cfg-creditos .import-label { width: 100%; margin-top: 8px; box-sizing: border-box; }
+
+/* v97 ordem Vitor: AMOLED único (sem tema claro) */
+html { color-scheme: dark; background: #000; }
+html[data-theme="dark"] body { background: #000; }
+
+.auth-gate [hidden] { display: none !important; }
+body.locked .auth-gate.gate-inapp .gate-google { display: none !important; }
+@media (min-width: 700px) { .topbar { padding-inline: max(12px, calc((100vw - 470px) / 2)); } }

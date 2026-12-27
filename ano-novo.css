@@ -230,3 +230,9 @@ body:not(.locked):has(> .girassol-movimento-btn) .ano-novo-saudacao {
 body.locked:has(#gatePlanB:not([hidden])) .ano-novo-saudacao,
 body.locked:has(#gateLegal:not([hidden])) .ano-novo-saudacao,
 body.locked:has(.gate-help[open]) .ano-novo-saudacao { display: none; }
+
+/* v97 montagem: saudação fora do gate/showcase/perfil (fila). */
+body.locked .ano-novo-saudacao,
+.ano-novo-saudacao-hero { display: none !important; }
+body.locked .ano-novo-canvas { opacity: .16 !important; }
+#cfgPanel .ano-novo-canvas { opacity: .14 !important; }

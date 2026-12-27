@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-dYLhuhWq83q2zKMYUY2LrPY/pMDA+DzGaQcc4MKwNr4=' 'sha256-lkozL4qkGxHBf5YlQEA9Xjyz+aOntMfU385r4pRD11w='; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
@@ -47,7 +47,7 @@
 </script>
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#000000">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -152,7 +152,7 @@ if (!window.__galeriaFramed && (window.matchMedia("(display-mode: standalone)").
   <section class="section demo">
     <p class="eyebrow reveal">A galeria por dentro</p>
     <h2 class="reveal">Feita para o<br>celular dela.</h2>
-    <p class="section-sub reveal">Interface pensada para Android: botão de publicar ao alcance do polegar, folha inferior com câmera e galeria, deslizar entre fotos.</p>
+    <p class="section-sub reveal">Botão de publicar ao alcance do polegar, folha inferior com câmera e galeria, deslizar entre fotos.</p>
 
     <div class="demo-pills reveal" role="group" aria-label="Escolher tela da demonstração">
       <button type="button" class="pill" data-demo="fotos" aria-pressed="true">Fotos</button>
@@ -165,7 +165,6 @@ if (!window.__galeriaFramed && (window.matchMedia("(display-mode: standalone)").
       <div class="phone-head">
         <img src="icons/icon-192.png?v=97" alt="" width="26" height="26">
         <div><strong>Vitor &amp; LENARA</strong><small>nossa galeria · girassóis de Van Gogh</small></div>
-        <span class="phone-seal">Sincronizado entre vocês 🌻</span>
       </div>
 
       <div class="phone-screen" data-screen="fotos">
@@ -202,7 +201,7 @@ if (!window.__galeriaFramed && (window.matchMedia("(display-mode: standalone)").
       </div>
 
       <nav class="phone-nav" aria-hidden="true">
-        <span class="on">Galeria</span><span class="phone-fab">+</span><span>Favoritas</span>
+        <span class="on">Início</span><span>Buscar</span><span class="phone-fab">+</span><span>Chat</span><span>Perfil</span>
       </nav>
     </div>
     <p class="demo-note reveal" id="demoNote">Fotos como telas, com legenda manuscrita.</p>
@@ -230,10 +229,10 @@ if (!window.__galeriaFramed && (window.matchMedia("(display-mode: standalone)").
   <section class="section" id="por-dentro">
     <p class="eyebrow reveal">Por dentro</p>
     <h2 class="reveal">Simples por fora.<br><span class="sun">Honesto</span> por dentro.</h2>
-    <p class="honest reveal">Sincronização via Firebase (projeto galeria-lenara): cada um entra com seu Google e vê o que o outro publicou. Sem internet, fica guardado no aparelho e envia ao voltar.</p>
+    <p class="honest reveal">Cada um entra com seu Google e vê o que o outro publicou. Sem internet, fica guardado no aparelho e envia ao voltar.</p>
     <div class="inside">
-      <article class="reveal"><h3>Sincronização entre vocês</h3><p>Chat do casal, fotos, textos e stories sincronizados via Firebase, só para os e-mails de vocês dois.</p></article>
-      <article class="reveal"><h3>Offline de verdade</h3><p>Service worker e banco local guardam tudo no celular. Publicar sem internet funciona igual.</p></article>
+      <article class="reveal"><h3>Sincronização entre vocês</h3><p>Chat do casal, fotos, textos e stories sincronizados, só para os e-mails de vocês dois.</p></article>
+      <article class="reveal"><h3>Offline de verdade</h3><p>Tudo fica guardado no celular. Publicar sem internet funciona igual.</p></article>
       <article class="reveal"><h3>Troca por arquivo</h3><p>Exportar gera uma cópia; importar junta sem apagar nada e sem duplicar o que já existe.</p></article>
       <article class="reveal"><h3>Pinturas reais</h3><p>Girassóis e A Noite Estrelada, de Vincent van Gogh, em domínio público via Wikimedia Commons.</p></article>
     </div>
@@ -246,7 +245,7 @@ if (!window.__galeriaFramed && (window.matchMedia("(display-mode: standalone)").
     <ol class="steps">
       <li class="reveal"><span>1</span><h3>Abra no navegador</h3><p>No Android, abra esta página no Chrome. No iPhone, abra no Safari.</p></li>
       <li class="reveal"><span>2</span><h3>Adicione à tela inicial</h3><p>Android: toque nos três pontinhos <strong>⋮</strong> e em <strong>Adicionar à tela inicial</strong> (ou Instalar app). iPhone: toque em <strong>Compartilhar</strong> e em <strong>Adicionar à Tela de Início</strong>.</p></li>
-      <li class="reveal"><span>3</span><h3>Escolha quem é você</h3><p>Abra a galeria e toque em <strong>Vitor</strong> ou <strong>Lenara</strong>. Pronto: publique a primeira foto.</p></li>
+      <li class="reveal"><span>3</span><h3>Entre com seu Google</h3><p>Abra a galeria e toque em <strong>Entrar com Google</strong> (ou Continuar com e-mail). Só os e-mails de vocês dois abrem.</p></li>
     </ol>
     <div class="hero-cta reveal">
       <a class="btn btn-primary" href="app/">🔐 Entrar na galeria</a>
@@ -259,9 +258,7 @@ if (!window.__galeriaFramed && (window.matchMedia("(display-mode: standalone)").
   <p class="foot-main">Feito com carinho por Vitor e Lenara · Inspirado em Van Gogh</p>
   <p>Girassóis e A Noite Estrelada, Vincent van Gogh (domínio público, via Wikimedia Commons)</p>
   <nav aria-label="Links do rodapé">
-    <a href="app/">🔐 Entrar na galeria</a>
     <a href="#comecar">Como instalar</a>
-    <a href="https://github.com/VferreiraS/galeria-lenara">Código no GitHub</a>
   </nav>
 </footer>
 

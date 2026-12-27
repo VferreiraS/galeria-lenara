@@ -301,11 +301,11 @@
         for (const e of entradas) {
           saudacao.classList.toggle(
             "ano-novo-saudacao-hero",
-            e.intersectionRatio > 0.35,
+            e.isIntersecting && e.intersectionRatio > 0,
           );
         }
       },
-      { threshold: [0, 0.35, 0.6] },
+      { threshold: [0] },
     ).observe(hero);
   }
 

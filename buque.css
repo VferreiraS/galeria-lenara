@@ -187,3 +187,14 @@ html[data-buque="off"] #buqueCanvas {
   background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.55), transparent 72%);
   border-radius: 24px;
 }
+
+/* v97 montagem: #prefBuque legível nos dois temas (era 1,09:1 no claro),
+   mesmo padrão dos outros interruptores; código decorativo fora. */
+.buque-toggle { width: 100%; min-height: 48px; border: 0; background: none; font: inherit; color: inherit; }
+.buque-toggle-valor { color: #ffd75e; font-weight: 800; }
+.buque-toggle[aria-pressed="false"] .buque-toggle-valor { color: inherit; opacity: .7; }
+.buque-toggle:focus-visible { outline: 3px solid #ffd75e; outline-offset: 2px; border-radius: 10px; }
+.buque-codigo { display: none !important; }
+html:not([data-theme="dark"]) #buqueCanvas { opacity: .25; }
+body:has(#cfgPanel:not([hidden])) #buqueCanvas,
+body:has(#chatPanel:not([hidden])) #buqueCanvas { opacity: .12 !important; }

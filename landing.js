@@ -50,6 +50,8 @@ document.documentElement.classList.add("js");
   if(e.isIntersecting){e.target.style.setProperty("--d",(i%6)*80+"ms");
    e.target.classList.add("in");io.unobserve(e.target);}});},{threshold:.12});
  items.forEach(function(e){io.observe(e)});
+ /* v97: conteúdo nunca fica escondido se o IO falhar/atrasar */
+ setTimeout(function(){items.forEach(function(e){e.classList.add("in")});},1600);
  let px=document.querySelectorAll("[data-parallax]"),tick=false;
  addEventListener("scroll",function(){if(tick)return;tick=true;
   requestAnimationFrame(function(){tick=false;const y=scrollY;

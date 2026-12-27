@@ -131,16 +131,13 @@ test("estático: sem innerHTML, sem chave, hosts e CSP documentados", () => {
   expect(css).toContain('html[data-theme="dark"]');
 });
 
-test("painel abre/fecha, botão GIF ao lado do anexar, 5 figurinhas", async ({ page }) => {
+test("painel abre/fecha, botão GIF no menu do ＋, 5 figurinhas", async ({ page }) => {
   const { erros } = await abrirChat(page);
   const btn = page.locator("#chatGifBtn");
+  await expect(page.locator("#chatAttachMenu #chatGifBtn")).toHaveCount(1);
+  await page.locator("#chatAttachBtn").click();
   await expect(btn).toBeVisible();
-  await expect(btn).toHaveText("GIF");
-  const ordem = await page.evaluate(() => {
-    const filhos = [...document.getElementById("chatForm").children].map((n) => n.id);
-    return filhos.indexOf("chatGifBtn") - filhos.indexOf("chatAttachBtn");
-  });
-  expect(ordem).toBe(1);
+  await expect(btn).toContainText("GIF");
   await btn.click();
   await expect(page.locator("#chatGifPanel")).toBeVisible();
   await expect(btn).toHaveAttribute("aria-expanded", "true");
@@ -160,12 +157,12 @@ test("painel abre/fecha, botão GIF ao lado do anexar, 5 figurinhas", async ({ p
 
 test("busca Commons mockada: filtra só GIF de host permitido + crédito", async ({ page }) => {
   const { buscas } = await abrirChat(page);
-  await page.locator("#chatGifBtn").click();
+  await page.locator("#chatAttachBtn").click(); await page.locator("#chatGifBtn").click();
   // 4 resultados no mock, só 2 GIFs em host permitido sobrevivem
   await expect(page.locator(".gif-card")).toHaveCount(2);
   await expect(page.locator(".gif-status")).toContainText("Wikimedia Commons");
   const primeiro = page.locator(".gif-card").first();
-  await expect(primeiro.locator(".gif-titulo")).toHaveText("Animated Heart");
+  await expect(primeiro.locator(".gif-titulo")).toHaveCount(0); // v97 crédito 1 linha
   await expect(primeiro.locator(".gif-licenca")).toContainText("Autora Exemplo");
   await expect(primeiro.locator(".gif-licenca")).toContainText("CC BY-SA 4.0");
   await expect(primeiro.locator(".gif-fonte"))
@@ -180,7 +177,7 @@ test("busca Commons mockada: filtra só GIF de host permitido + crédito", async
 
 test("tocar no GIF dispara change em #chatGalleryInput com File gif", async ({ page }) => {
   await abrirChat(page);
-  await page.locator("#chatGifBtn").click();
+  await page.locator("#chatAttachBtn").click(); await page.locator("#chatGifBtn").click();
   await expect(page.locator(".gif-card")).toHaveCount(2);
   await page.locator(".gif-card").first().locator(".gif-enviar").click();
   await expect.poll(() => page.evaluate(() => window.__changes.length)).toBe(1);
@@ -196,7 +193,7 @@ test("tocar no GIF dispara change em #chatGalleryInput com File gif", async ({ p
 
 test("GIF grande demais: mensagem clara e nada é enviado", async ({ page }) => {
   await abrirChat(page, { gifGrande: true });
-  await page.locator("#chatGifBtn").click();
+  await page.locator("#chatAttachBtn").click(); await page.locator("#chatGifBtn").click();
   await expect(page.locator(".gif-card")).toHaveCount(2);
   await page.locator(".gif-card").first().locator(".gif-enviar").click();
   await expect(page.locator(".gif-status")).toContainText("grande demais");
@@ -208,8 +205,8 @@ test("GIF grande demais: mensagem clara e nada é enviado", async ({ page }) => 
 test("figurinha gera arquivo animado (vídeo) ou PNG e dispara change", async ({ page }) => {
   test.setTimeout(30000);
   await abrirChat(page);
-  await page.locator("#chatGifBtn").click();
-  await page.locator(".gif-fig", { hasText: "Coração pulsando" }).click();
+  await page.locator("#chatAttachBtn").click(); await page.locator("#chatGifBtn").click();
+  await page.locator(".gif-fig", { hasText: "Coração" }).first().click();
   await expect.poll(() => page.evaluate(() => window.__changes.length),
     { timeout: 15000 }).toBe(1);
   const changes = await page.evaluate(() => window.__changes);

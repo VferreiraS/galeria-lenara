@@ -84,7 +84,7 @@ test("botão 🌻 abre tela cheia com etiqueta/frases/código, Esc fecha e devol
   await expect(overlay).toHaveAttribute("aria-modal", "true");
   await expect(page.locator(".buque-etiqueta")).toContainText("Para Lenara");
   await expect(page.locator(".buque-frase").first()).toContainText("Flores de verdade murcham");
-  await expect(page.locator(".buque-codigo")).toContainText("Lenara");
+  await expect(page.locator(".buque-codigo")).toBeHidden(); // v97: código decorativo fora da cena
   await expect(page.locator(".buque-fechar")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(overlay).toBeHidden();

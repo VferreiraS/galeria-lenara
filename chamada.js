@@ -157,7 +157,7 @@
   const aviso = el("div", "chamada-aviso");
   aviso.hidden = true;
   aviso.setAttribute("role", "alert");
-  const avisoTexto = el("span", "chamada-aviso-texto", MSG_REGRAS);
+  const avisoTexto = el("span", "chamada-aviso-texto", "Chamada ainda não ativada 🌻");
   const avisoFechar = el("button", "chamada-aviso-fechar", "✕");
   avisoFechar.type = "button";
   avisoFechar.setAttribute("aria-label", "Fechar o aviso da chamada");

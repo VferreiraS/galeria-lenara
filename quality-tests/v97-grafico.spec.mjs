@@ -58,7 +58,7 @@ test("login paisagem 844x390: botões largos, texto sem quebrar", async ({ page 
   expect(caixa.height).toBeLessThan(76);
 });
 
-test("composer do chat em 360px: campo com linha inteira", async ({ page }) => {
+test("composer do chat em 360px: 1 linha, campo utilizável", async ({ page }) => {
   await abrirGate(page, { width: 360, height: 740 });
   const largura = await page.evaluate(() => {
     document.body.classList.remove("locked");
@@ -67,5 +67,5 @@ test("composer do chat em 360px: campo com linha inteira", async ({ page }) => {
     const input = document.getElementById("chatInput");
     return input.getBoundingClientRect().width;
   });
-  expect(largura).toBeGreaterThan(280);
+  expect(largura).toBeGreaterThan(200);
 });

@@ -67,7 +67,7 @@ test("bump v97 consistente e precache", () => {
     expect(ler("sw.js")).toContain(a);
   expect(ler("app/index.html")).toContain("versão v97");
   // CSP: hash do script inline de tema acompanha o #000000 (3 lugares)
-  const hash = "sha256-B4XpE6M1JUUsPD9EyaWdZ6X1V+JK43+ZRuMKya++iI4=";
+  const hash = "sha256-FQLF4xPXcAn5zO4960OKjHuQASorjU7sEB0uiasXaCA=";
   expect(ler("app/index.html")).toContain(hash);
   expect(ler("vercel.json").split(hash).length - 1).toBe(2);
 });
@@ -96,42 +96,23 @@ test("escuro: feed, topbar e nav pretos puros após Entrar", async ({ page }) =>
   expect(erros).toEqual([]);
 });
 
-test("claro inalterado: azul-noite v86, meta #14264c, nada preto", async ({ page }) => {
+test("AMOLED único: sem pref salvo já nasce escuro, meta #000000", async ({ page }) => {
   const erros = await abrir(page);
-  await expect(page.locator("html")).not.toHaveAttribute("data-theme", "dark");
-  expect(await metaTheme(page)).toBe("#14264c");
-  const gate = await fundos(page, ["body"]);
-  expect(gate.body.imagem).toContain("linear-gradient");
-  expect(gate.body.imagem).toContain("rgb(29, 58, 116)");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  expect(await metaTheme(page)).toBe("#000000");
   await destrancar(page);
-  const f = await fundos(page, ["body", ".topbar", ".bottom-nav"]);
-  expect(f.body.cor).toBe("rgb(20, 38, 76)");
-  expect(f.body.imagem).toBe("none");
-  expect(f[".topbar"].cor).not.toBe(PRETO);
-  expect(f[".bottom-nav"].cor).not.toBe(PRETO);
+  expectPretoPuro(await fundos(page, ["body"]), ["body"]);
   expect(erros).toEqual([]);
 });
 
-test("interruptor #prefDark: liga/desliga, theme-color acompanha e persiste", async ({ page }) => {
+test("sem interruptor de tema; claro salvo migra p/ AMOLED", async ({ page }) => {
+  await page.addInitScript(() => { if (!sessionStorage.getItem("seed")) { sessionStorage.setItem("seed", "1"); localStorage.setItem("galeria-prefs", JSON.stringify({ dark: false })); } });
   await abrir(page);
-  const alternar = () => page.evaluate(() => document.getElementById("prefDark").click());
-  await alternar();
+  await expect(page.locator("#prefDark")).toHaveCount(0);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   expect(await metaTheme(page)).toBe("#000000");
-  expectPretoPuro(await fundos(page, ["body"]), ["body"]);
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await page.waitForTimeout(900);
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  expect(await metaTheme(page)).toBe("#000000");
-  // abrir Configurações sincroniza o checkbox (openCfg/applyDarkMode)
-  await page.evaluate(() => { document.getElementById("prefDark").checked = true; });
-  await alternar();
-  await expect(page.locator("html")).not.toHaveAttribute("data-theme", "dark");
-  expect(await metaTheme(page)).toBe("#14264c");
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await page.waitForTimeout(900);
-  await expect(page.locator("html")).not.toHaveAttribute("data-theme", "dark");
-  expect(await metaTheme(page)).toBe("#14264c");
+  const prefs = await page.evaluate(() => JSON.parse(localStorage.getItem("galeria-prefs")));
+  expect(prefs.dark).toBe(true);
 });
 
 test("sem Natal no escuro (v93) e fundo continua preto puro", async ({ page }) => {
@@ -161,7 +142,7 @@ test("landing AMOLED: body preto puro e theme-color #000000", async ({ page }) =
   expect(await metaTheme(page)).toBe("#000000");
 });
 
-for (const escuro of [false, true]) {
+for (const escuro of [true]) {
   test(`axe gate ${escuro ? "escuro AMOLED" : "claro"} sem crítico/sério`, async ({ page }) => {
     await abrir(page, { escuro });
     const res = await new AxeBuilder({ page }).include("#authGate").analyze();

@@ -195,7 +195,7 @@ test("estático: ia.js sem innerHTML, api sem chave embutida, CSP connect-src 's
 const FIXTURE =
   '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">' +
   '<link rel="stylesheet" href="/ia.css"></head><body>' +
-  '<section id="chatPanel"><form id="chatForm">' +
+  '<section id="chatPanel"><div id="chatAttachMenu"></div><form id="chatForm">' +
   '<input id="chatInput" type="text" maxlength="1000">' +
   '<button type="button" id="chatMicBtn">🎤</button>' +
   '<button type="submit" id="chatSendBtn">➤</button></form></section>' +
@@ -230,10 +230,10 @@ async function abrirFixture(page, respostaApi) {
   return pedidos;
 }
 
-test("cliente: botões injetados (chat+config), aviso visível, painel abre e fecha", async ({ page }) => {
+test("cliente: botão no menu do ＋ (sem duplicar config), aviso visível, painel abre e fecha", async ({ page }) => {
   await abrirFixture(page, { status: 200, json: { fallback: true } });
   await expect(page.locator("#iaChatBtn")).toBeVisible();
-  await expect(page.locator("#iaCfgBtn")).toBeVisible();
+  await expect(page.locator("#iaCfgBtn")).toHaveCount(0);
   const caixa = await page.locator("#iaChatBtn").boundingBox();
   expect(caixa.height).toBeGreaterThanOrEqual(44);
   expect(caixa.width).toBeGreaterThanOrEqual(44);

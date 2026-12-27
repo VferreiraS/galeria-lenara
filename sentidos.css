@@ -119,3 +119,6 @@ html[data-theme="dark"] .sentidos-toggle-valor {
     transform: none;
   }
 }
+
+/* v97 montagem: interruptores no padrão único. */
+button.cfg-toggle { width: 100%; min-height: 48px; border: 0; background: none; font: inherit; color: inherit; }

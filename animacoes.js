@@ -1325,7 +1325,7 @@
   /* ---------- catálogo da aba ---------- */
   const ANIMACOES = [
     { id: "girassol", nome: "Buquê 🌻", titulo: "Buquê de girassóis" },
-    { id: "ascii", nome: "Quarto ASCII", titulo: "Quarto em caracteres", anim: animAscii },
+    { id: "ascii", nome: "Quarto", titulo: "Quarto em caracteres", anim: animAscii },
     { id: "fogos", nome: "Fogos 🎆", titulo: "Fogos sobre a ponte", anim: animFogos },
     { id: "flores", nome: "Flores 🌸", titulo: "Buquês que florescem", anim: animFlores },
     { id: "lavanda", nome: "Lavanda 💜", titulo: "Buquê de lavanda", anim: animLavanda },
@@ -1359,7 +1359,7 @@
   const codigoInner = document.createElement("div");
   codigoInner.className = "anim-codigo-inner";
   codigo.appendChild(codigoInner);
-  overlay.appendChild(codigo);
+  codigo.hidden = true; /* v97: sem código decorativo sobre a cena */
 
   const seletor = document.createElement("nav");
   seletor.className = "anim-seletor";
@@ -1417,6 +1417,7 @@
     dicaVista = true;
     dica.classList.add("sumiu");
   }
+  setTimeout(esconderDica, 4000);
 
   const btnBuque = document.getElementById("buqueBtn");
   if (btnBuque) btnBuque.setAttribute("aria-label", "Abrir animações para Lenara");
@@ -1512,10 +1513,8 @@
     if (canvasBuque) canvasBuque.hidden = !ehBuque;
     if (etiqueta) etiqueta.hidden = !ehBuque;
     if (textos) textos.hidden = !ehBuque;
-    if (codigoBuque) codigoBuque.hidden = !ehBuque;
-    const linhas = !ehBuque && item.anim && item.anim.codigo;
-    codigo.hidden = !linhas;
-    if (linhas) codigoInner.textContent = (linhas.join("\n") + "\n").repeat(4);
+    if (codigoBuque) codigoBuque.hidden = true; /* v97 */
+    codigo.hidden = true; /* v97: código decorativo fora da cena */
     if (overlay.hidden) return;
     if (ehBuque) {
       pararMotor();

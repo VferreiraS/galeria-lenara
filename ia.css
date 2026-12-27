@@ -240,3 +240,15 @@ html[data-theme="dark"] .ia-campo {
 
 /* v97: painel do Cupido respeita a safe-area inferior. */
 .ia-fundo { padding: 12px 12px max(12px, env(safe-area-inset-bottom)); }
+
+/* v97 montagem: Cupido sem abas órfãs, painel com respiro. */
+.ia-painel { max-height: 92dvh; overflow-y: auto; }
+.ia-abas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ia-aba { font-size: 13px; padding: 8px 6px; min-height: 48px; white-space: nowrap; }
+.ia-campo { resize: none; }
+.ia-campo:focus { border-color: transparent; }
+.ia-status:empty { display: none; }
+.ia-acoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ia-acoes[hidden] { display: none !important; }
+.ia-aviso { font-size: 12px; line-height: 1.4; }
+@media (min-width: 700px) { .ia-fundo { align-items: center; } }

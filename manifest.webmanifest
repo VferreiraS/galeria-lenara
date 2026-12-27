@@ -1,5 +1,5 @@
 {
-  "background_color": "#232325",
+  "background_color": "#000000",
   "description": "Galeria compartilhada de Vitor e Lenara: fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.",
   "display": "standalone",
   "icons": [
@@ -28,5 +28,5 @@
   "scope": ".",
   "short_name": "Lenara 🌻",
   "start_url": "app/",
-  "theme_color": "#14264c"
+  "theme_color": "#000000"
 }

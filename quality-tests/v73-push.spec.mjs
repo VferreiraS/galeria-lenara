@@ -957,7 +957,7 @@ test("app.js: push acompanha os MESMOS eventos do e-mail; e-mail intacto; local 
   expect(corpo).toContain('mode: "no-cors", keepalive: true');
   expect(corpo).toContain("JSON.stringify({ idToken, type })");
   expect(app).toContain("pushCobre()||Notification.permission");
-  expect(app.match(/if \(comSync\("logout"\)\) sairDaConta\(\);/g).length).toBe(3);
+  expect(app.match(/if \(comSync\("logout"\)\) (await )?sairDaConta\(\);/g).length).toBe(3);
   expect(app).not.toContain("GaleriaSync.logout();\n  };"); // nenhum logout direto sobrou nos botões
   expect(app).toContain("setTimeout(pushAutoCura, 3000)");
   // botão mora em Configurações → Notificações

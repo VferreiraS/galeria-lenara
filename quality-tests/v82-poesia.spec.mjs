@@ -41,7 +41,7 @@ function trecho(de, ate) {
 
 const secaoPoesia = () => trecho("/* ---------------- Poesias 365", "function feedIndex()");
 const secaoTimeline = () => trecho("const MONTHS", "function activeStories");
-const secaoPerfil = () => trecho("let profileGridSig", "function updateProfileBtn");
+const secaoPerfil = () => trecho("let profileGridSig", "function updateChatBadge");
 const secaoNotificacoes = () => trecho("const NOTIF_TYPES", "function notifSeenAt");
 
 function codigoReal() {
@@ -240,12 +240,12 @@ test("poesia futura pré-publicada não aparece no cartão, no feed nem na busca
     return { feed, buscaFutura, buscaHoje, hojeId: "poesia-" + d.hoje,
       amanhaId: "poesia-" + d.amanha, distanteId: "poesia-" + d.futuroDistante };
   }, datas);
-  expect(listas.feed).toContain(listas.hojeId);
+  expect(listas.feed).not.toContain(listas.hojeId); // v97 poesia só no cartão/arquivo
   expect(listas.feed).toContain("texto-comum-sintetico");
   expect(listas.feed).not.toContain(listas.amanhaId);
   expect(listas.feed).not.toContain(listas.distanteId);
   expect(listas.buscaFutura).toEqual([]);
-  expect(listas.buscaHoje).toEqual([listas.hojeId]);
+  expect(listas.buscaHoje).toEqual([]); // v97 idem na busca
   expect(erros).toEqual([]);
 });
 

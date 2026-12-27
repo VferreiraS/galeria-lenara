@@ -422,7 +422,7 @@
   ];
   codigoInner.textContent = (linhasCodigo.join("\n") + "\n").repeat(4);
   codigo.appendChild(codigoInner);
-  overlay.appendChild(codigo);
+  codigo.hidden = true; /* v97: código decorativo ilegível fora da cena */
 
   const btnFechar = document.createElement("button");
   btnFechar.type = "button";
@@ -452,9 +452,9 @@
       frase2.classList.add("visivel");
       return;
     }
-    timersTexto.push(setTimeout(() => etiqueta.classList.add("visivel"), 8600));
-    timersTexto.push(setTimeout(() => frase1.classList.add("visivel"), 9200));
-    timersTexto.push(setTimeout(() => frase2.classList.add("visivel"), 11200));
+    timersTexto.push(setTimeout(() => etiqueta.classList.add("visivel"), 700));
+    timersTexto.push(setTimeout(() => frase1.classList.add("visivel"), 1400));
+    timersTexto.push(setTimeout(() => frase2.classList.add("visivel"), 2600));
   }
 
   function abrir() {

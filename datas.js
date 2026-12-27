@@ -295,8 +295,9 @@
       (prox.dias <= 1 ? "Próximo feriado: " + prox.nome + " — " + textoDias(prox.dias)
         : "Próximo feriado: " + prox.nome) +
       " · " + fmtData(prox.data);
-    elVirada.textContent =
-      "🎆 Virada para " + vir.ano + ": " + textoDias(vir.dias) + " (" + fmtData(vir.data) + ")";
+    elVirada.textContent = prox.data === vir.data
+      ? "🎆 Virada para " + vir.ano
+      : "🎆 Virada para " + vir.ano + ": " + textoDias(vir.dias) + " (" + fmtData(vir.data) + ")";
     elLista.textContent = "";
     proximos(null, 4).forEach(function (f) {
       const li = document.createElement("li");

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <!-- v69: apis.google.com LIBERADO na CSP. O signInWithPopup do Firebase Auth
@@ -11,7 +11,7 @@
      do vercel.json: script/connect www.google.com/recaptcha/, frame
      recaptcha.google.com/recaptcha/, connect firebaseappcheck.googleapis.com.
      Sem site key em firebase-config.js nada disso é usado (no-op). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-B4XpE6M1JUUsPD9EyaWdZ6X1V+JK43+ZRuMKya++iI4=' 'sha256-dYLhuhWq83q2zKMYUY2LrPY/pMDA+DzGaQcc4MKwNr4=' https://apis.google.com https://www.gstatic.com https://www.google.com/recaptcha/; style-src 'self'; img-src 'self' data: blob: https://thumb.wikimedia.org https://upload.wikimedia.org https://images-assets.nasa.gov https://lh3.googleusercontent.com; media-src 'self' data: blob: https://archive.org https://*.archive.org https://files.freemusicarchive.org; font-src 'self' data:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://script.google.com https://script.googleusercontent.com https://apis.google.com https://www.google.com/recaptcha/ https://firebaseappcheck.googleapis.com https://api.open-meteo.com https://images-api.nasa.gov https://brasilapi.com.br https://commons.wikimedia.org https://upload.wikimedia.org https://thumb.wikimedia.org; frame-src https://maps.google.com https://www.google.com https://*.firebaseapp.com https://accounts.google.com https://apis.google.com https://recaptcha.google.com/recaptcha/; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-FQLF4xPXcAn5zO4960OKjHuQASorjU7sEB0uiasXaCA=' 'sha256-dYLhuhWq83q2zKMYUY2LrPY/pMDA+DzGaQcc4MKwNr4=' https://apis.google.com https://www.gstatic.com https://www.google.com/recaptcha/; style-src 'self'; img-src 'self' data: blob: https://thumb.wikimedia.org https://upload.wikimedia.org https://images-assets.nasa.gov https://lh3.googleusercontent.com; media-src 'self' data: blob: https://archive.org https://*.archive.org https://files.freemusicarchive.org; font-src 'self' data:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://script.google.com https://script.googleusercontent.com https://apis.google.com https://www.google.com/recaptcha/ https://firebaseappcheck.googleapis.com https://api.open-meteo.com https://images-api.nasa.gov https://brasilapi.com.br https://commons.wikimedia.org https://upload.wikimedia.org https://thumb.wikimedia.org; frame-src https://maps.google.com https://www.google.com https://*.firebaseapp.com https://accounts.google.com https://apis.google.com https://recaptcha.google.com/recaptcha/; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script>
 /* v67 anti-frame: a galeria não abre dentro de página alheia (iframe).
    Sem redirect automático (sandbox/clickjacking): só marca
@@ -56,13 +56,13 @@
 </script>
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#14264c">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000000">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Lenara 🌻">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<script>try{var _p=JSON.parse(localStorage.getItem("galeria-prefs")||"{}");if(_p.dark){document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#000000";}}catch(e){}</script>
+<script>try{var _p=JSON.parse(localStorage.getItem("galeria-prefs")||"{}");_p.dark=true;localStorage.setItem("galeria-prefs",JSON.stringify(_p));document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#000000";}catch(e){document.documentElement.dataset.theme="dark";}</script>
 <meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
 <title>Vitor &amp; Lenara — Galeria 🌻</title>
 <link rel="manifest" href="../manifest.webmanifest?v=97">
@@ -105,20 +105,20 @@
       <button id="gateLoginBtn" class="google-btn auth-gate-btn gate-google" type="button"><svg class="gate-g" viewBox="0 0 48 48" width="20" height="20" aria-hidden="true" focusable="false"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg><span>Entrar com Google</span><span class="gate-ultimo" data-ultimo-uso="google" hidden>Último uso</span></button>
       <button id="gateEmailToggle" class="gate-email-btn" type="button" aria-expanded="false" aria-controls="gatePlanB"><span aria-hidden="true">✉️</span><span>Continuar com e-mail</span><span class="gate-ultimo" data-ultimo-uso="email" hidden>Último uso</span></button>
       <div class="gate-links">
-        <button id="gateSwitchBtn" class="gate-link auth-switch-btn" type="button">Usar outra conta</button>
+        <button id="gateSwitchBtn" class="gate-link auth-switch-btn" type="button" hidden>Usar outra conta</button>
       </div>
       <div id="gatePlanB" class="email-link-box gate-planb" hidden>
         <label class="email-link-label" for="gateEmailInput">Seu e-mail autorizado</label>
         <input id="gateEmailInput" class="email-link-input" type="email" inputmode="email"
           autocomplete="email" autocapitalize="none" spellcheck="false" enterkeyhint="go"
           placeholder="seu@email.com" aria-describedby="gateEmailHelp">
-        <p id="gateEmailHelp" class="gate-help-text">Enviamos um link sem senha. Se já recebeu, cole o link aqui.</p>
+        <p id="gateEmailHelp" class="gate-help-text">Link sem senha — ou cole aqui o link recebido.</p>
         <button id="gateEmailLinkBtn" class="gate-gold-btn" type="button">Enviar link para meu e-mail</button>
       </div>
       <details id="gateHelp" class="gate-help">
         <summary><span class="gate-help-label">Precisa de ajuda?</span></summary>
         <div class="gate-help-body">
-          <button id="gateLogoutBtn" class="gate-row" type="button">Sair desta conta</button>
+          <button id="gateLogoutBtn" class="gate-row" type="button" hidden>Sair desta conta</button>
           <button id="gateUpdateBtn" class="gate-row" type="button">Atualizar o app</button>
           <p class="gate-help-note">Atualizar não apaga suas fotos e textos.</p>
       <div class="gate-style-picker" role="group" aria-labelledby="gateStyleLabel">
@@ -178,7 +178,6 @@
   <div class="top-actions">
     <button id="soundBtn" class="bell-btn" type="button" aria-label="Som ambiente" aria-pressed="false">🎵</button>
     <button id="notifBtn" class="bell-btn" type="button" aria-label="Notificações">🔔<span id="notifBadge" class="fav-count" hidden>0</span></button>
-    <button id="profileBtn" class="chip-btn sr-only" type="button">Quem sou eu</button>
   </div>
 </header>
 <div id="dynamicIsland" class="dynamic-island" role="status" aria-live="polite" hidden><span id="islandIcon">🌻</span><span id="islandText"></span></div>
@@ -250,10 +249,10 @@
 
   <section id="profileView" class="profile-view" hidden aria-label="Perfil">
     <div class="ig-top"><button id="profileBack" class="profile-back" type="button" aria-label="Voltar">‹</button>
-      <strong class="ig-user">🔒 vitor.e.lenara 🌻</strong>
+      <strong class="ig-user">🔒 vitor.e.lenara</strong>
       <button id="settingsBtn" class="ig-menu-btn" type="button" aria-label="Configurações e atividade">☰</button></div>
     <div class="profile-head">
-      <span class="ig-avatar-wrap"><span id="profileAvatar" class="avatar big">🌻</span><span class="ig-note" aria-hidden="true">🎵</span></span>
+      <span class="ig-avatar-wrap"><span id="profileAvatar" class="avatar big">🌻</span></span>
       <div class="profile-counters ig-counters">
         <div><strong id="countPosts">0</strong><span>publicações</span></div>
         <div><strong id="countLikes">0</strong><span>curtidas</span></div>
@@ -262,15 +261,15 @@
     </div>
     <div class="profile-id"><h2 id="profileName">Vitor &amp; Lenara</h2>
       <p id="igBio" class="ig-bio">nossa rede só de vocês dois 🌻</p>
-      <p class="ig-sub">💛 <button id="igPartnerLink" type="button" class="ig-link"></button> · ✍️ <span id="countTexts">0</span> <span id="countTextsLabel">textos</span></p></div>
-    <button id="igMusicPill" class="ig-music" type="button">🎵 <span id="igMusicName">Som ambiente</span> <span aria-hidden="true">▶</span></button>
-    <button id="igSpotifyBtn" class="ig-music" type="button">🎧 Nossa música no Spotify</button>
+      <p class="ig-sub">✍️ <span id="countTexts">0</span> <span id="countTextsLabel">textos</span></p></div>
+    <div class="ig-music-row">
+      <button id="igMusicPill" class="ig-music" type="button">🎵 <span id="igMusicName">Som ambiente</span> <span aria-hidden="true">▶</span></button>
+      <button id="igSpotifyBtn" class="ig-spotify" type="button" aria-label="Nossa música no Spotify" title="Nossa música no Spotify">🎧</button>
+    </div>
     <div class="profile-actions ig-actions">
       <button id="igEditBtn" class="ig-btn" type="button">Editar perfil</button>
-      <button id="editAvatarBtn" class="ig-btn" type="button" hidden>📷 Foto</button>
       <input id="avatarInput" type="file" accept="image/*" hidden>
-      <button id="profileMessageBtn" class="ig-btn" type="button" hidden>💬 Mensagem</button>
-      <button id="igShareBtn" class="ig-btn" type="button">Compartilhar perfil</button>
+      <button id="igShareBtn" class="ig-btn" type="button">Compartilhar</button>
     </div>
     <div id="igHighlights" class="ig-highlights" aria-label="Destaques"></div>
     <div class="profile-switch" role="tablist" aria-label="Ver perfil">
@@ -280,7 +279,7 @@
     <div class="profile-tabs" role="tablist" aria-label="Conteúdo do perfil">
       <button type="button" role="tab" aria-selected="true" data-ptab="grid" class="active">▦ Grade</button>
       <button type="button" role="tab" aria-selected="false" data-ptab="texts">✍️ Textos</button>
-      <button type="button" role="tab" aria-selected="false" data-ptab="favs">⭐ Salvos</button><button type="button" role="tab" aria-selected="false" data-ptab="archived" id="ptabArchived" hidden>🗄️ Arquivados</button>
+      <button type="button" role="tab" aria-selected="false" data-ptab="favs">⭐ Salvos</button><button type="button" role="tab" aria-selected="false" data-ptab="archived" id="ptabArchived" aria-label="Arquivados" hidden>🗄️ Arquivo</button>
     </div>
     <div id="profileContent"></div>
   </section>
@@ -289,7 +288,7 @@
     <img class="foot-art" data-art="rodape" alt="Detalhe de Girassóis, de Vincent van Gogh" loading="lazy" decoding="async">
     <p>Feito para <strong>LENARA</strong> 🌻 · Vitor &amp; Lenara</p>
     <p class="art-credit">Girassóis e A Noite Estrelada, Vincent van Gogh (domínio público, via Wikimedia Commons)</p>
-    <p class="local-note" id="syncNote">☁️ Firebase ligado: entre com Google para ver as publicações um do outro. Falta só publicar as regras com os e-mails do casal. Sem internet, fica guardado neste aparelho e envia ao voltar.</p>
+    <p class="local-note" id="syncNote" hidden></p>
   </footer>
 </main>
 
@@ -367,8 +366,6 @@
       <button id="cfgBioSave" class="primary-btn" type="button">Salvar bio</button>
     </div>
     <h3 class="cfg-sec">Como você usa a galeria</h3>
-    <button class="cfg-row" type="button" data-cfg="saved" data-search="salvos favoritas"><span class="cfg-ico" aria-hidden="true">🔖</span><span class="cfg-label">Salvos</span><span class="cfg-value" id="cfgSavedValue"></span><span class="cfg-chev" aria-hidden="true">›</span></button>
-    <button class="cfg-row" type="button" data-cfg="archived" data-search="arquivados arquivo"><span class="cfg-ico" aria-hidden="true">🗄️</span><span class="cfg-label">Itens arquivados</span><span class="cfg-value" id="cfgArchivedValue"></span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row" type="button" data-cfg="activity" data-search="sua atividade historico curtidas comentarios"><span class="cfg-ico" aria-hidden="true">📊</span><span class="cfg-label">Sua atividade</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <div id="cfgActivity" class="cfg-expand" hidden></div>
     <button class="cfg-row" type="button" data-cfg="notif" data-search="notificacoes avisos sino email"><span class="cfg-ico" aria-hidden="true">🔔</span><span class="cfg-label">Notificações</span><span class="cfg-chev" aria-hidden="true">›</span></button>
@@ -378,23 +375,22 @@
       <label class="cfg-toggle"><span>Backup automático por e-mail ao entrar</span><input id="prefBackupEmail" type="checkbox" checked></label>
       <button class="cfg-row" type="button" id="prefPushBtn" data-search="notificacoes aparelho celular permissao push"><span class="cfg-ico" aria-hidden="true">📲</span><span class="cfg-label">Notificações no aparelho<small id="prefPushState" aria-live="polite">toque para ativar</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
       <button id="prefPushTestBtn" class="google-btn" type="button" hidden>Enviar notificação de teste</button>
-      <button id="cfgNotifOpen" class="google-btn" type="button">Ver notificações</button>
     </div>
     <button class="cfg-row" type="button" data-cfg="sound" data-search="som ambiente musica creditos"><span class="cfg-ico" aria-hidden="true">🎵</span><span class="cfg-label">Som ambiente<small>toque no 🎵 do topo para tocar/pausar</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
-    <div id="cfgSound" class="cfg-expand" hidden><p>🎵 Sem barra na tela: o botão 🎵 do topo toca e pausa. Créditos das faixas:</p><div id="ambCredits"></div></div>
-    <button class="cfg-row" type="button" data-cfg="appearance" data-search="modo escuro tema aparencia noite dark"><span class="cfg-ico" aria-hidden="true">🌙</span><span class="cfg-label">Tema da galeria</span><span class="cfg-value" id="cfgDarkValue">Desligado</span><span class="cfg-chev" aria-hidden="true">›</span></button>
+    <div id="cfgSound" class="cfg-expand" hidden><p>🎵 O botão 🎵 do topo toca e pausa.</p><details class="cfg-creditos"><summary>Créditos das faixas</summary><div id="ambCredits"></div></details></div>
+    <button class="cfg-row" type="button" data-cfg="appearance" data-search="efeitos buque ano novo ceu confete amoled"><span class="cfg-ico" aria-hidden="true">🌙</span><span class="cfg-label">Efeitos</span><span class="cfg-value">AMOLED</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <div id="cfgAppearance" class="cfg-expand" hidden>
-      <label class="cfg-toggle"><span>🌙 Tema escuro (cartões e telas)</span><input id="prefDark" type="checkbox"></label>
-      <p>Escurece cartões e telas. A escolha fica lembrada neste aparelho.</p>
+      <p>Tema AMOLED único 🌙 Os efeitos abaixo ficam salvos neste aparelho.</p>
     </div>
-    <button class="cfg-row" type="button" data-cfg="poesia" data-search="poesias lenara"><span class="cfg-ico" aria-hidden="true">💌</span><span class="cfg-label">Poesia do dia</span><span class="cfg-chev" aria-hidden="true">›</span></button>
-    <button class="cfg-row" type="button" id="cfgImportPoesiasRow" data-cfg="importPoesias" data-search="importar poesias arquivo" hidden><span class="cfg-ico" aria-hidden="true">🌻</span><span class="cfg-label">Importar poesias<small>arquivo único, só você</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
-    <div id="cfgImportPoesias" class="cfg-expand" hidden>
+    <details id="cfgImportPoesiasDetails" class="cfg-import-details" hidden>
+      <summary id="cfgImportPoesiasRow">🌻 Importar poesias (arquivo único, só você)</summary>
+    <div id="cfgImportPoesias" class="cfg-expand">
       <p>Escolha o arquivo <strong>poesias-payload.json</strong>. As que já existem são puladas; rodar de novo não duplica nem apaga nada.</p>
       <label class="field">Arquivo das poesias <input id="cfgPoesiasFile" type="file" accept=".json,application/json"></label>
       <button id="cfgPoesiasImportBtn" class="primary-btn" type="button">Importar poesias 🌻</button>
       <p id="cfgPoesiasStatus" aria-live="polite"></p>
     </div>
+    </details>
     <h3 class="cfg-sec">Quem pode ver seu conteúdo</h3>
     <button class="cfg-row" type="button" data-cfg="privacy" data-search="privacidade conta privado casal"><span class="cfg-ico" aria-hidden="true">🔒</span><span class="cfg-label">Privacidade da conta</span><span class="cfg-value">Só vocês dois</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <div id="cfgPrivacy" class="cfg-expand" hidden><p>🔒 Esta galeria só abre para os e-mails autorizados de Vitor e Lenara. Fotos, textos, stories, chat e localização (quando você adiciona) só vocês dois veem. E-mails ficam escondidos fora das configurações.</p></div>
@@ -526,8 +522,7 @@
     <button id="publishCancelBtn" class="ghost-btn" type="button" hidden>Cancelar preparo do vídeo</button>
   </div>
 
-  <button id="publishBtn" class="primary-btn" type="button" disabled>Publicar</button>
-  <button id="cancelSheetBtn" class="ghost-btn" type="button">Cancelar</button>
+  <button id="publishBtn" class="primary-btn publish-main-btn" type="button" disabled>Publicar</button>
 </section>
 
 <!-- Folha do Google Maps (embed gratuito, sem chave): escolher e ver lugar -->
@@ -563,10 +558,9 @@
 </section>
 
 <!-- Folha inferior: perfil deste aparelho + exportar/importar cópia -->
-<section id="profileSheet" role="dialog" aria-modal="true" class="sheet" hidden aria-label="Perfil deste aparelho">
+<section id="profileSheet" role="dialog" aria-modal="true" class="sheet" hidden aria-label="Central de Contas">
   <div class="sheet-handle" aria-hidden="true"></div>
-  <img class="auth-art" data-art="conta" alt="Girassóis, pintura de Vincent van Gogh" loading="lazy" decoding="async">
-  <h2 id="profileTitle">Conta do casal 🌻</h2>
+  <h2 id="profileTitle">Central de Contas</h2>
   <p class="pane-note">Acesso só pelos e-mails autorizados do casal. Seu perfil vem do login Google.</p>
   <div class="sheet-choices" hidden>
     <button id="profileVitor" class="choice-card profile-choice" type="button">
@@ -580,22 +574,19 @@
   <hr class="sheet-sep">
   <h2>Sincronização entre aparelhos</h2>
   <p class="pane-note" id="syncInfo">☁️ Entre com Google para sincronizar. Para liberar de vez, as regras do Firestore precisam ser publicadas no console com os e-mails reais do casal.</p>
-  <details class="settings-account" open>
-    <summary>⚙️ Configurações da conta</summary>
-    <p id="settingsEmail" class="pane-note settings-email">Nenhuma conta conectada.</p>
-    <button id="googleLoginBtn" class="google-btn" type="button">Entrar com Google</button>
-    <button id="googleSwitchBtn" class="google-btn" type="button">Trocar de conta / Entrar com outro e-mail</button>
-    <button id="googleLogoutBtn" class="logout-btn" type="button">🚪 Sair da conta</button>
-  </details>
+  <p id="settingsEmail" class="pane-note settings-email">Nenhuma conta conectada.</p>
   <hr class="sheet-sep">
   <h2>Trocar com o outro aparelho</h2>
   <p class="pane-note">Faça um backup cifrado (com senha) para guardar ou mandar ao outro celular, e importe lá. Importar aceita o backup cifrado (pede a senha) e a cópia antiga sem senha; junta sem apagar nada e sem duplicar.</p>
   <button id="backupBtn" class="primary-btn" type="button">🔒 Backup cifrado (com senha)</button>
   <p id="backupIndisponivel" class="pane-note" hidden>🔒 O backup cifrado precisa do app no endereço oficial (https). A cópia sem senha continua disponível.</p>
-  <button id="exportBtn" class="google-btn" type="button">📤 Exportar cópia (sem senha)</button>
-  <label class="google-btn import-label">📥 Importar cópia
-    <input id="importInput" type="file" accept="application/json,.json" hidden>
-  </label>
+  <details class="cfg-creditos">
+    <summary>Cópia manual (sem senha)</summary>
+    <button id="exportBtn" class="google-btn" type="button">📤 Exportar cópia (sem senha)</button>
+    <label class="google-btn import-label">📥 Importar cópia
+      <input id="importInput" type="file" accept="application/json,.json" hidden>
+    </label>
+  </details>
   <p id="copyInfo" class="pane-note"></p>
   <button id="cancelProfileBtn" class="ghost-btn" type="button">Fechar</button>
 </section>

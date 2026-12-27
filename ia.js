@@ -16,19 +16,19 @@
 
   var TAREFAS = {
     legenda: {
-      rotulo: "Legenda p/ foto 📸",
+      rotulo: "Legenda 📸",
       campo: "Qual é o clima da foto? (a foto NÃO é enviada, só esta descrição)",
       exemplo: "Ex.: pôr do sol no parque, ela rindo de girassol na mão",
       botao: "Sugerir legendas",
     },
     poesia: {
-      rotulo: "Poesia p/ Lenara 💌",
+      rotulo: "Poesia 💌",
       campo: "Tema da poesia ou mensagem para a Lenara",
       exemplo: "Ex.: saudade, girassóis e o sorriso dela de manhã",
       botao: "Escrever poesia",
     },
     cupido: {
-      rotulo: "Cupido responde 💘",
+      rotulo: "Cupido 💘",
       campo: "Pergunte ou peça uma ideia romântica ao Cupido",
       exemplo: "Ex.: ideia simples e barata de surpresa para sábado?",
       botao: "Perguntar ao Cupido",
@@ -201,7 +201,7 @@
     var campo = el("textarea", "ia-campo");
     campo.id = "iaTexto";
     campo.maxLength = 2000;
-    campo.rows = 4;
+    campo.rows = 3;
     campo.setAttribute("autocomplete", "off");
     refs.campo = campo;
     caixa.appendChild(campo);
@@ -209,7 +209,7 @@
     var gerar = el("button", "ia-gerar", TAREFAS[estadoAtual.tarefa].botao);
     gerar.type = "button";
     gerar.addEventListener("click", function () {
-      pedir(false);
+      pedir(!refs.resultado.hidden);
     });
     refs.gerar = gerar;
     caixa.appendChild(gerar);
@@ -228,18 +228,12 @@
     var acoes = el("div", "ia-acoes");
     acoes.hidden = true;
     refs.acoes = acoes;
-    var outra = el("button", "ia-acao", "Outra versão ↻");
-    outra.type = "button";
-    outra.addEventListener("click", function () {
-      pedir(true);
-    });
     var copiar = el("button", "ia-acao", "Copiar");
     copiar.type = "button";
     copiar.addEventListener("click", copiarResultado);
     var usar = el("button", "ia-acao ia-usar", "Usar no chat 💬");
     usar.type = "button";
     usar.addEventListener("click", usarNoChat);
-    acoes.appendChild(outra);
     acoes.appendChild(copiar);
     acoes.appendChild(usar);
     caixa.appendChild(acoes);
@@ -267,6 +261,7 @@
     refs.rotulo.textContent = TAREFAS[chave].campo;
     refs.campo.placeholder = TAREFAS[chave].exemplo;
     refs.gerar.textContent = TAREFAS[chave].botao;
+    if (refs.resultado) { refs.resultado.hidden = true; refs.acoes.hidden = true; }
   }
 
   function mostrar(texto, status) {
@@ -274,6 +269,7 @@
     refs.resultado.hidden = false;
     refs.acoes.hidden = false;
     refs.status.textContent = status;
+    refs.gerar.textContent = "Outra versão ↻";
   }
 
   function mostrarLocal(motivo) {
@@ -399,39 +395,20 @@
 
   /* ---------- botões discretos (chat + configurações) ---------- */
   function injetarBotoes() {
-    var form = document.getElementById("chatForm");
-    if (form && !document.getElementById("iaChatBtn")) {
-      var b = el("button", "ia-chat-btn", "💘");
+    /* v97: Cupido mora no menu do ＋ do chat (composer 1 linha);
+       sem duplicar nas Configurações */
+    var menu = document.getElementById("chatAttachMenu");
+    if (menu && !document.getElementById("iaChatBtn")) {
+      var b = el("button", "ia-chat-btn chat-attach-item", "💘 Cupido");
       b.type = "button";
       b.id = "iaChatBtn";
       b.setAttribute("aria-label", "Abrir Cupido IA: legenda, poesia e ideias românticas");
       b.title = "Cupido IA";
       b.addEventListener("click", function () {
+        menu.hidden = true;
         abrir("legenda");
       });
-      var mic = document.getElementById("chatMicBtn");
-      if (mic && mic.parentNode === form) form.insertBefore(b, mic);
-      else form.appendChild(b);
-    }
-    var poesia = document.querySelector('[data-cfg="poesia"]');
-    if (poesia && poesia.parentNode && !document.getElementById("iaCfgBtn")) {
-      var linha = el("button", "cfg-row ia-cfg-btn");
-      linha.type = "button";
-      linha.id = "iaCfgBtn";
-      linha.setAttribute("data-search", "cupido ia legenda poesia mensagem romantica");
-      var ico = el("span", "cfg-ico", "💘");
-      ico.setAttribute("aria-hidden", "true");
-      var rot = el("span", "cfg-label", "Cupido IA");
-      rot.appendChild(el("small", "", "legenda, poesia e ideias românticas"));
-      var chev = el("span", "cfg-chev", "›");
-      chev.setAttribute("aria-hidden", "true");
-      linha.appendChild(ico);
-      linha.appendChild(rot);
-      linha.appendChild(chev);
-      linha.addEventListener("click", function () {
-        abrir("poesia");
-      });
-      poesia.parentNode.insertBefore(linha, poesia.nextSibling);
+      menu.appendChild(b);
     }
   }
 

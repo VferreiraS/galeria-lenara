@@ -368,3 +368,19 @@ body:has(#chatPanel:not([hidden])) .chamada-aviso {
   .chamada-botoes { margin-top: 12px; }
   .chamada-nome { font-size: 26px; }
 }
+
+/* v97 montagem: contraste Atender/📞, sem pulso infinito, aviso enxuto. */
+.chamada-atender { background: linear-gradient(145deg, #146c39, #0f5c2e); color: #fff; }
+.chamada-btn-chat {
+  background: linear-gradient(145deg, #ffcf3f, #f5b921) !important;
+  color: #3d2c00; animation: none !important;
+  width: 44px; height: 44px; min-width: 44px; min-height: 44px;
+}
+.chamada-botoes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.chamada-encerrar { grid-column: 1 / -1; }
+.chamada-mudo, .chamada-saida { background: rgba(20, 38, 76, .85); border: 1px solid rgba(255, 248, 230, .5); color: #fff8e6; }
+.chamada-tela[data-estado="erro"] .chamada-nota,
+.chamada-tela[data-estado="em-chamada"] .chamada-nota,
+.chamada-tela[data-estado="chamando"] .chamada-nota { display: none; }
+.chamada-aviso { max-height: 64px; }
+.chamada-aviso-fechar { min-width: 44px; min-height: 44px; }

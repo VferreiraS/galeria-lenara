@@ -243,3 +243,16 @@ html[data-theme="dark"] .gif-panel {
 .gif-fig-rotulo,
 .gif-credito { font-size: 11.5px; }
 .gif-fonte { margin-top: 0; }
+
+/* v97 montagem: painel enxuto, crédito 1 linha, chips roláveis. */
+.gif-panel { max-height: 44dvh; overflow-y: auto; }
+.gif-credito { flex-direction: row; align-items: center; gap: 6px; flex-wrap: wrap; }
+.gif-fonte { min-height: 44px; display: inline-flex; align-items: center; padding: 0 6px; }
+.gif-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
+.gif-chip { flex: 0 0 auto; min-height: 44px; }
+.chat-form .gif-btn { height: 44px; }
+.gif-fig-rotulo { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 700px) {
+  .gif-fig-grade { grid-template-columns: repeat(5, 120px); justify-content: start; }
+  .gif-grade { grid-template-columns: repeat(auto-fill, minmax(150px, 180px)); }
+}

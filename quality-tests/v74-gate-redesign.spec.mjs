@@ -44,7 +44,7 @@ async function espiao(page) {
 test("estático: IDs do gate, marcação nova e rótulos antigos fora das mensagens", () => {
   const html = ler("app/index.html");
   for (const id of ["authGate", "inAppBanner", "copyLinkBtn", "gateLoginBtn", "gateSwitchBtn", "gateLogoutBtn",
-    "gateEmailInput", "gateEmailLinkBtn", "gateUpdateBtn", "gateMsg", "googleLoginBtn", "googleSwitchBtn", "googleLogoutBtn"])
+    "gateEmailInput", "gateEmailLinkBtn", "gateUpdateBtn", "gateMsg"])
     expect(html.split(`id="${id}"`).length - 1, id).toBe(1);
   expect(html).toContain('<body class="locked">');
   expect(html).toMatch(/<h1 id="gateTitle"[^>]*>Vitor &amp; Lenara<\/h1>/);
@@ -61,7 +61,7 @@ test("estático: IDs do gate, marcação nova e rótulos antigos fora das mensag
   }
   // CSP e scripts inline do head intocados (hash)
   expect(html).toContain("https://apis.google.com https://www.gstatic.com");
-  expect(html).toContain("'sha256-B4XpE6M1JUUsPD9EyaWdZ6X1V+JK43+ZRuMKya++iI4='");
+  expect(html).toContain("'sha256-FQLF4xPXcAn5zO4960OKjHuQASorjU7sEB0uiasXaCA='");
 });
 
 test("Plano B: recolhido por padrão, abre/fecha com aria-expanded e foca o campo", async ({ page }) => {
@@ -80,7 +80,7 @@ test("Plano B: recolhido por padrão, abre/fecha com aria-expanded e foca o camp
   await expect(inp).toHaveAttribute("spellcheck", "false");
   await expect(inp).toHaveAttribute("enterkeyhint", "go");
   await expect(inp).toHaveAttribute("aria-describedby", "gateEmailHelp");
-  await expect(page.locator("#gateEmailHelp")).toHaveText("Enviamos um link sem senha. Se já recebeu, cole o link aqui.");
+  await expect(page.locator("#gateEmailHelp")).toHaveText("Link sem senha — ou cole aqui o link recebido.");
   const fonte = await inp.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   expect(fonte, "fonte >= 16px evita zoom no iPhone").toBeGreaterThanOrEqual(16);
   expect((await inp.boundingBox()).height).toBeGreaterThanOrEqual(52);
@@ -125,7 +125,7 @@ for (const tema of ["claro", "escuro"]) {
     expect(info.svg).toBe(true);
     expect(info.texto.replace("Último uso", "").trim()).toBe("Entrar com Google");
     for (const s of info.secundarios) {
-      if (s.id === "gateSwitchBtn") expect(s.cheio, s.id).toBe(false);
+      if (s.id === "gateSwitchBtn") { expect(s.cheio, s.id).toBe(false); expect(s.h, "v97 switch escondido no neutro").toBe(0); continue; }
       expect(s.h, s.id).toBeGreaterThanOrEqual(44);
       expect(s.w, s.id).toBeGreaterThanOrEqual(44);
     }
@@ -140,6 +140,9 @@ test("função: login/trocar/sair/e-mail via espião, síncrono e com valor exat
   const sinc = await page.evaluate(() => { document.getElementById("gateLoginBtn").click(); return window.__calls.slice(); });
   expect(sinc).toEqual([["login"]]);
   await page.evaluate(() => { window.__calls = []; });
+  // v97: "Usar outra conta"/"Sair" só com sessão (conta não autorizada)
+  await page.evaluate(() => onAuth("fora@fixture.invalid", false));
+  await expect(page.locator("#gateSwitchBtn")).toBeVisible();
   await page.locator("#gateSwitchBtn").click();
   await page.locator("#gateHelp > summary").click();
   await page.locator("#gateLogoutBtn").click();

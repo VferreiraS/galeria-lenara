@@ -333,13 +333,24 @@
   }
 
   function mostrarBotaoMovimento() {
-    if (botaoMovimento || !precisaPermissao || movimentoReduzido()) return;
+    if (botaoMovimento || !precisaPermissao || movimentoReduzido() || window.__galeriaFramed) return;
+    if (document.body && document.body.classList.contains('locked')) {
+      /* v97: chip só dentro do app; volta ao destravar */
+      var obs = new MutationObserver(function () {
+        if (!document.body.classList.contains('locked')) {
+          obs.disconnect();
+          mostrarBotaoMovimento();
+        }
+      });
+      obs.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+      return;
+    }
     if (permissao !== 'aguardando-gesto' || !document.body) return;
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.id = 'girassolMovimentoBtn';
     btn.className = 'girassol-movimento-btn';
-    btn.textContent = '🌻 Mover com o celular';
+    btn.textContent = '🌻 Mover';
     btn.setAttribute('aria-label',
       'Permitir que os girassóis do fundo se movam junto com o celular');
     btn.addEventListener('click', function () {

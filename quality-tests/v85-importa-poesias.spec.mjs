@@ -13,7 +13,7 @@ test("rota escondida nas configurações, só Vitor, payload fora do deploy", ()
   expect(html).toContain('id="cfgImportPoesiasRow"');
   expect(html).toContain('id="cfgPoesiasFile" type="file"');
   expect(html).toContain('id="cfgPoesiasStatus" aria-live="polite"');
-  expect(app).toContain('impRow.hidden = profile.role !== "Vitor"');
+  expect(app).toContain('impDetails.hidden = profile.role !== "Vitor"');
   expect(app).toContain('papelSessao !== "Vitor"');
   expect(app).not.toContain("poesias-payload.json\"");
   expect(ler(".vercelignore")).toContain("frentes-*/");

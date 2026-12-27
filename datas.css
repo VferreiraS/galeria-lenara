@@ -183,3 +183,8 @@ html[data-theme="dark"] .datas-card {
     animation: none;
   }
 }
+
+/* v97 montagem: cartão enxuto, título sem 3 linhas. */
+.datas-titulo { font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.datas-chip { min-height: 48px; }
+#datasCard[hidden] { display: none !important; }

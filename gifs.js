@@ -236,7 +236,6 @@
       botao.addEventListener("click", () => enviarGif(gif));
       card.appendChild(botao);
       const credito = el("div", "gif-credito");
-      credito.appendChild(el("span", "gif-titulo", gif.titulo));
       const linha = [gif.autor, gif.licenca].filter(Boolean).join(" · ");
       if (linha) credito.appendChild(el("span", "gif-licenca", linha));
       if (gif.fonte) {
@@ -328,7 +327,7 @@
     ctx.fill(); ctx.restore();
   }
   const FIGURINHAS = [
-    { id: "girassol", rotulo: "Girassol florescendo", desenhar(ctx, s, t) {
+    { id: "girassol", rotulo: "Girassol", nome: "Girassol florescendo", desenhar(ctx, s, t) {
       fundo(ctx, s);
       const abre = 0.25 + 0.75 * Math.min(1, t * 1.6);
       ctx.strokeStyle = "#3e7d3a"; ctx.lineWidth = s * 0.03; ctx.lineCap = "round";
@@ -336,14 +335,14 @@
       ctx.quadraticCurveTo(s * 0.44, s * 0.72, s / 2, s * 0.56); ctx.stroke();
       girassol(ctx, s / 2, s * 0.42, s * 0.34, abre, Math.sin(t * 6.28) * 0.06);
     } },
-    { id: "coracao", rotulo: "Coração pulsando", desenhar(ctx, s, t) {
+    { id: "coracao", rotulo: "Coração", nome: "Coração pulsando", desenhar(ctx, s, t) {
       fundo(ctx, s);
       const pulso = 1 + 0.16 * Math.abs(Math.sin(t * Math.PI * 2));
       coracao(ctx, s / 2, s / 2, s * 0.34 * pulso, "#e8456b");
       coracao(ctx, s * 0.24, s * 0.26, s * 0.1 * (2 - pulso), "#ff8fab");
       coracao(ctx, s * 0.78, s * 0.72, s * 0.09 * pulso, "#ff8fab");
     } },
-    { id: "fogos", rotulo: "Fogos de artifício", desenhar(ctx, s, t) {
+    { id: "fogos", rotulo: "Fogos", nome: "Fogos de artifício", desenhar(ctx, s, t) {
       fundo(ctx, s);
       const cores = ["#ffcf3f", "#ff8fab", "#7fb2e5"];
       for (let b = 0; b < 3; b++) {
@@ -362,7 +361,7 @@
       ctx.globalAlpha = 1;
       girassol(ctx, s / 2, s * 0.86, s * 0.13, 1, 0);
     } },
-    { id: "lua", rotulo: "Lua e coração", desenhar(ctx, s, t) {
+    { id: "lua", rotulo: "Lua", nome: "Lua e coração", desenhar(ctx, s, t) {
       fundo(ctx, s);
       const balanco = Math.sin(t * Math.PI * 2) * s * 0.02;
       ctx.fillStyle = "#f7d154";
@@ -371,7 +370,7 @@
       ctx.beginPath(); ctx.arc(s * 0.58, s * 0.36 + balanco, s * 0.26, 0, 7); ctx.fill();
       coracao(ctx, s * 0.72, s * 0.68 + Math.cos(t * Math.PI * 2) * s * 0.02, s * 0.14, "#e8456b");
     } },
-    { id: "buque", rotulo: "Buquê de girassóis", desenhar(ctx, s, t) {
+    { id: "buque", rotulo: "Buquê", nome: "Buquê de girassóis", desenhar(ctx, s, t) {
       fundo(ctx, s);
       const balanco = Math.sin(t * Math.PI * 2) * 0.05;
       ctx.strokeStyle = "#3e7d3a"; ctx.lineWidth = s * 0.022; ctx.lineCap = "round";
@@ -486,13 +485,15 @@
     const anexar = document.getElementById("chatAttachBtn");
     if (!form || !anexar || btn) return false;
 
-    btn = el("button", "gif-btn", "GIF");
+    btn = el("button", "gif-btn chat-attach-item", "🎞️ GIF");
     btn.type = "button";
     btn.id = "chatGifBtn";
     btn.setAttribute("aria-label", "Enviar GIF ou figurinha");
     btn.setAttribute("aria-expanded", "false");
     btn.setAttribute("aria-controls", "chatGifPanel");
-    anexar.after(btn);
+    const menuAnexos = document.getElementById("chatAttachMenu");
+    if (menuAnexos) menuAnexos.appendChild(btn);
+    else anexar.after(btn);
     btn.addEventListener("click", () => { if (aberto) fechar(); else abrir(); });
 
     painel = el("section", "gif-panel");
@@ -505,7 +506,7 @@
     for (const fig of FIGURINHAS) {
       const b = el("button", "gif-fig");
       b.type = "button";
-      b.setAttribute("aria-label", "Enviar figurinha " + fig.rotulo);
+      b.setAttribute("aria-label", "Enviar figurinha " + (fig.nome || fig.rotulo));
       const canvas = el("canvas", "gif-fig-canvas");
       canvas.width = 192; canvas.height = 192;
       canvas.setAttribute("aria-hidden", "true");
@@ -521,7 +522,7 @@
     const buscaForm = el("form", "gif-busca");
     buscaInput = el("input", "gif-busca-input");
     buscaInput.type = "search";
-    buscaInput.placeholder = "Buscar GIF… (coração, girassol)";
+    buscaInput.placeholder = "Buscar GIF…";
     buscaInput.setAttribute("aria-label", "Buscar GIF");
     buscaInput.autocomplete = "off";
     buscaInput.maxLength = 60;
@@ -554,7 +555,7 @@
     grade = el("div", "gif-grade");
     painel.appendChild(grade);
     painel.appendChild(el("p", "gif-nota",
-      "GIFs da Wikimedia Commons (licenças livres, sem chave nem custo) — autor, licença e fonte em cada um. Figurinhas são arte própria do app."));
+      "GIFs livres da Wikimedia Commons · figurinhas do app 🌻"));
 
     form.before(painel);
     /* Esc fecha só o painel (captura, antes do handler do app que

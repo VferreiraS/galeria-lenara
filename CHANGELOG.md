@@ -1,20 +1,30 @@
 # CHANGELOG — Galeria Lenara
-## v97 — Correção de erros gráficos (27/12/2026, Demanda nº 1)
-Auditoria em 5 frentes + prints 320/390/paisagem/desktop, só CSS
-(+2 aria-labels): login pequeno/paisagem sem chips sobre a marca e
-botões sem quebrar, véu do gate legível, saudação sem cobrir
-ajuda/rodapé; perfil claro (aba Textos) legível, topbar sem vazar,
-abas/contadores sem corte, legenda longa quebra; composer do chat
-com campo em linha inteira no celular, placeholders legíveis nos
-painéis escuros, toast acima do composer, seek de áudio 44px,
-backdrop do recorte acima das Configurações; chamada acima do
-buquê, sem corte em paisagem e contraste AA; animações com véu/
-dica/título sem sobreposição, NASA anima só a ativa, chip da lua
-fora do perfil, landing nav/safe-area/mock sem espremer. Quality
-0 erros, suíte completa verde após reruns dos arquivos afetados
-(443 testes). Claude Code plano encerrado; equipe fez e registrou
-p/ revisão. Missão ampliada "poluição visual/botões inúteis"
-segue com o Capitão coordenador na próxima versão.
+## v97 — Poluição visual do app todo + AMOLED único (27/12/2026, Demanda nº 1)
+Ordens Vitor 01:38 "Resolva as poluições visuais do app todo!!" e
+01:58 "Remova a opção clara do app! Deixe apenas a amoled."
+Auditoria 5 frentes (122 achados, prints antes). Removidos duplicados:
+#profileBtn invisível, Editar foto/Mensagem do perfil, parceiro no
+sub, Entrar/Trocar/Sair da Central, Salvos/Arquivados/Poesia/Ver
+notificações das Configurações, Cupido duplicado, "Outra versão",
+barra Cancelar do Publicar, código decorativo das animações, CTA do
+rodapé da landing. Composer chat 1 linha [＋][campo][🎤/➤] com
+GIF/Cupido no menu do ＋; poesia só no cartão/arquivo (fora do
+feed/busca); datas só na home; fila de overlays 1 por vez (toast >
+chip; saudação some no showcase/gate/perfil, bug IO threshold
+corrigido; lua/mover recolhidos); colunas desktop chat 760/feed
+700/config 680; #prefBuque legível e interruptor único; aba
+"Arquivo" sem corte; perfil enxuto (música 1 linha, destaques
+vazios fora); gate partículas atrás dos botões, Usar outra conta/
+Sair só com sessão, ajuda enxuta; landing passo 3 Google, mock nav
+real, toque 44px; animações seletor com fade, Cupido sem abas
+órfãs, Publicar pílula sem cobrir texto, aviso chamada enxuto,
+contraste Atender/🎵/📞, toque 44px, overflow 0. AMOLED único:
+sem seletor de tema, claro salvo migra (prefs preservadas), login/
+landing/manifest pretos, CSP hash do inline atualizado.
+Decisões do Vitor registradas e NÃO executadas: remover
+Compartilhar, reduzir 6 visuais do login, cortar seções da landing.
+Quality 0 erros, suíte completa verde (ver PAINEL). Claude Code
+plano encerrado; equipe de montagem fez e registrou p/ revisão.
 ## v96 — Entrada do vídeo @buzzep.ia: 7 funções (27/12/2026)
 Ordem do Vitor: aplicar as 7 funções do vídeo na Galeria. Sem abas
 Entrar/Cadastrar (nunca houve cadastro: só os 2 e-mails); Google
