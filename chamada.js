@@ -847,7 +847,16 @@
       if (minhaSessao !== sessao) { apagarDocDepois(t, callId, 0); return false; }
       chamada = { id: callId, direcao: "saida" };
       if (typeof window.GaleriaPushAvisar === "function") {
-        try { window.GaleriaPushAvisar("call"); } catch { /* push é extra */ }
+        try {
+          const r = window.GaleriaPushAvisar("call");
+          if (r && r.then) r.then(function (res) {
+            /* sent:0 = nenhum aparelho dela com notificação ativa: quem
+               liga precisa saber, não esperar 45s no escuro. */
+            if (res && res.sent === 0 && estadoAtual === "chamando") {
+              erroNaTela("O celular dela está sem notificações da galeria ativadas — se o app estiver fechado, não vai tocar. Peça pra ela abrir o app e ativar em Configurações → Notificações.");
+            }
+          }).catch(function () {});
+        } catch { /* push é extra */ }
       }
       regrasPendentes = false;
       aviso.hidden = true;

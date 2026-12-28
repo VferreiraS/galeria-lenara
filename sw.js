@@ -206,13 +206,26 @@ function pushConteudo(event) {
 self.addEventListener("push", (event) => {
   const c = pushConteudo(event);
   const ehChamada = c.tag === "galeria-push-call";
-  event.waitUntil(self.registration.showNotification(c.title, {
+  const mostrar = () => self.registration.showNotification(c.title, {
     body: c.body, tag: c.tag, renotify: true /* mesmo tipo de novo alerta, não substitui em silêncio */,
     icon: "./icons/icon-192.png?v=99",
     vibrate: ehChamada ? [420, 180, 420, 180, 420] : undefined,
     requireInteraction: ehChamada,
     data: { url: "./app/" }, // notificationclick revalida o escopo
-  }).catch(() => {}));
+  }).catch(() => {});
+  if (!ehChamada) { event.waitUntil(mostrar()); return; }
+  /* Chamada TOCA de verdade: realerta a cada 6s por até 42s, enquanto a
+     notificação seguir na tela (dispensou/tocou = para na hora). Um aviso
+     único de 1,7s passava despercebido no Android. */
+  event.waitUntil((async () => {
+    await mostrar();
+    for (let i = 0; i < 7; i++) {
+      await new Promise((r) => setTimeout(r, 6000));
+      const abertas = await self.registration.getNotifications({ tag: c.tag }).catch(() => []);
+      if (!abertas.length) return;
+      await mostrar();
+    }
+  })());
 });
 /* Push service trocou/expirou a inscrição: re-assina com a MESMA chave
    pública (buscada em GET api/push — nunca duplicada aqui) e avisa as

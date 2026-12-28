@@ -4900,12 +4900,12 @@ function pushIniciarUi() {
   }
 }
 /* Mesmos eventos do e-mail. Sem bloquear nada: prazo curto + keepalive. */
-window.GaleriaPushAvisar = function (type) { notifyPartnerPush(type); };
+window.GaleriaPushAvisar = function (type) { return notifyPartnerPush(type); };
 function notifyPartnerPush(type) {
   try {
-    if (!authorized || !gateEntered || !PUSH_TIPOS.includes(type) || navigator.onLine === false) return;
-    if (!window.GaleriaSync || !GaleriaSync.getIdToken) return;
-    pushApi({ action: "send", type }, { ms: 8000, keepalive: true }).catch(() => {});
+    if (!authorized || !gateEntered || !PUSH_TIPOS.includes(type) || navigator.onLine === false) return null;
+    if (!window.GaleriaSync || !GaleriaSync.getIdToken) return null;
+    return pushApi({ action: "send", type }, { ms: 8000, keepalive: true }).catch(() => null);
   } catch (e) { /* push é extra: nunca quebra o app */ }
 }
 /* Sair da conta: pega o token (cache, ≤1,5 s), trava NA HORA (v62) e só

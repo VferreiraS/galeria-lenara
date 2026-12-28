@@ -548,7 +548,9 @@ function criarHandler(deps = {}) {
   async function enviar(cfg, quem, papelDestino, tipo) {
     const subs = (await listarSubs(cfg, quem, papelDestino)).filter((d) => subUtil(d, cfg, quem, papelDestino !== quem.papel));
     if (!subs.length) return { ok: true, sent: 0, removed: 0, failed: 0 }; // não consome cooldown
-    await reservarCooldown(cfg, quem, tipo);
+    /* Chamada NUNCA espera cooldown: 15s de outro aviso (ou a regra antiga
+       sem 'call' no lastType) bloqueava o toque em silêncio. */
+    if (tipo !== "call") await reservarCooldown(cfg, quem, tipo);
     const payload = JSON.stringify({ v: 1, type: tipo, from: quem.papel });
     const alvo = subs.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, MAX_SUBS_POR_PAPEL);
     const status = await Promise.all(alvo.map((d) => enviarUm(cfg, d, payload)));

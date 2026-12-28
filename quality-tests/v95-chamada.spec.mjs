@@ -514,4 +514,9 @@ test("conserto ligação: push de chamada, STUN diverso, restart e regras", () =
   expect(sw).toContain("está ligando para você");
   expect(rules).toContain("restartAnswer");
   expect(rules).toContain("d.estado == 'encerrada' && 'answer' in a");
+  /* 28/12 noite: não tocava nela — 'call' fora do lastType das rules
+     negava o push e o cooldown de 15s bloqueava a chamada. */
+  expect(rules).toContain("'test', 'call']");
+  expect(push).toContain('tipo !== "call"');
+  expect(sw).toContain("getNotifications");
 });
