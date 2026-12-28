@@ -33,7 +33,7 @@
 
 const crypto = require("node:crypto");
 
-const TIPOS = ["photo", "text", "story", "chat", "like", "comment"];
+const TIPOS = ["photo", "text", "story", "chat", "like", "comment", "call"];
 const PAPEIS = ["Vitor", "Lenara"];
 const PROVEDORES = ["google.com", "password"];
 const MAX_CORPO = 16 * 1024;
@@ -44,7 +44,8 @@ const PRAZO_FETCH_MS = 5000;
 const FOLGA_RELOGIO_S = 60;
 const JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 const PLATAFORMAS = ["ios", "android", "desktop", "other"];
-const URGENCIA = { chat: "high", test: "high" };
+const URGENCIA = { chat: "high", test: "high", call: "high" };
+const TTL_POR_TIPO = { call: 60 }; // chamada expira: nada de "está ligando" horas depois
 const TTL_S = 86400;
 const TAMANHO_REGISTRO = 4096;
 const PAD_PLAINTEXT = 96; // payload cifrado tem sempre o mesmo tamanho (não revela o tipo)
@@ -531,7 +532,7 @@ function criarHandler(deps = {}) {
         method: "POST",
         headers: {
           Authorization: "vapid t=" + jwt + ", k=" + cfg.vapid.publicaB64,
-          TTL: String(TTL_S),
+          TTL: String(TTL_POR_TIPO[tipo] || TTL_S),
           Urgency: URGENCIA[tipo] || "normal",
           Topic: "galeria-" + tipo,
           "Content-Encoding": "aes128gcm",
