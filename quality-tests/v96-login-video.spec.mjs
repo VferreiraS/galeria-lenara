@@ -54,8 +54,8 @@ test("estático: sem abas, sem Apple, ordem e rodapé das 7 funções", () => {
   expect(sync).toContain('localStorage.setItem("galeria-ultimo-login"');
   expect(ler("app.js")).toContain("galeria-ultimo-login");
   expect(ler("styles.css")).toContain('data-gate-style="cheia"');
-  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v98"');
-  expect(html).toContain("versão v98");
+  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v99"');
+  expect(html).toContain("versão v99");
 });
 
 for (const tema of ["claro", "escuro"]) {

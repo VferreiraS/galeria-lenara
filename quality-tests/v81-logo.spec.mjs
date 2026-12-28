@@ -17,13 +17,13 @@ function dimensoesPng(f) {
   return [b.readUInt32BE(16), b.readUInt32BE(20)];
 }
 
-test("bump v98 consistente (?v=, CACHE, versão visível, sem ?v=87)", () => {
+test("bump v99 consistente (?v=, CACHE, versão visível, sem ?v=87)", () => {
   for (const f of ["app/index.html", "index.html", "sw.js", "manifest.webmanifest", "app.js", "firebase-sync.js"]) {
     expect(ler(f), f).not.toContain("?v=87");
-    expect(ler(f), f).toMatch(/v98|v=98/);
+    expect(ler(f), f).toMatch(/v99|v=99/);
   }
-  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v98"');
-  expect(ler("app/index.html")).toContain("versão v98");
+  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v99"');
+  expect(ler("app/index.html")).toContain("versão v99");
 });
 
 test("ícones regenerados com dimensões certas", () => {
@@ -41,25 +41,25 @@ test("ícones regenerados com dimensões certas", () => {
 test("favicon e apple-touch apontam para a logo nova nos dois HTMLs", () => {
   for (const f of ["index.html", "app/index.html"]) {
     const html = ler(f);
-    expect(html, f).toContain("icons/favicon-32.png?v=98");
-    expect(html, f).toContain("icons/favicon.ico?v=98");
-    expect(html, f).toContain("icons/apple-touch-icon.png?v=98");
+    expect(html, f).toContain("icons/favicon-32.png?v=99");
+    expect(html, f).toContain("icons/favicon.ico?v=99");
+    expect(html, f).toContain("icons/apple-touch-icon.png?v=99");
     expect(html, f).not.toContain("icon.svg");
   }
   const manifest = JSON.parse(ler("manifest.webmanifest"));
   expect(manifest.background_color).toBe("#000000"); // v97 AMOLED
   expect(manifest.theme_color).toBe("#000000"); // v97 AMOLED
-  for (const icone of manifest.icons) expect(icone.src).toContain("?v=98");
-  expect(ler("sw.js")).toContain("./icons/favicon-32.png?v=98");
+  for (const icone of manifest.icons) expect(icone.src).toContain("?v=99");
+  expect(ler("sw.js")).toContain("./icons/favicon-32.png?v=99");
   expect(ler("sw.js")).not.toContain("icon.svg");
 });
 
 test("logo nova na interface: gate, header e landing", () => {
   const app = ler("app/index.html");
-  expect(app).toMatch(/gate-medal[^>]*><img src="\.\.\/icons\/icon-192\.png\?v=98" alt=""/);
-  expect(app).toMatch(/brand-logo[^>]*><img src="\.\.\/icons\/icon-192\.png\?v=98" alt="Vitor e Lenara"/);
+  expect(app).toMatch(/gate-medal[^>]*><img src="\.\.\/icons\/icon-192\.png\?v=99" alt=""/);
+  expect(app).toMatch(/brand-logo[^>]*><img src="\.\.\/icons\/icon-192\.png\?v=99" alt="Vitor e Lenara"/);
   const landing = ler("index.html");
-  expect(landing.match(/icons\/icon-192\.png\?v=98/g)).toHaveLength(2);
+  expect(landing.match(/icons\/icon-192\.png\?v=99/g)).toHaveLength(2);
   expect(ler("styles.css")).toContain(".gate-medal img");
   expect(ler("styles.css")).toContain(".brand-logo img");
 });

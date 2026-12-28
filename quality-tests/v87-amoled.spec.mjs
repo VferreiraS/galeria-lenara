@@ -57,15 +57,15 @@ function expectPretoPuro(mapa, seletores) {
 const metaTheme = (page) =>
   page.evaluate(() => document.querySelector('meta[name="theme-color"]').content);
 
-test("bump v98 consistente e precache", () => {
+test("bump v99 consistente e precache", () => {
   for (const f of ["app/index.html", "index.html", "sw.js", "manifest.webmanifest", "app.js", "firebase-sync.js"]) {
     expect(ler(f), f).not.toContain("?v=87");
-    expect(ler(f), f).toMatch(/v98|v=98/);
+    expect(ler(f), f).toMatch(/v99|v=99/);
   }
-  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v98"');
-  for (const a of ["./styles.css?v=98", "./landing.css?v=98"])
+  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v99"');
+  for (const a of ["./styles.css?v=99", "./landing.css?v=99"])
     expect(ler("sw.js")).toContain(a);
-  expect(ler("app/index.html")).toContain("versão v98");
+  expect(ler("app/index.html")).toContain("versão v99");
   // CSP: hash do script inline de tema acompanha o #000000 (3 lugares)
   const hash = "sha256-FQLF4xPXcAn5zO4960OKjHuQASorjU7sEB0uiasXaCA=";
   expect(ler("app/index.html")).toContain(hash);

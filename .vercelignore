@@ -47,3 +47,17 @@ relatorio*.md
 
 revisao-claude-ano-novo.md
 revisao-som.md
+
+# v99 — internos de qualidade/documentação fora do deploy (ECC L2):
+README.md
+QUALIDADE.md
+package.json
+package-lock.json
+biome.json
+eslint.config.mjs
+.htmlhintrc
+.stylelintrc.json
+lighthouserc.json
+playwright.quality.config.mjs
+.semgrep.yml
+.semgrepignore

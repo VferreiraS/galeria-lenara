@@ -175,7 +175,7 @@ test("arquivos ano-novo.js/css existem, referenciados e no precache do sw.js", (
     expect(fs.existsSync(path.join(ROOT, f)), f).toBe(true);
     expect(ler(f).length, f).toBeGreaterThan(200);
   }
-  // precache aceita ?v=93 (staging) ou ?v=98 (publicado) — sem exigir bump
+  // precache aceita ?v=93 (staging) ou ?v=99 (publicado) — sem exigir bump
   expect(ler("sw.js")).toMatch(/"\.\/ano-novo\.css(\?v=\d+)?"/);
   expect(ler("sw.js")).toMatch(/"\.\/ano-novo\.js(\?v=\d+)?"/);
   expect(ler("app/index.html")).toMatch(/\.\.\/ano-novo\.css(\?v=\d+)?/);

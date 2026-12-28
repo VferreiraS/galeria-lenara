@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ler = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
-const ESTILOS = ["cheia", "minimal", "glass"]; // v98: 6 -> 3 visuais
+const ESTILOS = ["cheia", "minimal", "glass"]; // v99: 6 -> 3 visuais
 
 async function abrir(page, { tema = "claro", vp = { width: 390, height: 844 }, reducedMotion = false } = {}) {
   const erros = [];
@@ -37,13 +37,13 @@ async function abrir(page, { tema = "claro", vp = { width: 390, height: 844 }, r
   return erros;
 }
 
-test("bump v98 consistente (?v=, CACHE, versão visível, sem ?v=86)", () => {
+test("bump v99 consistente (?v=, CACHE, versão visível, sem ?v=86)", () => {
   for (const f of ["app/index.html", "index.html", "sw.js", "manifest.webmanifest", "app.js", "firebase-sync.js"]) {
     expect(ler(f), f).not.toContain("?v=83");
-    expect(ler(f), f).toMatch(/v98|v=98/);
+    expect(ler(f), f).toMatch(/v99|v=99/);
   }
-  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v98"');
-  expect(ler("app/index.html")).toContain("versão v98");
+  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v99"');
+  expect(ler("app/index.html")).toContain("versão v99");
 });
 
 test("estático: seletor com 3 estilos (v96 Tela cheia) + painel líquido no gate", () => {

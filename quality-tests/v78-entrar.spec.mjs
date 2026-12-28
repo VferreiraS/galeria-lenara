@@ -95,11 +95,11 @@ test("estático: #gateEnterBtn.gate-enter-btn nasce hidden dentro do gate", () =
   expect(ler("styles.css")).toContain(".gate-enter-btn");
 });
 
-test("bump v98 consistente (?v=, CACHE, versão visível)", () => {
-  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v98"');
-  expect(ler("app/index.html")).toContain("versão v98");
-  expect(ler("app/index.html")).toContain("app.js?v=98");
-  expect(ler("app/index.html")).toContain("styles.css?v=98");
+test("bump v99 consistente (?v=, CACHE, versão visível)", () => {
+  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v99"');
+  expect(ler("app/index.html")).toContain("versão v99");
+  expect(ler("app/index.html")).toContain("app.js?v=99");
+  expect(ler("app/index.html")).toContain("styles.css?v=99");
   expect(ler("app/index.html")).not.toContain("?v=77");
   expect(ler("sw.js")).not.toContain("?v=77");
 });

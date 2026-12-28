@@ -25,12 +25,12 @@ async function abrir(page, rota = "/app/") {
   return erros;
 }
 
-test("bump v98 consistente", () => {
+test("bump v99 consistente", () => {
   for (const f of ["index.html", "app/index.html", "sw.js", "manifest.webmanifest", "firebase-sync.js", "app.js"])
     expect(ler(f), f).not.toContain("?v=97");
-  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v98"');
-  expect(ler("app/index.html").split("versão v98").length - 1).toBe(2);
-  expect(ler("app/index.html")).not.toMatch(/versão v(?!98)\d+/);
+  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v99"');
+  expect(ler("app/index.html").split("versão v99").length - 1).toBe(2);
+  expect(ler("app/index.html")).not.toMatch(/versão v(?!99)\d+/);
 });
 
 test("corte 1: Compartilhar perfil fora, Editar e lbShare ficam", async ({ page }) => {
@@ -63,8 +63,8 @@ test("corte 2 estático: só cheia/minimal/glass", () => {
 for (const removido of REMOVIDOS) {
   test(`corte 2 migração: salvo ${removido} abre em cheia e regrava`, async ({ page }) => {
     await page.addInitScript((estilo) => {
-      if (sessionStorage.getItem("seed-v98")) return;
-      sessionStorage.setItem("seed-v98", "1");
+      if (sessionStorage.getItem("seed-v99")) return;
+      sessionStorage.setItem("seed-v99", "1");
       localStorage.setItem("galeria-gate-v96", "1");
       localStorage.setItem("galeria-gate-estilo", estilo);
     }, removido);
@@ -80,8 +80,8 @@ for (const removido of REMOVIDOS) {
 for (const mantido of ["minimal", "glass"]) {
   test(`corte 2 controle: salvo ${mantido} continua respeitado`, async ({ page }) => {
     await page.addInitScript((estilo) => {
-      if (sessionStorage.getItem("seed-v98")) return;
-      sessionStorage.setItem("seed-v98", "1");
+      if (sessionStorage.getItem("seed-v99")) return;
+      sessionStorage.setItem("seed-v99", "1");
       localStorage.setItem("galeria-gate-v96", "1");
       localStorage.setItem("galeria-gate-estilo", estilo);
     }, mantido);
@@ -102,7 +102,7 @@ test("corte 3: landing sem capítulos/CTA final, altura medida", async ({ page }
   expect(ler("landing.css")).not.toContain("chapter");
   const erros = await abrir(page, "/");
   const altura = await page.evaluate(() => document.documentElement.scrollHeight);
-  console.log(`landing v98 scrollHeight 390px: ${altura}px = ${(altura / 844).toFixed(2)} telas`);
+  console.log(`landing v99 scrollHeight 390px: ${altura}px = ${(altura / 844).toFixed(2)} telas`);
   // Corte aprovado aplicado; meta <=5 telas exigiria cortar além do
   // aprovado (hero/demo/módulos/como começar mantidos) — número honesto.
   expect(altura).toBeLessThan(7743); // antes v97 medido: 7.743px

@@ -302,11 +302,21 @@
 
     tokenPromise
       .then(function (token) {
-        return fetch("/api/ia", {
+        /* v99: prazo no cliente (servidor já tem 15s). Sem isto, Function
+           pendurada deixava o botão em "pensando…" até o timeout do
+           navegador; abortando, cai no catch -> modelos da casa. */
+        var controle = typeof AbortController === "function" ? new AbortController() : null;
+        var timer = controle ? setTimeout(function () { controle.abort(); }, 20000) : 0;
+        var opcoes = {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
           body: JSON.stringify({ tarefa: estadoAtual.tarefa, texto: texto }),
-        });
+        };
+        if (controle) opcoes.signal = controle.signal;
+        return fetch("/api/ia", opcoes).then(
+          function (r) { if (timer) clearTimeout(timer); return r; },
+          function (e) { if (timer) clearTimeout(timer); throw e; }
+        );
       })
       .then(function (resposta) {
         return resposta

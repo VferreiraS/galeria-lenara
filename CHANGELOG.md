@@ -1,4 +1,19 @@
 # CHANGELOG — Galeria Lenara
+## v99 — Ferramentas novas auditando (28/12/2026, Demanda nº 4)
+Ordem Vitor: "Usar todas as novas ferramentas na Galeria" — ECC
+revisando, REA auditando, Playwright+Biome provando qualidade;
+demais com veredito honesto (frentes-ferramentas/). ECC: WARNING,
+0 crítico/1 HIGH (peso 1ª carga, rodada própria futura). REA 7.2.0:
+18 fontes parseadas, sem achado alto. Quality 0 erros; suíte achou
+falha determinística real: chamada sem login mostrava "Você saiu da
+conta" em vez da orientação (ciclo de sessão encerrava estado erro)
+— corrigido: só chamada ativa encerra ao perder sessão. Timeouts
+no cliente: Cupido /api/ia 20s e feriados BrasilAPI 8s (fallbacks
+locais já existiam). Internos de qualidade/docs fora do deploy
+(.vercelignore). IA local (Ollama/OmniRoute/MiniMind) reprovada com
+evidência, Invidious só fora do app, clonados/estrelados mapeados
+sem instalar. Claude Code plano encerrado; equipe executou,
+registrado p/ revisão. AMOLED/CSP/só casal intactos.
 ## v98 — 3 cortes aprovados (28/12/2026)
 Ordem Vitor 00:50: "Faz os 3 cortes recomendados" (decisões que a
 v97 registrou sem executar). 1) Botão Compartilhar do perfil fora

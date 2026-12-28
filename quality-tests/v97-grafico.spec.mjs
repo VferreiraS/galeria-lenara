@@ -17,9 +17,9 @@ test("estático: regras v97 presentes e versão casada", () => {
   expect(ler("ceu.css")).toContain("#profileView:not([hidden])");
   expect(ler("chamada.css")).toContain("z-index: 140");
   expect(ler("sentidos.css")).not.toContain("#8a5a00");
-  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v98"');
-  expect(ler("app/index.html")).toContain("versão v98");
-  expect(ler("app/index.html")).toContain("styles.css?v=98");
+  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v99"');
+  expect(ler("app/index.html")).toContain("versão v99");
+  expect(ler("app/index.html")).toContain("styles.css?v=99");
   expect(ler("app/index.html")).toContain('aria-label="Mensagem para o seu amor"');
 });
 

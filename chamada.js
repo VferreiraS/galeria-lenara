@@ -286,7 +286,11 @@
     const id = identidade();
     if (!id) {
       if (ouvindoRecebidas) pararListenerRecebidas();
-      if (estadoAtual !== "idle" && !identidadeTeste) encerrarLocal("encerrada", "Você saiu da conta — chamada encerrada.");
+      /* v99: só chamada ATIVA encerra ao perder a sessão. Estado "erro"
+         (ex.: sem login, orientação "Entre com o e-mail do casal") não é
+         chamada: o ciclo de 2s não pode trocar a mensagem por logout. */
+      const chamadaAtiva = ["chamando", "recebendo", "conectando", "em-chamada"].includes(estadoAtual);
+      if (chamadaAtiva && !identidadeTeste) encerrarLocal("encerrada", "Você saiu da conta — chamada encerrada.");
       atualizarRotuloBotao();
       return;
     }

@@ -147,7 +147,15 @@
   }
 
   function buscarAno(ano) {
-    return fetch(API + ano, { headers: { Accept: "application/json" } })
+    /* v99: prazo de 8s (padrão ceu.js/gifs.js); sem resposta, o
+       allSettled de carregar() cai no fallback local de feriados. */
+    const controle = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = controle ? setTimeout(() => controle.abort(), 8000) : 0;
+    const opcoes = { headers: { Accept: "application/json" } };
+    if (controle) opcoes.signal = controle.signal;
+    return fetch(API + ano, opcoes)
+      .then(function (r) { if (timer) clearTimeout(timer); return r; },
+        function (e) { if (timer) clearTimeout(timer); throw e; })
       .then(function (r) {
         if (!r.ok) throw new Error("http " + r.status);
         return r.json();
