@@ -378,9 +378,9 @@
     tela.dataset.estado = novo;
     if (status != null) statusEl.textContent = status;
     tempoEl.hidden = novo !== "em-chamada";
-    btnEncerrar.querySelector(".chamada-btn-texto").textContent =
-      (novo === "recusada" || novo === "sem-resposta" || novo === "encerrada" || novo === "erro")
-        ? "Fechar" : "Encerrar";
+    const fim = novo === "recusada" || novo === "sem-resposta" || novo === "encerrada" || novo === "erro";
+    btnEncerrar.querySelector(".chamada-btn-texto").textContent = fim ? "Fechar" : "Encerrar";
+    btnEncerrar.setAttribute("aria-label", fim ? "Fechar" : "Encerrar a chamada");
   }
   function focarPrincipal() {
     const alvo = estadoAtual === "recebendo" ? btnAtender : btnEncerrar;
@@ -756,9 +756,10 @@
     inicioConversa = Date.now();
     const tick = function () {
       const seg = Math.max(0, Math.floor((Date.now() - inicioConversa) / 1000));
-      const mm = String(Math.floor(seg / 60)).padStart(2, "0");
+      const mm = String(Math.floor(seg / 60) % 60).padStart(2, "0");
       const ss = String(seg % 60).padStart(2, "0");
-      tempoEl.textContent = mm + ":" + ss;
+      const hh = Math.floor(seg / 3600);
+      tempoEl.textContent = hh ? hh + ":" + mm + ":" + ss : mm + ":" + ss;
     };
     tick();
     timerTempo = setInterval(tick, 500);

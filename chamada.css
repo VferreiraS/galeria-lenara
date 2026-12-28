@@ -501,6 +501,10 @@
   transform: none;
 }
 
+.chamada-btn[hidden] {
+  display: none;
+}
+
 .chamada-audio-remoto {
   display: none;
 }
