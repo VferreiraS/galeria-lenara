@@ -1,7 +1,8 @@
-/* chamada.css — tela de chamada de voz da Galeria Lenara (v95).
-   Tela cheia romântica: ondas em canvas atrás do conteúdo (nada
-   estático), girassol pulsando, botões grandes (≥56px) e legíveis
-   nos dois temas. Sem inline style (CSP style-src 'self'). */
+/* chamada.css — ligação de voz da Galeria Lenara.
+   Interface "Noite Estrelada AMOLED" (28/12/2026): preto verdadeiro,
+   ouro de girassol, vidro fosco, botões redondos padrão ligação,
+   escala ~20% menor, animação viva (anéis, ondas e barras de voz
+   reagindo ao áudio real). Sem inline style (CSP style-src 'self'). */
 
 /* botão 📞 no cabeçalho do chat (44px, igual aos vizinhos) */
 .chamada-btn-chat {
@@ -13,18 +14,17 @@
   min-height: 44px;
   border-radius: 50%;
   border: 1.5px solid rgba(245, 185, 33, 0.65);
-  background: linear-gradient(145deg, rgba(247, 209, 84, 0.35), rgba(245, 185, 33, 0.18));
+  background: linear-gradient(145deg, #ffcf3f, #f5b921);
+  color: #3d2c00;
   font-size: 19px;
   line-height: 1;
   cursor: pointer;
-  animation: chamada-btn-respira 3.2s ease-in-out infinite;
 }
 
 .chamada-btn-chat:active {
   transform: scale(0.94);
 }
 
-/* pontinho de aviso quando as regras do Firestore ainda não têm chamadas */
 .chamada-btn-chat-pendente::after {
   content: "";
   position: absolute;
@@ -37,49 +37,56 @@
   border: 2px solid #fff8e6;
 }
 
-@keyframes chamada-btn-respira {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(245, 185, 33, 0.45);
-  }
-
-  50% {
-    box-shadow: 0 0 0 7px rgba(245, 185, 33, 0);
-  }
-}
-
-/* ---------- tela cheia da chamada ---------- */
+/* ---------- tela cheia da chamada (AMOLED único) ---------- */
 .chamada-tela {
   position: fixed;
   inset: 0;
-  z-index: 90;
+  z-index: 140;
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: center;
   overflow: hidden;
   background:
-    radial-gradient(120% 90% at 50% 0%, rgba(247, 209, 84, 0.35), rgba(247, 209, 84, 0) 55%),
-    linear-gradient(180deg, #2e5aa8 0%, #1d3a73 55%, #14264c 100%);
+    radial-gradient(90% 55% at 50% 16%, rgba(245, 185, 33, 0.16), rgba(245, 185, 33, 0) 60%),
+    radial-gradient(130% 75% at 50% 112%, rgba(46, 90, 168, 0.3), rgba(46, 90, 168, 0) 55%),
+    linear-gradient(180deg, #020612 0%, #000 46%, #000 100%);
   color: #fff8e6;
   padding:
-    calc(20px + env(safe-area-inset-top)) 20px
-    calc(24px + env(safe-area-inset-bottom));
+    calc(16px + env(safe-area-inset-top)) 24px
+    calc(28px + env(safe-area-inset-bottom));
 }
 
 .chamada-tela[hidden] {
   display: none;
 }
 
-html:not([data-theme="dark"]) .chamada-tela {
+/* fundo desfocado a partir da arte (linguagem do Aurora Player) */
+.chamada-tela::before {
+  content: "";
+  position: absolute;
+  inset: -12%;
+  z-index: 0;
   background:
-    radial-gradient(120% 90% at 50% 0%, rgba(255, 207, 63, 0.55), rgba(255, 207, 63, 0) 55%),
-    linear-gradient(180deg, #7fb2e5 0%, #2e5aa8 55%, #1d3a73 100%);
+    radial-gradient(55% 45% at 22% 26%, rgba(247, 209, 84, 0.85) 0%, rgba(247, 209, 84, 0) 70%),
+    radial-gradient(60% 55% at 80% 20%, rgba(46, 90, 168, 0.9) 0%, rgba(46, 90, 168, 0) 72%),
+    radial-gradient(70% 60% at 55% 92%, rgba(184, 92, 14, 0.75) 0%, rgba(184, 92, 14, 0) 75%),
+    linear-gradient(135deg, #f5b921, #1d3a73 58%, #000);
+  filter: blur(46px) saturate(1.35);
+  transform: scale(1.08);
+  opacity: 0.5;
+  pointer-events: none;
 }
 
-html[data-theme="dark"] .chamada-tela {
+/* vinheta do player: escurece bordas e base p/ controles */
+.chamada-tela::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
   background:
-    radial-gradient(120% 90% at 50% 0%, rgba(245, 185, 33, 0.22), rgba(245, 185, 33, 0) 55%),
-    linear-gradient(180deg, #0a1730 0%, #050b1d 60%, #020612 100%);
+    radial-gradient(90% 80% at 50% 42%, rgba(0, 0, 0, 0) 45%, rgba(0, 0, 0, 0.55) 100%),
+    linear-gradient(rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0) 26%, rgba(0, 0, 0, 0) 66%, rgba(0, 0, 0, 0.55));
+  pointer-events: none;
 }
 
 .chamada-ondas {
@@ -98,108 +105,296 @@ html[data-theme="dark"] .chamada-tela {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 10px;
+  gap: 6px;
   width: 100%;
-  max-width: 430px;
+  max-width: 360px;
+  height: 100%;
+  margin: 0 auto;
+  animation: chamada-entra 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+@keyframes chamada-entra {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* avatar girassol com anéis de pulso alinhados de verdade */
 .chamada-avatar {
-  width: 118px;
-  height: 118px;
-  border-radius: 50%;
+  position: relative;
+  margin-top: 7dvh;
+  width: clamp(132px, 38vw, 156px);
+  height: clamp(132px, 38vw, 156px);
+  border-radius: 30px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 58px;
+  font-size: 74px;
   line-height: 1;
-  background: radial-gradient(circle at 35% 30%, #fff3c4, #f7d154 55%, #f5b921);
-  border: 3px solid rgba(255, 248, 230, 0.85);
+  background: radial-gradient(circle at 35% 28%, #fff3c4, #f7d154 55%, #e8a90c 82%, #b85c0e);
+  border: 1.5px solid rgba(255, 207, 63, 0.55);
   box-shadow:
-    0 14px 38px rgba(6, 12, 30, 0.5),
-    0 0 0 0 rgba(247, 209, 84, 0.55);
-  animation: chamada-avatar-pulsa 2.2s ease-in-out infinite;
+    0 24px 60px rgba(0, 0, 0, 0.7),
+    0 0 80px rgba(245, 185, 33, 0.45),
+    inset 0 1px 0 rgba(255, 248, 230, 0.55);
+  animation: chamada-capa-flutua 5s ease-in-out infinite;
+  transition: width 0.5s ease, height 0.5s ease, filter 0.4s ease, opacity 0.4s ease;
 }
 
-@keyframes chamada-avatar-pulsa {
+.chamada-avatar::before,
+.chamada-avatar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 30px;
+  border: 1.5px solid rgba(255, 207, 63, 0.5);
+  animation: chamada-anel 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  pointer-events: none;
+}
+
+.chamada-avatar::after {
+  animation-delay: 1.3s;
+}
+
+@keyframes chamada-capa-flutua {
   0%,
   100% {
-    transform: scale(1);
-    box-shadow:
-      0 14px 38px rgba(6, 12, 30, 0.5),
-      0 0 0 0 rgba(247, 209, 84, 0.55);
+    transform: translateY(0) rotate(-0.6deg);
   }
 
   50% {
-    transform: scale(1.05);
-    box-shadow:
-      0 14px 38px rgba(6, 12, 30, 0.5),
-      0 0 0 20px rgba(247, 209, 84, 0);
+    transform: translateY(-7px) rotate(0.6deg);
   }
 }
 
+@keyframes chamada-anel {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+
+  100% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+}
+
+/* recebendo: pulso mais rápido e ouro mais forte */
+.chamada-tela[data-estado="recebendo"] .chamada-avatar::before,
+.chamada-tela[data-estado="recebendo"] .chamada-avatar::after {
+  animation-duration: 1.7s;
+  border-color: rgba(255, 207, 63, 0.75);
+}
+
+.chamada-tela[data-estado="recebendo"] .chamada-avatar::after {
+  animation-delay: 0.85s;
+}
+
+/* em chamada: avatar menor e calmo, sem anéis */
+.chamada-tela[data-estado="em-chamada"] .chamada-avatar {
+  width: 116px;
+  height: 116px;
+  font-size: 56px;
+}
+
+.chamada-tela[data-estado="em-chamada"] .chamada-avatar::before,
+.chamada-tela[data-estado="em-chamada"] .chamada-avatar::after,
+.chamada-tela[data-estado="encerrada"] .chamada-avatar::before,
+.chamada-tela[data-estado="encerrada"] .chamada-avatar::after,
+.chamada-tela[data-estado="recusada"] .chamada-avatar::before,
+.chamada-tela[data-estado="recusada"] .chamada-avatar::after,
+.chamada-tela[data-estado="sem-resposta"] .chamada-avatar::before,
+.chamada-tela[data-estado="sem-resposta"] .chamada-avatar::after,
+.chamada-tela[data-estado="erro"] .chamada-avatar::before,
+.chamada-tela[data-estado="erro"] .chamada-avatar::after {
+  animation: none;
+  opacity: 0;
+}
+
+.chamada-tela[data-estado="encerrada"] .chamada-avatar,
+.chamada-tela[data-estado="recusada"] .chamada-avatar,
+.chamada-tela[data-estado="sem-resposta"] .chamada-avatar,
+.chamada-tela[data-estado="erro"] .chamada-avatar {
+  filter: saturate(0.35);
+  opacity: 0.75;
+  animation: none;
+  transform: scale(0.94);
+}
+
 .chamada-nome {
-  margin: 8px 0 0;
-  font-size: clamp(30px, 8vw, 42px);
-  font-weight: 800;
-  letter-spacing: 0.01em;
-  text-shadow: 0 3px 16px rgba(6, 12, 30, 0.65);
+  margin: 20px 0 0;
+  font-size: clamp(26px, 7vw, 32px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-shadow: 0 3px 16px rgba(0, 0, 0, 0.8);
 }
 
 .chamada-status {
   margin: 0;
-  font-size: 18px;
+  font-size: 15px;
+  font-weight: 500;
   line-height: 1.45;
-  max-width: 36ch;
-  color: #fff3c4;
-  text-shadow: 0 2px 10px rgba(6, 12, 30, 0.7);
+  max-width: 34ch;
+  color: #a9b8d4;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
 }
 
+.chamada-tela[data-estado="recebendo"] .chamada-status {
+  color: #ffcf3f;
+  font-weight: 600;
+}
+
+.chamada-tela[data-estado="encerrada"] .chamada-status,
+.chamada-tela[data-estado="recusada"] .chamada-status,
+.chamada-tela[data-estado="sem-resposta"] .chamada-status,
+.chamada-tela[data-estado="erro"] .chamada-status {
+  font-size: 17px;
+  color: #fff8e6;
+}
+
+/* barras de voz: reagem ao áudio real (WAAPI) */
+.chamada-voz {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 34px;
+  margin-top: 14px;
+  width: min(270px, 78vw);
+}
+
+.chamada-voz span {
+  flex: 0 0 4px;
+  width: 4px;
+  height: 30px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffcf3f, #f5b921);
+  transform-origin: center;
+  transform: scaleY(0.16);
+  opacity: 0.5;
+}
+
+.chamada-tela[data-estado="encerrada"] .chamada-voz,
+.chamada-tela[data-estado="recusada"] .chamada-voz,
+.chamada-tela[data-estado="sem-resposta"] .chamada-voz,
+.chamada-tela[data-estado="erro"] .chamada-voz,
+.chamada-tela[data-estado="idle"] .chamada-voz {
+  display: none;
+}
+
+/* timer em pílula de vidro */
 .chamada-tempo {
-  margin: 0;
-  font-size: 24px;
+  margin: 8px 0 0;
+  padding: 6px 18px;
+  border-radius: 999px;
+  background: rgba(255, 248, 230, 0.08);
+  border: 1px solid rgba(255, 248, 230, 0.18);
+  backdrop-filter: blur(14px);
+  font-size: 20px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.08em;
   color: #fff8e6;
-  text-shadow: 0 2px 10px rgba(6, 12, 30, 0.7);
 }
 
 .chamada-nota {
-  margin: 2px 0 0;
-  font-size: 13.5px;
-  color: rgba(255, 248, 230, 0.88);
-  text-shadow: 0 1px 8px rgba(6, 12, 30, 0.7);
+  margin: auto 0 0;
+  padding-top: 18px;
+  font-size: 12px;
+  color: rgba(255, 248, 230, 0.65);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8);
 }
 
+.chamada-tela[data-estado="erro"] .chamada-nota {
+  background: rgba(220, 38, 38, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  border-radius: 16px;
+  padding: 12px 16px;
+  font-size: 13px;
+  color: #fff8e6;
+}
+
+/* ---------- botões redondos padrão ligação ---------- */
 .chamada-botoes {
   display: flex;
-  flex-wrap: wrap;
   justify-content: center;
-  gap: 16px;
-  margin-top: 26px;
+  align-items: flex-start;
+  gap: 28px;
+  margin-top: 22px;
+  width: 100%;
+}
+
+.chamada-tela[data-estado="recebendo"] .chamada-botoes {
+  gap: 72px;
 }
 
 .chamada-btn {
-  min-width: 92px;
-  min-height: 64px;
-  padding: 10px 18px;
-  border-radius: 999px;
-  border: 2px solid rgba(255, 248, 230, 0.55);
-  background: rgba(20, 38, 76, 0.55);
-  color: #fff8e6;
-  font-size: 16px;
-  font-weight: 700;
-  cursor: pointer;
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: 8px;
-  backdrop-filter: blur(8px);
-  transition: transform 0.15s ease, background 0.2s ease;
+  min-width: 76px;
+  min-height: 76px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fff8e6;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  animation: chamada-entra 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.chamada-btn:active {
-  transform: scale(0.95);
+.chamada-btn:nth-child(2) {
+  animation-delay: 0.06s;
+}
+
+.chamada-btn:nth-child(3) {
+  animation-delay: 0.12s;
+}
+
+.chamada-btn:nth-child(4) {
+  animation-delay: 0.18s;
+}
+
+.chamada-btn:nth-child(5) {
+  animation-delay: 0.24s;
+}
+
+.chamada-btn-icone {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 248, 230, 0.08);
+  border: 1px solid rgba(255, 248, 230, 0.18);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 248, 230, 0.14);
+  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease;
+}
+
+.chamada-btn-icone svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chamada-btn:active .chamada-btn-icone {
+  transform: scale(0.92);
 }
 
 .chamada-btn:focus-visible,
@@ -207,48 +402,103 @@ html[data-theme="dark"] .chamada-tela {
 .chamada-aviso-fechar:focus-visible {
   outline: 3px solid #ffd75e;
   outline-offset: 3px;
+  border-radius: 50%;
 }
 
-.chamada-btn-icone {
-  font-size: 21px;
-  line-height: 1;
+.chamada-atender .chamada-btn-icone,
+.chamada-recusar .chamada-btn-icone,
+.chamada-encerrar .chamada-btn-icone {
+  width: 72px;
+  height: 72px;
+  color: #fff;
+  border-color: rgba(255, 248, 230, 0.35);
 }
 
-.chamada-atender {
-  background: linear-gradient(145deg, #3fbf6f, #1e8e4d);
-  border-color: rgba(255, 248, 230, 0.8);
-  min-width: 132px;
+.chamada-atender .chamada-btn-icone svg,
+.chamada-recusar .chamada-btn-icone svg,
+.chamada-encerrar .chamada-btn-icone svg {
+  width: 30px;
+  height: 30px;
+}
+
+.chamada-atender .chamada-btn-icone {
+  background: linear-gradient(145deg, #22c55e, #15803d);
+  box-shadow: 0 12px 32px rgba(22, 163, 74, 0.45);
   animation: chamada-atender-pulsa 1.4s ease-in-out infinite;
 }
 
 @keyframes chamada-atender-pulsa {
   0%,
   100% {
-    transform: scale(1);
-    box-shadow: 0 0 0 0 rgba(63, 191, 111, 0.55);
+    transform: translateY(0);
+    box-shadow: 0 12px 32px rgba(22, 163, 74, 0.45), 0 0 0 0 rgba(34, 197, 94, 0.5);
   }
 
   50% {
-    transform: scale(1.06);
-    box-shadow: 0 0 0 16px rgba(63, 191, 111, 0);
+    transform: translateY(-4px);
+    box-shadow: 0 16px 36px rgba(22, 163, 74, 0.5), 0 0 0 18px rgba(34, 197, 94, 0);
   }
 }
 
-.chamada-recusar,
-.chamada-encerrar {
-  background: linear-gradient(145deg, #e0483e, #b3261e);
-  border-color: rgba(255, 248, 230, 0.8);
-}
-
+.chamada-recusar .chamada-btn-icone,
 .chamada-encerrar .chamada-btn-icone {
-  transform: rotate(135deg);
-  display: inline-block;
+  background: linear-gradient(145deg, #ef4444, #b91c1c);
+  box-shadow: 0 12px 32px rgba(220, 38, 38, 0.4);
 }
 
-.chamada-mudo[aria-pressed="true"] {
-  background: linear-gradient(145deg, #f7d154, #f5b921);
+.chamada-encerrar .chamada-btn-icone svg,
+.chamada-recusar .chamada-btn-icone svg {
+  transform: rotate(135deg);
+}
+
+.chamada-tela[data-estado="em-chamada"] .chamada-encerrar {
+  transform: translateY(-6px);
+}
+
+.chamada-mudo[aria-pressed="true"] .chamada-btn-icone {
+  background: linear-gradient(145deg, #ffcf3f, #f5b921);
   color: #3d2c00;
   border-color: #fff8e6;
+}
+
+/* fim de chamada: Fechar vira pílula de vidro (sinaliza "acabou") */
+.chamada-tela[data-estado="encerrada"] .chamada-encerrar,
+.chamada-tela[data-estado="recusada"] .chamada-encerrar,
+.chamada-tela[data-estado="sem-resposta"] .chamada-encerrar,
+.chamada-tela[data-estado="erro"] .chamada-encerrar {
+  flex-direction: row;
+  gap: 10px;
+  min-width: 148px;
+  min-height: 52px;
+  padding: 0 22px;
+  border-radius: 999px;
+  background: rgba(255, 248, 230, 0.08);
+  border: 1.5px solid rgba(255, 207, 63, 0.55);
+  backdrop-filter: blur(14px);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.chamada-tela[data-estado="encerrada"] .chamada-encerrar .chamada-btn-icone,
+.chamada-tela[data-estado="recusada"] .chamada-encerrar .chamada-btn-icone,
+.chamada-tela[data-estado="sem-resposta"] .chamada-encerrar .chamada-btn-icone,
+.chamada-tela[data-estado="erro"] .chamada-encerrar .chamada-btn-icone {
+  width: auto;
+  height: auto;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  color: #ffcf3f;
+}
+
+.chamada-tela[data-estado="encerrada"] .chamada-encerrar .chamada-btn-icone svg,
+.chamada-tela[data-estado="recusada"] .chamada-encerrar .chamada-btn-icone svg,
+.chamada-tela[data-estado="sem-resposta"] .chamada-encerrar .chamada-btn-icone svg,
+.chamada-tela[data-estado="erro"] .chamada-encerrar .chamada-btn-icone svg {
+  width: 20px;
+  height: 20px;
+  transform: none;
 }
 
 .chamada-audio-remoto {
@@ -295,24 +545,24 @@ html[data-theme="dark"] .chamada-tela {
   align-items: center;
   gap: 10px;
   max-width: 560px;
+  max-height: 64px;
   margin: 0 auto;
   padding: 12px 14px;
   border-radius: 16px;
   border: 1.5px solid rgba(245, 185, 33, 0.8);
-  background: linear-gradient(135deg, rgba(255, 248, 230, 0.97), rgba(255, 240, 196, 0.97));
-  color: #5a3b08;
+  background: linear-gradient(135deg, rgba(24, 18, 2, 0.97), rgba(10, 23, 48, 0.97));
+  color: #fff3c4;
   font-size: 14.5px;
   line-height: 1.45;
-  box-shadow: 0 12px 32px rgba(6, 12, 30, 0.4);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
 }
 
 .chamada-aviso[hidden] {
   display: none;
 }
 
-html[data-theme="dark"] .chamada-aviso {
-  background: linear-gradient(135deg, rgba(24, 18, 2, 0.97), rgba(10, 23, 48, 0.97));
-  color: #fff3c4;
+body:has(#chatPanel:not([hidden])) .chamada-aviso {
+  bottom: calc(150px + env(safe-area-inset-bottom));
 }
 
 .chamada-aviso-texto {
@@ -333,54 +583,39 @@ html[data-theme="dark"] .chamada-aviso {
   cursor: pointer;
 }
 
+@media (max-height: 520px) {
+  .chamada-tela {
+    overflow-y: auto;
+  }
+
+  .chamada-avatar {
+    margin-top: 3dvh;
+    width: 92px;
+    height: 92px;
+    font-size: 48px;
+  }
+
+  .chamada-nome {
+    font-size: 24px;
+  }
+
+  .chamada-botoes {
+    margin-top: 12px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .chamada-btn-chat,
+  .chamada-conteudo,
   .chamada-avatar,
-  .chamada-atender {
+  .chamada-btn,
+  .chamada-avatar::before,
+  .chamada-avatar::after,
+  .chamada-atender .chamada-btn-icone {
     animation: none;
   }
 
-  .chamada-btn {
+  .chamada-btn-icone,
+  .chamada-voz span {
     transition: none;
   }
 }
-
-/* v97: chamada acima do buquê (130), sem corte em paisagem/tela
-   baixa e com contraste AA nos botões e no tema claro. */
-.chamada-tela {
-  z-index: 140;
-  overflow-y: auto;
-}
-.chamada-conteudo { margin: auto; }
-html:not([data-theme="dark"]) .chamada-tela {
-  background:
-    radial-gradient(120% 90% at 50% 0%, rgba(255, 207, 63, 0.4), rgba(255, 207, 63, 0) 55%),
-    linear-gradient(180deg, #2e5aa8 0%, #1d3a73 55%, #14264c 100%);
-}
-.chamada-atender { background: linear-gradient(145deg, #1e8e4d, #146c39); }
-.chamada-recusar,
-.chamada-encerrar { background: linear-gradient(145deg, #c23327, #8f1d16); }
-body:has(#chatPanel:not([hidden])) .chamada-aviso {
-  bottom: calc(150px + env(safe-area-inset-bottom));
-}
-@media (max-height: 520px) {
-  .chamada-avatar { width: 72px; height: 72px; font-size: 36px; }
-  .chamada-botoes { margin-top: 12px; }
-  .chamada-nome { font-size: 26px; }
-}
-
-/* v97 montagem: contraste Atender/📞, sem pulso infinito, aviso enxuto. */
-.chamada-atender { background: linear-gradient(145deg, #146c39, #0f5c2e); color: #fff; }
-.chamada-btn-chat {
-  background: linear-gradient(145deg, #ffcf3f, #f5b921) !important;
-  color: #3d2c00; animation: none !important;
-  width: 44px; height: 44px; min-width: 44px; min-height: 44px;
-}
-.chamada-botoes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.chamada-encerrar { grid-column: 1 / -1; }
-.chamada-mudo, .chamada-saida { background: rgba(20, 38, 76, .85); border: 1px solid rgba(255, 248, 230, .5); color: #fff8e6; }
-.chamada-tela[data-estado="erro"] .chamada-nota,
-.chamada-tela[data-estado="em-chamada"] .chamada-nota,
-.chamada-tela[data-estado="chamando"] .chamada-nota { display: none; }
-.chamada-aviso { max-height: 64px; }
-.chamada-aviso-fechar { min-width: 44px; min-height: 44px; }

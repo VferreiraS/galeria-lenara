@@ -127,31 +127,58 @@
   tempoEl.hidden = true;
   const notaEl = el("p", "chamada-nota", "Só vocês dois · a chamada não é gravada 🌻");
   const botoes = el("div", "chamada-botoes");
-  function botao(classe, rotulo, aria) {
+  /* ícones SVG de linha (premium, sem emoji nos botões) */
+  const ICONES = {
+    fone: "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.08 4.18 2 2 0 0 1 4.06 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z",
+    mic: "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z M19 10v2a7 7 0 0 1-14 0v-2 M12 19v3",
+    som: "M11 5 6 9H2v6h4l5 4V5z M15.54 8.46a5 5 0 0 1 0 7.07 M19.07 4.93a10 10 0 0 1 0 14.14"
+  };
+  function iconeSvg(nome) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", ICONES[nome]);
+    svg.appendChild(path);
+    return svg;
+  }
+  function botao(classe, icone, rotulo, aria) {
     const b = el("button", "chamada-btn " + classe);
     b.type = "button";
     b.setAttribute("aria-label", aria);
-    const icone = el("span", "chamada-btn-icone", rotulo.split(" ")[0]);
-    icone.setAttribute("aria-hidden", "true");
-    const texto = el("span", "chamada-btn-texto", rotulo.split(" ").slice(1).join(" "));
-    b.appendChild(icone);
+    const circulo = el("span", "chamada-btn-icone");
+    circulo.setAttribute("aria-hidden", "true");
+    circulo.appendChild(iconeSvg(icone));
+    const texto = el("span", "chamada-btn-texto", rotulo);
+    b.appendChild(circulo);
     b.appendChild(texto);
     botoes.appendChild(b);
     return b;
   }
-  const btnAtender = botao("chamada-atender", "📞 Atender", "Atender a chamada");
-  const btnRecusar = botao("chamada-recusar", "✕ Recusar", "Recusar a chamada");
-  const btnMudo = botao("chamada-mudo", "🎤 Mudo", "Silenciar o microfone");
+  const btnAtender = botao("chamada-atender", "fone", "Atender", "Atender a chamada");
+  const btnRecusar = botao("chamada-recusar", "fone", "Recusar", "Recusar a chamada");
+  const btnMudo = botao("chamada-mudo", "mic", "Mudo", "Silenciar o microfone");
   btnMudo.setAttribute("aria-pressed", "false");
-  const btnSaida = botao("chamada-saida", "🔊 Som", "Trocar a saída de áudio");
+  const btnSaida = botao("chamada-saida", "som", "Som", "Trocar a saída de áudio");
   btnSaida.hidden = true;
-  const btnEncerrar = botao("chamada-encerrar", "📞 Encerrar", "Encerrar a chamada");
+  const btnEncerrar = botao("chamada-encerrar", "fone", "Encerrar", "Encerrar a chamada");
+  /* barras de voz (reagem ao áudio real) */
+  const vozEl = el("div", "chamada-voz");
+  vozEl.setAttribute("aria-hidden", "true");
+  const barrasVoz = [];
+  for (let i = 0; i < 17; i++) {
+    const barra = el("span");
+    barrasVoz.push(barra);
+    vozEl.appendChild(barra);
+  }
   const audioRemoto = el("audio", "chamada-audio-remoto");
   audioRemoto.autoplay = true;
   audioRemoto.setAttribute("playsinline", "");
   conteudo.appendChild(avatar);
   conteudo.appendChild(nomeEl);
   conteudo.appendChild(statusEl);
+  conteudo.appendChild(vozEl);
   conteudo.appendChild(tempoEl);
   conteudo.appendChild(notaEl);
   conteudo.appendChild(botoes);
@@ -455,22 +482,35 @@
     }
     return Math.min(1, Math.sqrt(soma / dados.length) * 3.2);
   }
+  let vozSuave = 0;
+  let vozAplicada = -1;
   function desenharOndas(agora) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     const w = canvas.width;
     const h = canvas.height;
-    const escuro = document.documentElement.dataset.theme === "dark";
     ctx.clearRect(0, 0, w, h);
     const amp = amplitudeVoz();
-    const respiro = 0.35 + 0.2 * Math.sin(agora / 900) + amp * 0.9;
-    const cores = escuro
-      ? ["rgba(247,209,84,0.55)", "rgba(255,248,230,0.35)", "rgba(127,178,229,0.45)"]
-      : ["rgba(245,185,33,0.6)", "rgba(46,90,168,0.4)", "rgba(255,207,63,0.55)"];
+    // barras de voz: sobe rápido, desce suave; sem áudio, respiro leve
+    const alvo = Math.max(amp, 0.08 + 0.05 * Math.sin(agora / 700));
+    vozSuave += (alvo - vozSuave) * (alvo > vozSuave ? 0.55 : 0.14);
+    if (Math.abs(vozSuave - vozAplicada) > 0.02) {
+      vozAplicada = vozSuave;
+      const escalas = barrasVoz.map(function (_, i) { return 0.35 + 0.65 * Math.sin((i / (barrasVoz.length - 1)) * Math.PI); });
+      for (let i = 0; i < barrasVoz.length; i++) {
+        const sy = (0.14 + vozSuave * escalas[i]).toFixed(3);
+        barrasVoz[i].animate(
+          [{ transform: "scaleY(" + sy + ")", opacity: String(0.45 + vozSuave * 0.55) }],
+          { duration: 90, fill: "forwards", easing: "linear" }
+        );
+      }
+    }
+    const respiro = 0.3 + 0.16 * Math.sin(agora / 900) + amp * 0.95;
+    const cores = ["rgba(247,209,84,0.30)", "rgba(255,248,230,0.18)", "rgba(127,178,229,0.26)"];
     for (let camada = 0; camada < 3; camada++) {
       ctx.beginPath();
-      const baseY = h * (0.52 + camada * 0.09);
-      const altura = h * 0.055 * respiro * (1 - camada * 0.22);
+      const baseY = h * (0.7 + camada * 0.055);
+      const altura = h * 0.045 * respiro * (1 - camada * 0.22);
       for (let x = 0; x <= w; x += 6) {
         const y = baseY
           + Math.sin(x / (w * 0.16) + agora / (620 + camada * 180) + camada * 1.7) * altura
@@ -478,33 +518,21 @@
         if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       }
       ctx.strokeStyle = cores[camada];
-      ctx.lineWidth = Math.max(1.5, h * 0.0035);
+      ctx.lineWidth = 1.5;
       ctx.stroke();
     }
-    // anéis pulsando ao redor do avatar (centro alto da tela)
+    // pontinhos de girassol girando devagar ao redor do avatar
     const cx = w / 2;
-    const cy = h * 0.34;
-    for (let anel = 0; anel < 3; anel++) {
-      const fase = ((agora / 2400) + anel / 3) % 1;
-      const raio = (0.09 + fase * 0.22 + amp * 0.03) * Math.min(w, h);
-      ctx.beginPath();
-      ctx.arc(cx, cy, raio, 0, Math.PI * 2);
-      ctx.strokeStyle = escuro
-        ? "rgba(247,209,84," + (0.4 * (1 - fase)).toFixed(3) + ")"
-        : "rgba(245,185,33," + (0.5 * (1 - fase)).toFixed(3) + ")";
-      ctx.lineWidth = Math.max(1.5, h * 0.003);
-      ctx.stroke();
-    }
-    // pontinhos de girassol girando devagar
-    const giro = agora / 14000;
-    for (let i = 0; i < 36; i++) {
-      const ang = giro + (i / 36) * Math.PI * 2;
-      const raio = Math.min(w, h) * (0.2 + 0.02 * Math.sin(agora / 700 + i));
+    const cy = h * 0.21;
+    const giro = agora / 16000;
+    for (let i = 0; i < 24; i++) {
+      const ang = giro + (i / 24) * Math.PI * 2;
+      const raio = Math.min(w, h) * (0.17 + 0.015 * Math.sin(agora / 700 + i));
       const x = cx + Math.cos(ang) * raio;
       const y = cy + Math.sin(ang) * raio * 0.92;
       ctx.beginPath();
-      ctx.arc(x, y, Math.max(1.6, h * 0.004), 0, Math.PI * 2);
-      ctx.fillStyle = escuro ? "rgba(255,207,63,0.75)" : "rgba(214,144,10,0.8)";
+      ctx.arc(x, y, Math.max(1.4, h * 0.0032), 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255,207,63,0.5)";
       ctx.fill();
     }
   }

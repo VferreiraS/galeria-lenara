@@ -197,7 +197,12 @@ test("arquivos: custo zero, sem gravar, sem innerHTML, regras propostas fechadas
   expect(js).toContain("window.GaleriaChamada");
   expect(js).toContain("__galeriaChamadaTest");
   expect(css).toContain("min-height: 44px");
-  expect(css).toContain('html[data-theme="dark"] .chamada-tela');
+  // interface AMOLED único (28/12): preto verdadeiro, sem tema claro
+  expect(css).toContain("linear-gradient(180deg, #020612 0%, #000 46%, #000 100%)");
+  expect(css).not.toContain('html:not([data-theme="dark"]) .chamada-tela');
+  expect(css).toContain(".chamada-voz");
+  expect(js).toContain("iconeSvg");
+  expect(js).toContain("barrasVoz");
   expect(css).toContain("prefers-reduced-motion");
   expect(regras).toContain("match /chamadas/{callId}");
   expect(regras).toContain("match /chamadas/{callId}/candidatos/{candId}");
