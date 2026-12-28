@@ -188,6 +188,7 @@ const PUSH_TEXTOS = {
   photo: "publicou uma foto", text: "publicou um texto", story: "postou um story",
   chat: "mandou uma mensagem", like: "curtiu uma publicação",
   comment: "comentou numa publicação", test: "— teste de notificação ✓",
+  call: "está ligando para você 📞",
 };
 function pushConteudo(event) {
   let d = null;
@@ -204,9 +205,12 @@ function pushConteudo(event) {
 }
 self.addEventListener("push", (event) => {
   const c = pushConteudo(event);
+  const ehChamada = c.tag === "galeria-push-call";
   event.waitUntil(self.registration.showNotification(c.title, {
     body: c.body, tag: c.tag, renotify: true /* mesmo tipo de novo alerta, não substitui em silêncio */,
     icon: "./icons/icon-192.png?v=99",
+    vibrate: ehChamada ? [420, 180, 420, 180, 420] : undefined,
+    requireInteraction: ehChamada,
     data: { url: "./app/" }, // notificationclick revalida o escopo
   }).catch(() => {}));
 });
