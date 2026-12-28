@@ -30,10 +30,11 @@
   const TIMEOUT_MS = 45000; // tocando sem resposta -> sem-resposta
   const EXPIRA_MS = 60000; // chamada recebida mais velha que isso é lixo
   const SERVIDORES_ICE = [
-    { urls: "stun:stun.l.google.com:19302" },
-    { urls: "stun:stun1.l.google.com:19302" },
-    { urls: "stun:stun2.l.google.com:19302" }
+    { urls: "stun:stun.cloudflare.com:3478" },
+    { urls: "stun:stun.l.google.com:19302" }
   ];
+  const TIMEOUT_CONECTANDO_MS = 30000;
+  const MAX_RESTARTS = 3;
   const MSG_REGRAS =
     "A chamada ainda não foi ativada: falta ativar as regras da chamada no Firebase. " +
     "Peça para o Vitor colar o bloco de chamadas nas regras do Firestore (console) e publicar.";
@@ -95,6 +96,10 @@
   let analisador = null;
   let saidasAudio = [];
   let saidaAtual = 0;
+  let wakeLock = null;
+  let restarts = 0;
+  let timerRestart = 0;
+  let ultimoRestartSeq = 0;
 
   /* ---------- DOM (criado via createElement, zero innerHTML) ---------- */
   function el(tag, classe, texto) {
@@ -381,6 +386,11 @@
     try { audioCtx = new AC(); } catch { audioCtx = null; }
     return audioCtx;
   }
+  function destravarAudio() {
+    garantirAudioCtx();
+    const p = audioRemoto.play();
+    if (p && p.catch) p.catch(function () { /* sem src ainda: gesto arma o elemento */ });
+  }
   function tocarNota(freq, atrasoSeg, durSeg, volume) {
     const ctx = garantirAudioCtx();
     if (!ctx) return;
@@ -559,7 +569,9 @@
       if (!remoto) return;
       audioRemoto.srcObject = remoto;
       const p = audioRemoto.play();
-      if (p && p.catch) p.catch(function () { /* toque em Atender/Encerrar destrava */ });
+      if (p && p.catch) p.catch(function () {
+        statusEl.textContent = "Toque na tela para ouvir 🌻";
+      });
       try {
         const ctx = garantirAudioCtx();
         if (ctx && ctx.createMediaStreamSource) {
@@ -573,25 +585,40 @@
     const aoConectar = function () {
       if (minhaSessao !== sessao) return;
       if (estadoAtual === "conectando") {
+        if (timerTimeout) clearTimeout(timerTimeout);
+        timerTimeout = 0;
         definirEstado(transicao(estadoAtual, "conectou"), "Em chamada 🌻");
         iniciarRelogio();
+        pedirWakeLock();
       }
     };
     conexao.onconnectionstatechange = function () {
       if (minhaSessao !== sessao) return;
       const s = conexao.connectionState;
-      if (s === "connected") aoConectar();
-      else if (s === "failed") {
-        encerrarLocal("erro",
-          "Não conectou desta vez. Sem servidor TURN (custo zero), algumas redes de operadora " +
-          "bloqueiam a ligação direta — tentem no Wi-Fi ou troquem de rede e liguem de novo.");
-      } else if (s === "disconnected" && estadoAtual === "em-chamada") {
-        statusEl.textContent = "Conexão fraca… tentando voltar 🌻";
+      if (s === "connected") {
+        if (timerRestart) { clearTimeout(timerRestart); timerRestart = 0; }
+        aoConectar();
+        if (estadoAtual === "em-chamada" && !mudo) statusEl.textContent = "Em chamada 🌻";
+      } else if (s === "failed") {
+        if (!tentarRestart(minhaSessao, id, t)) falhaConexao(id, t);
+      } else if (s === "disconnected"
+          && (estadoAtual === "em-chamada" || estadoAtual === "conectando")) {
+        statusEl.textContent = "Conexão fraca… reconectando 🌻";
+        if (timerRestart) clearTimeout(timerRestart);
+        timerRestart = setTimeout(function () {
+          if (minhaSessao !== sessao || !pc) return;
+          if (pc.connectionState !== "connected" && !tentarRestart(minhaSessao, id, t)) {
+            falhaConexao(id, t);
+          }
+        }, 5000);
       }
     };
     conexao.oniceconnectionstatechange = function () {
+      if (minhaSessao !== sessao) return;
       const s = conexao.iceConnectionState;
-      if (s === "connected" || s === "completed") aoConectar();
+      if ((s === "connected" || s === "completed") && estadoAtual === "conectando") {
+        statusEl.textContent = "Rede ok, abrindo o áudio… 🌻";
+      }
     };
     return conexao;
   }
@@ -603,6 +630,72 @@
       saidasAudio = disp.filter(function (d) { return d.kind === "audiooutput" && d.deviceId; });
       btnSaida.hidden = saidasAudio.length < 2;
     }).catch(function () { btnSaida.hidden = true; });
+  }
+  function falhaConexao(id, t) {
+    const callId = chamada ? chamada.id : null;
+    if (t && callId) {
+      t.atualizar(callId, { estado: "encerrada", atualizadaEm: Date.now() }).catch(function () {});
+      apagarDocDepois(t, callId, 1000);
+    }
+    encerrarLocal("erro",
+      "Não conectou desta vez. Sem servidor TURN (custo zero), algumas redes de operadora " +
+      "bloqueiam a ligação direta — tentem no Wi-Fi ou troquem de rede e liguem de novo.");
+  }
+  function tentarRestart(minhaSessao, id, t) {
+    // Só quem ligou reinicia o ICE (evita os dois renegociando juntos).
+    if (!pc || !chamada || chamada.direcao !== "saida") return false;
+    if (estadoAtual !== "em-chamada" && estadoAtual !== "conectando") return false;
+    if (restarts >= MAX_RESTARTS) return false;
+    restarts++;
+    statusEl.textContent = "Reconectando… tentativa " + restarts + " de " + MAX_RESTARTS + " 🌻";
+    const callId = chamada.id;
+    (async function () {
+      try {
+        if (typeof pc.restartIce === "function") pc.restartIce();
+        const oferta = await pc.createOffer({ iceRestart: true });
+        await pc.setLocalDescription(oferta);
+        if (minhaSessao !== sessao) return;
+        await t.atualizar(callId, {
+          restart: { seq: restarts, offer: { type: oferta.type, sdp: oferta.sdp } },
+          atualizadaEm: Date.now()
+        });
+      } catch (e) {
+        // Regras antigas no console não aceitam o campo restart: sem
+        // fingir reconexão, encerra com a explicação honesta.
+        if (minhaSessao === sessao) falhaConexao(id, t);
+      }
+    })();
+    return true;
+  }
+  async function responderRestart(doc, id, t) {
+    if (!pc || !doc.restart || !doc.restart.offer) return;
+    const seq = Number(doc.restart.seq) || 0;
+    if (seq <= ultimoRestartSeq) return;
+    ultimoRestartSeq = seq;
+    statusEl.textContent = "Reconectando… 🌻";
+    try {
+      await pc.setRemoteDescription({ type: "offer", sdp: doc.restart.offer.sdp });
+      remotoPronto = true;
+      aplicarCandidatosPendentes();
+      const resposta = await pc.createAnswer();
+      await pc.setLocalDescription(resposta);
+      await t.atualizar(chamada.id, {
+        restartAnswer: { seq: seq, answer: { type: resposta.type, sdp: resposta.sdp } },
+        atualizadaEm: Date.now()
+      });
+    } catch (e) { /* quem ligou tenta de novo ou encerra com aviso */ }
+  }
+  function armarTimeoutConectando(minhaSessao, id, t) {
+    if (timerTimeout) clearTimeout(timerTimeout);
+    timerTimeout = setTimeout(function () {
+      if (minhaSessao !== sessao || estadoAtual !== "conectando") return;
+      if (!tentarRestart(minhaSessao, id, t)) {
+        falhaConexao(id, t);
+      } else {
+        // restart em andamento: nova janela para conectar
+        armarTimeoutConectando(minhaSessao, id, t);
+      }
+    }, TIMEOUT_CONECTANDO_MS);
   }
   function ouvirCandidatos(t, id) {
     const unsub = t.ouvirCandidatos(chamada.id, function (cand) {
@@ -624,6 +717,12 @@
     candidatosPendentes = [];
     fila.forEach(function (init) { pc.addIceCandidate(init).catch(function () {}); });
   }
+  function pedirWakeLock() {
+    if (!navigator.wakeLock || typeof navigator.wakeLock.request !== "function") return;
+    navigator.wakeLock.request("screen").then(function (lock) {
+      wakeLock = lock;
+    }).catch(function () { /* sem wake lock: tela pode apagar */ });
+  }
   function iniciarRelogio() {
     if (timerTempo) return;
     inicioConversa = Date.now();
@@ -640,6 +739,11 @@
   /* ---------- limpeza ---------- */
   function limparRecursos() {
     pararToque();
+    if (timerRestart) clearTimeout(timerRestart);
+    timerRestart = 0;
+    restarts = 0;
+    ultimoRestartSeq = 0;
+    if (wakeLock) { try { wakeLock.release(); } catch { /* já solto */ } wakeLock = null; }
     if (timerTimeout) clearTimeout(timerTimeout);
     if (timerTempo) clearInterval(timerTempo);
     timerTimeout = 0;
@@ -716,6 +820,7 @@
     if (timerFechar) clearTimeout(timerFechar);
     sessao++;
     const minhaSessao = sessao;
+    destravarAudio();
     definirEstado(transicao(estadoAtual, "ligar"), "Chamando " + id.outroNome + "… tocando 🌻");
     mostrarTela(id.outroNome, statusEl.textContent);
     focarPrincipal();
@@ -723,6 +828,8 @@
     try {
       streamLocal = await obterMidia();
       if (minhaSessao !== sessao) { pararStreamSolto(); return false; }
+      aplicarMudo();
+      vigiarMicrofone(minhaSessao);
       pc = criarPc(minhaSessao, id, t);
       streamLocal.getTracks().forEach(function (track) { pc.addTrack(track, streamLocal); });
       const oferta = await pc.createOffer();
@@ -739,6 +846,9 @@
       });
       if (minhaSessao !== sessao) { apagarDocDepois(t, callId, 0); return false; }
       chamada = { id: callId, direcao: "saida" };
+      if (typeof window.GaleriaPushAvisar === "function") {
+        try { window.GaleriaPushAvisar("call"); } catch { /* push é extra */ }
+      }
       regrasPendentes = false;
       aviso.hidden = true;
       atualizarRotuloBotao();
@@ -795,10 +905,22 @@
       }
       return;
     }
+    if (doc.restartAnswer && doc.restartAnswer.answer && pc
+        && (estadoAtual === "conectando" || estadoAtual === "em-chamada")) {
+      const seq = Number(doc.restartAnswer.seq) || 0;
+      if (seq > ultimoRestartSeq) {
+        ultimoRestartSeq = seq;
+        try {
+          await pc.setRemoteDescription({ type: "answer", sdp: doc.restartAnswer.answer.sdp });
+          remotoPronto = true;
+          aplicarCandidatosPendentes();
+        } catch (e) { /* próxima tentativa ou timeout */ }
+      }
+      return;
+    }
     if (doc.estado === "aceita" && doc.answer && estadoAtual === "chamando" && pc) {
       pararToque();
-      if (timerTimeout) clearTimeout(timerTimeout);
-      timerTimeout = 0;
+      armarTimeoutConectando(sessao, id, t);
       definirEstado(transicao(estadoAtual, "aceita"), "Conectando com " + id.outroNome + "… 🌻");
       try {
         await pc.setRemoteDescription({ type: doc.answer.type, sdp: doc.answer.sdp });
@@ -838,9 +960,26 @@
     if (chamada && chamada.id === doc.id) return;
     if (estadoAtual !== "idle" && estadoAtual !== "recusada"
         && estadoAtual !== "sem-resposta" && estadoAtual !== "encerrada" && estadoAtual !== "erro") {
-      // ocupado: recusa a segunda chamada sem derrubar a atual
-      if (t) t.atualizar(doc.id, { estado: "recusada", atualizadaEm: Date.now() }).catch(function () {});
-      return;
+      // Os dois ligaram ao mesmo tempo: desempate determinístico pelo
+      // e-mail menor mantém a própria sala; o maior abandona a sua e
+      // atende a recebida. Sem isso os dois se recusavam.
+      const glare = estadoAtual === "chamando" && chamada && chamada.direcao === "saida";
+      if (glare && id.meuEmail > id.outroEmail) {
+        const minhaId = chamada.id;
+        if (t && minhaId) {
+          t.atualizar(minhaId, { estado: "encerrada", atualizadaEm: Date.now() }).catch(function () {});
+          apagarDocDepois(t, minhaId, 1000);
+        }
+        sessao++;
+        chamada = null;
+        limparRecursos();
+        definirEstado("idle", "");
+        // cai para o toque normal da chamada recebida abaixo
+      } else {
+        // ocupado: recusa a segunda chamada sem derrubar a atual
+        if (t) t.atualizar(doc.id, { estado: "recusada", atualizadaEm: Date.now() }).catch(function () {});
+        return;
+      }
     }
     if (timerFechar) clearTimeout(timerFechar);
     sessao++;
@@ -851,6 +990,19 @@
     focarPrincipal();
     pausarAmbiente();
     iniciarToque(true);
+    // Escuta o doc enquanto toca: se quem ligou desistir, para na hora.
+    if (t) {
+      const unsub = t.ouvirChamada(doc.id, function (d) {
+        if (minhaSessao !== sessao || estadoAtual !== "recebendo") return;
+        if (!d || d.estado === "encerrada" || d.estado === "recusada") {
+          encerrarLocal("idle", "");
+        } else if (d.estado === "aceita") {
+          encerrarLocal("idle", ""); // atendida em outro aparelho
+        }
+      }, function () { /* timeout continua sendo a rede de segurança */ });
+      if (typeof unsub === "function") unsubs.push(unsub);
+    }
+    const restante = Math.max(3000, (Number(doc.criadaEm) || Date.now()) + TIMEOUT_MS - Date.now());
     timerTimeout = setTimeout(function () {
       if (minhaSessao !== sessao || estadoAtual !== "recebendo") return;
       if (t) {
@@ -858,7 +1010,7 @@
         apagarDocDepois(t, doc.id, 2000);
       }
       encerrarLocal(transicao(estadoAtual, "semResposta"), "");
-    }, TIMEOUT_MS);
+    }, restante);
   }
   async function atender() {
     if (estadoAtual !== "recebendo" || !chamada) return false;
@@ -869,13 +1021,15 @@
     const callId = chamada.id;
     const oferta = chamada.offer;
     pararToque();
-    if (timerTimeout) clearTimeout(timerTimeout);
-    timerTimeout = 0;
+    destravarAudio();
+    armarTimeoutConectando(minhaSessao, id, t);
     definirEstado(transicao(estadoAtual, "atender"), "Conectando com " + id.outroNome + "… 🌻");
     focarPrincipal();
     try {
       streamLocal = await obterMidia();
       if (minhaSessao !== sessao) { pararStreamSolto(); return false; }
+      aplicarMudo();
+      vigiarMicrofone(minhaSessao);
       pc = criarPc(minhaSessao, id, t);
       streamLocal.getTracks().forEach(function (track) { pc.addTrack(track, streamLocal); });
       ouvirCandidatos(t, id);
@@ -897,6 +1051,8 @@
             encerrarLocal(transicao(estadoAtual, "encerrada"), "Chamada encerrada 🌻");
             apagarDocDepois(t, callId, 500);
           }
+        } else if (doc.restart) {
+          responderRestart(doc, id, t);
         }
       }, function () { /* erro de sinalização não derruba o áudio já aberto */ });
       if (typeof unsub === "function") unsubs.push(unsub);
@@ -950,6 +1106,23 @@
       eraChamando ? "" : "Chamada encerrada 🌻");
   }
 
+  function aplicarMudo() {
+    if (streamLocal) {
+      streamLocal.getAudioTracks().forEach(function (track) { track.enabled = !mudo; });
+    }
+  }
+  function vigiarMicrofone(minhaSessao) {
+    if (!streamLocal) return;
+    streamLocal.getAudioTracks().forEach(function (track) {
+      track.onended = function () {
+        if (minhaSessao !== sessao) return;
+        if (estadoAtual === "em-chamada" || estadoAtual === "conectando") {
+          statusEl.textContent = "O microfone parou neste aparelho 🎤 Confira a permissão e liguem de novo.";
+        }
+      };
+    });
+  }
+
   /* ---------- eventos da tela ---------- */
   btnAtender.addEventListener("click", function () { atender(); });
   btnRecusar.addEventListener("click", function () { recusar(); });
@@ -976,6 +1149,21 @@
     });
   });
   avisoFechar.addEventListener("click", function () { aviso.hidden = true; });
+  tela.addEventListener("pointerdown", function () {
+    if ((estadoAtual === "conectando" || estadoAtual === "em-chamada")
+        && audioRemoto.srcObject && audioRemoto.paused) {
+      const p = audioRemoto.play();
+      if (p && p.then) p.then(function () {
+        if (estadoAtual === "em-chamada" && !mudo) statusEl.textContent = "Em chamada 🌻";
+      }).catch(function () {});
+    }
+  });
+  // Arma o áudio no primeiro toque em qualquer lugar do app: sem isso
+  // o toque de chamada recebida nasce mudo no iPhone.
+  document.addEventListener("pointerdown", function armar() {
+    garantirAudioCtx();
+    document.removeEventListener("pointerdown", armar);
+  });
   tela.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape") { ev.preventDefault(); encerrar(); return; }
     if (ev.key !== "Tab") return;
