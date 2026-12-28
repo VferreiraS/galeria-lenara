@@ -866,12 +866,20 @@ function activeStories() {
 
 /* ---------------- Renderização ---------------- */
 function timeAgo(ts, date) {
-  const t = ts || (parseDate(date) ? parseDate(date).getTime() : Date.now());
-  const mins = Math.max(0, Math.round((Date.now() - t) / 60000));
-  if (mins < 1) return "agora";
+  /* v100: tempo COMPLETADO (floor), nunca arredondado — antes 31 min
+     já virava "há 1h" e 1h30 virava "há 2h" (print do Vitor 28/12).
+     ts inválido/não-numérico cai na data; futuro (relógio adiantado)
+     mostra "agora", nunca negativo nem "há NaNd". */
+  const bruto = Number(ts);
+  const t = Number.isFinite(bruto) && bruto > 0 ? bruto
+    : (parseDate(date) ? parseDate(date).getTime() : Date.now());
+  const seg = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  if (seg < 60) return "agora";
+  const mins = Math.floor(seg / 60);
   if (mins < 60) return "há " + mins + " min";
-  if (mins < 1440) return "há " + Math.round(mins / 60) + "h";
-  return fmtDate(date) || ("há " + Math.round(mins / 1440) + "d");
+  const horas = Math.floor(mins / 60);
+  if (horas < 24) return "há " + horas + "h";
+  return fmtDate(date) || ("há " + Math.floor(horas / 24) + "d");
 }
 /* v76: curtida tem identidade (autor+alvo); duplicatas antigas contam uma vez. */
 const likesFor = (id) => {
@@ -1464,6 +1472,49 @@ function acrosticoEl(textoAcrostico) {
   });
   return box;
 }
+
+/* --- Leitor de poesia (28/12): voz do aparelho, sem rede/CSP nova.
+   Botão no cartão: Ouvir -> Pausar -> Continuar; trocar de poesia ou
+   sair da home cancela. Voz pt-BR escolhida quando o aparelho tem;
+   texto quebrado em frases (Chrome corta fala longa) e sem emoji. */
+let poesiaVoz = { id: "", estado: "parado", btn: null };
+function poesiaVozParar() {
+  try { if ("speechSynthesis" in window) speechSynthesis.cancel(); } catch (e) {}
+  poesiaVoz.estado = "parado"; poesiaVoz.id = "";
+  if (poesiaVoz.btn) { poesiaVoz.btn.textContent = "🔊 Ouvir a poesia"; poesiaVoz.btn.setAttribute("aria-pressed", "false"); }
+}
+function poesiaVozBotao(itemId, titulo, texto, acrostico) {
+  if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) return null;
+  const btn = document.createElement("button");
+  btn.type = "button"; btn.className = "poesia-ouvir";
+  btn.textContent = "🔊 Ouvir a poesia"; btn.setAttribute("aria-pressed", "false");
+  btn.addEventListener("click", () => {
+    if (poesiaVoz.id === itemId && poesiaVoz.estado === "falando") {
+      speechSynthesis.pause(); poesiaVoz.estado = "pausado";
+      btn.textContent = "▶ Continuar ouvindo"; btn.setAttribute("aria-pressed", "true"); return;
+    }
+    if (poesiaVoz.id === itemId && poesiaVoz.estado === "pausado") {
+      speechSynthesis.resume(); poesiaVoz.estado = "falando";
+      btn.textContent = "⏸ Pausar a leitura"; return;
+    }
+    poesiaVozParar();
+    const limpo = (titulo + ". " + texto + (acrostico ? ". " + acrostico : ""))
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, " ").replace(/\s+/g, " ").trim();
+    const frases = limpo.match(/[^.!?…]+[.!?…]+|[^.!?…]+$/g) || [limpo];
+    const vozPt = (speechSynthesis.getVoices() || []).find((v) => /^pt[-_]BR/i.test(v.lang || ""))
+      || (speechSynthesis.getVoices() || []).find((v) => /^pt/i.test(v.lang || ""));
+    poesiaVoz = { id: itemId, estado: "falando", btn };
+    btn.textContent = "⏸ Pausar a leitura"; btn.setAttribute("aria-pressed", "true");
+    frases.forEach((frase, i) => {
+      const u = new SpeechSynthesisUtterance(frase.trim());
+      u.lang = "pt-BR"; u.rate = 0.95; if (vozPt) u.voice = vozPt;
+      if (i === frases.length - 1) u.onend = () => { if (poesiaVoz.id === itemId) poesiaVozParar(); };
+      u.onerror = () => { if (poesiaVoz.id === itemId) poesiaVozParar(); };
+      speechSynthesis.speak(u);
+    });
+  });
+  return btn;
+}
 let poesiaRenderKey = "";
 function renderPoesia() {
   const card = $("poesiaCard");
@@ -1478,6 +1529,7 @@ function renderPoesia() {
   ].join("|");
   if (key === poesiaRenderKey && card.children.length) { card.hidden = !authorized || view !== "home"; return; }
   poesiaRenderKey = key;
+  if (poesiaVoz.estado !== "parado" && (!lista.length || poesiaVoz.id !== lista[0].item.id)) poesiaVozParar();
   card.hidden = !authorized || view !== "home";
   if (card.hidden) return;
   const arquivoAberto = !!(card.querySelector(".poesia-arquivo") && card.querySelector(".poesia-arquivo").open);
@@ -1511,6 +1563,8 @@ function renderPoesia() {
   card.append(kicker, titulo, meta, texto);
   if (p.acrostico) card.appendChild(acrosticoEl(p.acrostico));
   card.appendChild(assinatura);
+  const ouvir = poesiaVozBotao(atual.item.id, p.titulo, p.texto, p.acrostico);
+  if (ouvir) card.appendChild(ouvir);
   if (p.credito) {
     const credito = document.createElement("p"); credito.className = "poesia-credito";
     credito.textContent = "🎨 " + p.credito;
@@ -1556,7 +1610,7 @@ function feedIndex() {
     if (i.type === "like") push(likes, i.targetId, i.id + i.author + (syncBlocked(i) ? "!" : ""));
     else if (i.type === "comment") {
       /* v60: vínculo da resposta entra na assinatura: reparentar redesenha mesmo com updatedAt igual */
-      push(comments, i.targetId, i.id + ":" + (i.updatedAt || 0) + ":" + (i.parentId || "") + ":" + (i.replyAuthor || "") + (syncBlocked(i) ? ":!" : ""));
+      push(comments, i.targetId, i.id + ":" + (i.updatedAt || 0) + ":" + (i.parentId || "") + ":" + (i.replyAuthor || "") + ":" + timeAgo(i.createdAt, i.date) + (syncBlocked(i) ? ":!" : "")); /* v100: rótulo entra na assinatura p/ o tick atualizar "há X" do comentário */
       postOf.set(i.id, i.targetId);
     } else if (i.type === "profile") photos.set(i.author, (i.updatedAt || 0) + ":" + (i.dataUrl || i.thumb || "").length);
   }
@@ -2715,8 +2769,9 @@ function showStory() {
   $("storyDelete").hidden = s.author !== profile.role;
   const sl = $("storyLike");
   if (sl) { const liked = !!myLike(s.id); sl.textContent = liked ? "🌻" : "🤍"; sl.setAttribute("aria-pressed", String(liked)); }
-  const mins = Math.max(0, Math.round((Date.now() - (s.createdAt || Date.now())) / 60000));
-  $("storyTime").textContent = mins < 60 ? "há " + mins + " min" : "há " + Math.round(mins / 60) + "h";
+  /* v100: story usa o mesmo timeAgo do feed/comentários (antes tinha
+     fórmula própria: recém-postado mostrava "há 0 min"). */
+  $("storyTime").textContent = timeAgo(s.createdAt, s.date);
   $("storyCaptionView").textContent = s.caption || "";
   const media = $("storyMedia");
   stopStoryMedia();
@@ -4755,7 +4810,7 @@ async function pushDesativar(motivo, token) {
     try { await sub.unsubscribe(); } catch (e) {}
   }
   pushLs(PUSH_DONO, null);
-  if (motivo === "usuario" && papel) pushLs(PUSH_OPTIN + papel, null);
+  if (motivo === "usuario" && papel) pushLs(PUSH_OPTIN + papel, "0"); /* "0" = desligou de propósito; ausência = nunca ativou/perdeu storage */
   pushAtivo = false;
   pushUi();
   return servidorOk;
@@ -4776,7 +4831,7 @@ async function pushAutoCura() {
     pushLs(PUSH_DONO, null);
     pushAtivo = false;
   }
-  if (Notification.permission !== "granted" || pushLs(PUSH_OPTIN + papel) !== "1") { pushAtivo = false; pushUi(); return; }
+  if (Notification.permission !== "granted" || pushLs(PUSH_OPTIN + papel) === "0") { pushAtivo = false; pushUi(); return; } /* permissão concedida sem opt-in (storage limpo/troca de SW): re-inscreve sozinho */
   if (Date.now() - pushCuraEm < 60000) return;
   pushCuraEm = Date.now();
   pushOcupado = true; pushUi();
@@ -4787,7 +4842,7 @@ async function pushAutoCura() {
    (inclusive nos segundos entre abrir o app e a auto-cura confirmar). */
 function pushCobre() {
   return pushAtivo || (!pushUltimoErro && !!profile.role && pushSuporte() === "ok" &&
-    Notification.permission === "granted" && pushLs(PUSH_OPTIN + profile.role) === "1");
+    Notification.permission === "granted" && pushLs(PUSH_OPTIN + profile.role) !== "0");
 }
 function pushUi() {
   const btn = $("prefPushBtn"), st = $("prefPushState"), teste = $("prefPushTestBtn");
@@ -6226,6 +6281,11 @@ function setupPullRefresh() {
     applyRemote, applyRemoteBatch, onStatus: syncStatus, onAuth,
   });
   setInterval(purgeExpiredStories, 60000);
+  /* v100: tick do temporizador — "agora/há X min" não congela com o
+     app aberto (antes só atualizava quando algo disparava render).
+     30s, só visível e dentro do gate; patch por assinatura troca só
+     cabeçalho/ações e preserva rascunho/teclado do comentário. */
+  setInterval(() => { if (!document.hidden && gateEntered) render(); }, 30000);
   registerServiceWorker("../sw.js");
   /* sem perfil/login autorizado, a tela de entrada obrigatória fica */
 })();

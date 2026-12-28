@@ -160,8 +160,7 @@ test("arquivos ceu.js/css existem e respeitam o contrato (sem HTML externo, sem 
   const css = ler("ceu.css");
   expect(js).toContain(CHAVE);
   expect(js).toContain("GaleriaCeu");
-  expect(js).toContain("api.open-meteo.com");
-  expect(js).toContain("latitude=-15.6014");
+  expect(js).not.toContain("open-meteo"); // v99: API de clima removida
   expect(js).toContain("images-api.nasa.gov");
   expect(js).toContain("images-assets.nasa.gov");
   expect(js).not.toMatch(/\.innerHTML\s*=/);
@@ -173,22 +172,21 @@ test("arquivos ceu.js/css existem e respeitam o contrato (sem HTML externo, sem 
   expect(css).toContain('html[data-theme="dark"]');
 });
 
-test("chuva (mock Open-Meteo): estado, canvas atrás, chip da lua e movimento", async ({ page }) => {
+test("céu pela hora local sem API de clima: estado, canvas atrás, chip da lua e movimento", async ({ page }) => {
   const { erros, pedidos } = await abrir(page, {
     clima: payloadClima({ codigo: 61, dia: 1, temp: 24 }),
   });
-  await expect.poll(async () => (await estado(page)).fonte).toBe("rede");
+  await expect.poll(async () => (await estado(page)).fonte).toBe("hora-local");
   const e = await estado(page);
   expect(e.ligado).toBe(true);
-  expect(e.clima).toBe("chuva");
-  expect(e.modo).toBe("chuva");
-  expect(e.codigo).toBe(61);
-  expect(e.dia).toBe(true);
-  expect(e.temperatura).toBe(24);
+  expect(e.clima).toBe("limpo");
+  expect(e.modo).toMatch(/^(limpo|por-do-sol|noite)$/);
+  expect(e.codigo).toBeNull();
+  expect(e.temperatura).toBeNull();
   expect(e.lua.fase).toMatch(/^(nova|crescente|cheia|minguante)$/);
   expect(e.lua.iluminada).toBeGreaterThanOrEqual(0);
   expect(e.lua.iluminada).toBeLessThanOrEqual(100);
-  expect(pedidos.some((u) => u.startsWith("https://api.open-meteo.com/"))).toBe(true);
+  expect(pedidos.some((u) => u.includes("open-meteo"))).toBe(false);
   expect(await page.evaluate((k) => localStorage.getItem(k), CHAVE)).toBeNull(); // ausente = ligado
 
   await expect.poll(() => visiveis(page, "#ceuCanvas.ceu-canvas")).toBe(1);
@@ -201,7 +199,7 @@ test("chuva (mock Open-Meteo): estado, canvas atrás, chip da lua e movimento", 
   await destrancarCeu(page);
   await expect.poll(() => visiveis(page, "#ceuLuaChip")).toBe(1);
   await expect(page.locator("#ceuLuaChip .ceu-lua-fase")).toContainText(/Lua (nova|crescente|cheia|minguante) · \d+%/);
-  await expect(page.locator("#ceuLuaChip .ceu-lua-clima")).toContainText("chuva · 24° em Cuiabá");
+  await expect(page.locator("#ceuLuaChip .ceu-lua-clima")).not.toContainText("°");
   const chipToque = await page.locator("#ceuLuaChip").evaluate((el) => getComputedStyle(el).pointerEvents);
   expect(chipToque).toBe("none");
 
@@ -222,30 +220,10 @@ test("chuva (mock Open-Meteo): estado, canvas atrás, chip da lua e movimento", 
     if (atual !== ultimo) mudou = true;
     ultimo = atual;
   }
-  expect(mudou, "pixels mudam entre quadros (chuva animada)").toBe(true);
+  expect(mudou, "pixels mudam entre quadros (céu animado)").toBe(true);
   expect((await estado(page)).rodando).toBe(true);
   expect(erros).toEqual([]);
 });
-
-const MODOS = [
-  { nome: "limpo de dia = raios dourados", clima: { codigo: 0, dia: 1 }, climaEsperado: "limpo", modo: "limpo", dia: true },
-  { nome: "nublado = nuvens derivando", clima: { codigo: 3, dia: 1 }, climaEsperado: "nublado", modo: "nublado", dia: true },
-  { nome: "noite limpa = estrelas cadentes", clima: { codigo: 0, dia: 0 }, climaEsperado: "limpo", modo: "noite", dia: false },
-  { nome: "pôr do sol próximo = gradiente laranja", clima: { codigo: 1, dia: 1, porDoSolEmMin: 10 }, climaEsperado: "nublado", modo: "por-do-sol", dia: true },
-  { nome: "tempestade = chuva forte", clima: { codigo: 95, dia: 1 }, climaEsperado: "tempestade", modo: "chuva", dia: true },
-];
-for (const caso of MODOS) {
-  test(`modo do céu: ${caso.nome}`, async ({ page }) => {
-    const { erros } = await abrir(page, { clima: payloadClima(caso.clima) });
-    await expect.poll(async () => (await estado(page)).modo).toBe(caso.modo);
-    const e = await estado(page);
-    expect(e.clima).toBe(caso.climaEsperado);
-    expect(e.dia).toBe(caso.dia);
-    expect(e.fonte).toBe("rede");
-    await expect.poll(() => visiveis(page, "#ceuCanvas")).toBe(1);
-    expect(erros).toEqual([]);
-  });
-}
 
 test("fallback sem rede: céu pela hora local, arte Van Gogh fica, sem NASA", async ({ page }) => {
   const { erros } = await abrir(page, { clima: "abort", nasa: "abort" });
@@ -261,7 +239,7 @@ test("fallback sem rede: céu pela hora local, arte Van Gogh fica, sem NASA", as
   expect(erros).toEqual([]);
 });
 
-test("cache fresco vence a rede caída: último clima + NASA do cache", async ({ page }) => {
+test("NASA do cache sem rede; céu continua pela hora local", async ({ page }) => {
   const semear = () => {
     localStorage.setItem("galeria-ceu-clima", JSON.stringify({
       ts: Date.now(), codigo: 61, dia: true, temperatura: 23, sunset: null,
@@ -275,11 +253,10 @@ test("cache fresco vence a rede caída: último clima + NASA do cache", async ({
     }));
   };
   const { erros } = await abrir(page, { clima: "abort", nasa: "abort", semear });
-  await expect.poll(async () => (await estado(page)).fonte).toBe("cache");
+  await expect.poll(async () => (await estado(page)).fonte).toBe("hora-local");
   const e = await estado(page);
-  expect(e.clima).toBe("chuva");
-  expect(e.codigo).toBe(61);
-  expect(e.temperatura).toBe(23);
+  expect(e.codigo).toBeNull();
+  expect(e.temperatura).toBeNull();
   await expect.poll(async () => (await estado(page)).nasa.ativo).toBe(true);
   expect((await estado(page)).nasa.credito).toContain("NASA");
   await expect(page.locator("#authGate .ceu-nasa-credito")).toContainText("Nebulosa do cache");
@@ -377,7 +354,7 @@ test("preferência off semeada nasce desligado e não busca rede", async ({ page
   expect(pedidos.some((u) => u.includes("open-meteo.com"))).toBe(false);
   expect(pedidos.some((u) => u.includes("nasa.gov"))).toBe(false);
   await page.evaluate(() => window.GaleriaCeu.definir(true));
-  await expect.poll(async () => (await estado(page)).fonte).toBe("rede");
+  await expect.poll(async () => (await estado(page)).fonte).toBe("hora-local");
   await expect.poll(() => visiveis(page, "#ceuCanvas")).toBe(1);
   expect(erros).toEqual([]);
 });
@@ -387,7 +364,7 @@ test("reduced-motion: quadro parado, sem crossfade, chip legível", async ({ pag
     clima: payloadClima({ codigo: 61, dia: 1 }),
     reducedMotion: true,
   });
-  await expect.poll(async () => (await estado(page)).fonte).toBe("rede");
+  await expect.poll(async () => (await estado(page)).fonte).toBe("hora-local");
   const e = await estado(page);
   expect(e.reduzido).toBe(true);
   expect(e.rodando).toBe(false);

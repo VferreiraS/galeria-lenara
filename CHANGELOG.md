@@ -1,4 +1,27 @@
 # CHANGELOG — Galeria Lenara
+## v99 (sem bump, ordem do Vitor) — Temporizador + sem APIs de clima/feriados + notificações + leitor de poesia + zoom leve (28/12/2026)
+Print do Vitor: comentário com "há 1h" errado. Causa: timeAgo
+arredondava (Math.round em cascata) — 31 min já virava "há 1h" e
+1h30 virava "há 2h". Agora tempo completado (floor): 31 min =
+"há 31 min", 1h30 = "há 1h", 23h59 = "há 23h". Story usa o mesmo
+timeAgo (antes "há 0 min" recém-postado). Rótulo não congela mais:
+tick de 30s re-renderiza (visível + gate) e assinatura do comentário
+inclui o rótulo. ts inválido não vira mais "há NaNd". Spec nova
+v100-temporizador. Clima: Open-Meteo removida, céu só pela hora
+local + lua local; NASA fica. Feriados: BrasilAPI removida, tabela
+local + computus da Páscoa, zero rede. CSP encolheu nos 2 domínios.
+Notificações: servidor /api/push ao vivo responde 200 com chave
+VAPID pública (existência conferida, valor não exposto); causas
+corrigidas no cliente/SW: renotify false substituía aviso do mesmo
+tipo em silêncio (agora true) e auto-cura exigia opt-in salvo —
+permissão concedida com storage limpo nunca re-inscrevia (agora
+re-inscreve; desligar de propósito grava "0" e é respeitado).
+Leitor de poesia: não existia TTS; botão Ouvir/Pausar/Continuar no
+cartão, voz pt-BR do aparelho, frases em pedaços, sem emoji,
+cancela ao trocar de poesia. Zoom um pouquinho menor no celular
+(topbar/poesia/grid), alvos de 44px mantidos. Sem bump: aparelho
+pode segurar arquivo antigo do cache até o SW atualizar/recarregar.
+AMOLED/CSP/só casal intactos.
 ## v99 — Ferramentas novas auditando (28/12/2026, Demanda nº 4)
 Ordem Vitor: "Usar todas as novas ferramentas na Galeria" — ECC
 revisando, REA auditando, Playwright+Biome provando qualidade;

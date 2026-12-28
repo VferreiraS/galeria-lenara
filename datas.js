@@ -1,11 +1,8 @@
-/* datas.js — Frente 2 v95: feriados (BrasilAPI sem chave) + virada.
+/* datas.js — Frente 2 v95: feriados LOCAIS (tabela nacional embutida) + virada.
    Cartão discreto no feed, logo após #poesiaCard, sem cobrir nada.
-   Fonte: https://brasilapi.com.br/api/feriados/v1/<ano> (ano atual +
-   próximo), cache localStorage de 30 dias; se a API cair/offline,
-   fallback embutido calculado localmente (fixos nacionais + móveis
-   pelo computus da Páscoa). Zero HTML montado com dado externo: tudo via
-   textContent. CSP necessária na integração:
-   connect-src ... https://brasilapi.com.br
+   v99 sem bump (ordem Vitor 28/12): API pública de feriados REMOVIDA;
+   só cálculo local (fixos nacionais + móveis pelo computus da Páscoa),
+   zero rede. Zero HTML montado com dado externo: tudo via textContent.
    API: window.GaleriaDatas = { estado, proximoFeriado, destruir,
    atualizar, feriadosLocais, pascoa } (os 3 últimos p/ teste/refresh).
    Data do casal: NÃO há aniversário/namoro cadastrado no app.js
@@ -14,9 +11,6 @@
 (function () {
   if (window.GaleriaDatas) return;
 
-  const CHAVE_CACHE = "galeria-datas-feriados-v1";
-  const TTL_MS = 30 * 24 * 60 * 60 * 1000;
-  const API = "https://brasilapi.com.br/api/feriados/v1/";
   const reduzMovimento = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   let feriados = []; // [{data:"AAAA-MM-DD", nome:"..."}] ordenado
@@ -101,35 +95,6 @@
       .sort(function (x, y) { return x.data < y.data ? -1 : 1; });
   }
 
-  function validar(bruto, ano) {
-    if (!Array.isArray(bruto)) return null;
-    const limpos = [];
-    bruto.forEach(function (item) {
-      if (!item || typeof item.date !== "string" || typeof item.name !== "string") return;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(item.date)) return;
-      if (Number(item.date.slice(0, 4)) !== ano) return;
-      const nome = item.name.trim().slice(0, 80);
-      if (nome) limpos.push({ data: item.date, nome: nome });
-    });
-    return limpos.length >= 8 ? limpos : null;
-  }
-
-  function lerCache() {
-    try {
-      const cru = localStorage.getItem(CHAVE_CACHE);
-      if (!cru) return null;
-      const obj = JSON.parse(cru);
-      if (!obj || typeof obj.salvoEm !== "number" || !obj.anos) return null;
-      return obj;
-    } catch {
-      return null;
-    }
-  }
-  function salvarCache(anos) {
-    try {
-      localStorage.setItem(CHAVE_CACHE, JSON.stringify({ salvoEm: Date.now(), anos: anos }));
-    } catch { /* sem espaço/sem permissão: segue sem cache */ }
-  }
   function juntar(anos) {
     const todos = [];
     Object.keys(anos).forEach(function (ano) {
@@ -146,69 +111,14 @@
       .sort(function (x, y) { return x.data < y.data ? -1 : x.data > y.data ? 1 : 0; });
   }
 
-  function buscarAno(ano) {
-    /* v99: prazo de 8s (padrão ceu.js/gifs.js); sem resposta, o
-       allSettled de carregar() cai no fallback local de feriados. */
-    const controle = typeof AbortController === "function" ? new AbortController() : null;
-    const timer = controle ? setTimeout(() => controle.abort(), 8000) : 0;
-    const opcoes = { headers: { Accept: "application/json" } };
-    if (controle) opcoes.signal = controle.signal;
-    return fetch(API + ano, opcoes)
-      .then(function (r) { if (timer) clearTimeout(timer); return r; },
-        function (e) { if (timer) clearTimeout(timer); throw e; })
-      .then(function (r) {
-        if (!r.ok) throw new Error("http " + r.status);
-        return r.json();
-      })
-      .then(function (json) {
-        const limpos = validar(json, ano);
-        if (!limpos) throw new Error("formato inesperado");
-        return limpos;
-      });
-  }
-
   function carregar() {
+    /* Só tabela local embutida: ano atual + próximo, sem rede/cache. */
     const ano = agora().getFullYear();
-    const anosAlvo = [ano, ano + 1];
-    const cache = lerCache();
-    const fresco = cache && Date.now() - cache.salvoEm < TTL_MS &&
-      anosAlvo.every(function (a) { return Array.isArray(cache.anos[a]); });
-    if (fresco) {
-      feriados = juntar(cache.anos);
-      fonte = "cache";
-      carregado = true;
-      renderizar();
-      return Promise.resolve();
-    }
-    return Promise.allSettled(anosAlvo.map(buscarAno)).then(function (resultados) {
-      if (destruido) return;
-      const anos = {};
-      let algum = false;
-      resultados.forEach(function (r, idx) {
-        if (r.status === "fulfilled") {
-          anos[anosAlvo[idx]] = r.value;
-          algum = true;
-        }
-      });
-      if (algum) {
-        anosAlvo.forEach(function (a) {
-          if (!anos[a]) anos[a] = feriadosLocais(a);
-        });
-        feriados = juntar(anos);
-        fonte = "api";
-        salvarCache(anos);
-      } else if (cache && anosAlvo.some(function (a) { return Array.isArray(cache.anos[a]); })) {
-        feriados = juntar(cache.anos);
-        fonte = "cache-vencido";
-      } else {
-        const locais = {};
-        anosAlvo.forEach(function (a) { locais[a] = feriadosLocais(a); });
-        feriados = juntar(locais);
-        fonte = "local";
-      }
-      carregado = true;
-      renderizar();
-    });
+    feriados = juntar({ a: feriadosLocais(ano), b: feriadosLocais(ano + 1) });
+    fonte = "local";
+    carregado = true;
+    renderizar();
+    return Promise.resolve();
   }
 
   function proximoFeriado(ref) {
@@ -230,7 +140,13 @@
   function proximos(ref, quantos) {
     const base = ref ? new Date(ref) : agora();
     const hoje = iso(base);
-    return feriados
+    const coberto = feriados.some(function (f) {
+      return Number(f.data.slice(0, 4)) === base.getFullYear();
+    });
+    const lista = coberto
+      ? feriados
+      : juntar({ a: feriadosLocais(base.getFullYear()), b: feriadosLocais(base.getFullYear() + 1) });
+    return lista
       .filter(function (f) { return f.data >= hoje; })
       .slice(0, quantos)
       .map(function (f) {

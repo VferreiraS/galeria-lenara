@@ -690,7 +690,7 @@ test("SW push: texto de tabela fixa, tag por tipo, url no escopo; payload ruim �
     title: "Vitor & Lenara 🌻",
     body: "Lenara publicou uma foto 🌻",
     tag: "galeria-push-photo",
-    renotify: false,
+    renotify: true, // 28/12: mesmo tipo alerta de novo
     data: { url: "./app/" },
   });
   expect(sw.mostradas[0].icon).toMatch(/^\.\/icons\/icon-192\.png\?v=\d+$/);

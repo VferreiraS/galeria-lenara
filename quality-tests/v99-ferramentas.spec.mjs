@@ -35,15 +35,14 @@ test("chamada: verificarSessao só encerra chamada ativa, não o estado erro", (
   expect(js).not.toContain('estadoAtual !== "idle" && !identidadeTeste');
 });
 
-test("timeout no cliente: Cupido 20s e feriados 8s com AbortController", () => {
+test("timeout no cliente: Cupido 20s; feriados locais sem rede", () => {
   const ia = ler("ia.js");
   expect(ia).toContain("new AbortController()");
   expect(ia).toContain("controle.abort(); }, 20000)");
   expect(ia).toContain("opcoes.signal = controle.signal");
-  const datas = ler("datas.js");
-  expect(datas).toContain("new AbortController()");
-  expect(datas).toContain("controle.abort(), 8000)");
-  expect(datas).toContain("opcoes.signal = controle.signal");
+  const datas = ler("datas.js"); // API de feriados removida 28/12
+  expect(datas).not.toContain("fetch(");
+  expect(datas).not.toContain("brasilapi");
 });
 
 test("internos fora do deploy: .vercelignore cobre qualidade e docs", () => {

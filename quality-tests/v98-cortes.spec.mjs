@@ -27,7 +27,7 @@ async function abrir(page, rota = "/app/") {
 
 test("bump v99 consistente", () => {
   for (const f of ["index.html", "app/index.html", "sw.js", "manifest.webmanifest", "firebase-sync.js", "app.js"])
-    expect(ler(f), f).not.toContain("?v=97");
+    expect(ler(f), f).not.toContain("?v=98");
   expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v99"');
   expect(ler("app/index.html").split("versão v99").length - 1).toBe(2);
   expect(ler("app/index.html")).not.toMatch(/versão v(?!99)\d+/);

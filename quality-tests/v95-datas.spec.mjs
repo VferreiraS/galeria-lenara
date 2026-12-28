@@ -97,21 +97,18 @@ async function abrir(page, { brasilApi = "mock", escuro = false, reducedMotion =
 
 const estado = (page) => page.evaluate(() => window.GaleriaDatas.estado());
 
-test("mock BrasilAPI: cartão após poesia, contagem de dias e virada", async ({ page }) => {
+test("feriados locais sem API: cartão após poesia, contagem de dias e virada", async ({ page }) => {
   const { erros, pedidosApi } = await abrir(page);
   const ano = new Date().getFullYear();
-  expect(pedidosApi.sort()).toEqual([
-    `https://brasilapi.com.br/api/feriados/v1/${ano}`,
-    `https://brasilapi.com.br/api/feriados/v1/${ano + 1}`
-  ]);
+  expect(pedidosApi).toEqual([]); // v99: API de feriados removida
   // 26/12 do ano corrente -> próximo feriado e virada em 01/01 (6 dias).
   await page.evaluate((a) => window.GaleriaDatas.atualizar(`${a}-12-26T12:00:00`), ano);
   const e = await estado(page);
-  expect(e.fonte).toBe("api");
+  expect(e.fonte).toBe("local");
   expect(e.casal).toBeNull();
   expect(e.proximo).toEqual({ nome: "Confraternização Universal", data: `${ano + 1}-01-01`, dias: 6 });
   expect(e.virada).toEqual({ data: `${ano + 1}-01-01`, dias: 6, ano: ano + 1 });
-  expect(await page.evaluate(() => !!localStorage.getItem("galeria-datas-feriados-v1"))).toBe(true);
+  expect(await page.evaluate(() => !!localStorage.getItem("galeria-datas-feriados-v1"))).toBe(false);
 
   const cartao = page.locator("#datasCard.datas-card");
   await expect(cartao).toBeVisible();
@@ -160,7 +157,7 @@ test("offline: fallback local com computus (Páscoa 2027 = 28/03)", async ({ pag
   expect(erros).toEqual([]);
 });
 
-test("cache fresco de 30 dias evita nova chamada à API", async ({ page }) => {
+test("cache antigo ignorado: feriados sempre locais, sem chamada", async ({ page }) => {
   const ano = new Date().getFullYear();
   await page.addInitScript((anos) => {
     localStorage.setItem("galeria-datas-feriados-v1",
@@ -171,7 +168,7 @@ test("cache fresco de 30 dias evita nova chamada à API", async ({ page }) => {
   });
   const { pedidosApi } = await abrir(page, { brasilApi: "abort" });
   expect(pedidosApi).toEqual([]);
-  expect((await estado(page)).fonte).toBe("cache");
+  expect((await estado(page)).fonte).toBe("local");
   await expect(page.locator("#datasCard")).toBeVisible();
 });
 
@@ -189,13 +186,13 @@ test("reduced-motion + tema escuro: sem pulso, número direto, destruir limpa", 
   expect((await estado(page)).destruido).toBe(true);
 });
 
-test("estático: sem innerHTML/inline, API e CSP documentados", () => {
+test("estático: sem innerHTML/inline e sem API de feriados", () => {
   const js = ler("datas.js");
   const css = ler("datas.css");
   expect(js).not.toMatch(/\.innerHTML/);
   expect(js).not.toMatch(/\.style\s*[.=]/);
-  expect(js).toContain("https://brasilapi.com.br/api/feriados/v1/");
-  expect(js).toContain("connect-src");
+  expect(js).not.toContain("brasilapi");
+  expect(js).not.toContain("fetch(");
   expect(css).toContain("prefers-reduced-motion");
   expect(css).toContain('html[data-theme="dark"]');
 });

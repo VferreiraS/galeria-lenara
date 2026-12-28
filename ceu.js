@@ -1,10 +1,10 @@
 /*
  * ceu.js — Galeria Lenara, céu real de Cuiabá/Várzea Grande (v95)
  * Frente 1 dos 20 agentes. Custo zero, sem chave/conta nova:
- *  - Open-Meteo (sem chave): clima atual influencia a animação de
- *    fundo — chuva = gotas caindo, nublado = nuvens derivando,
- *    limpo de dia = raios/brilho dourado, pôr do sol = gradiente
- *    animado laranja, noite = estrelas cadentes ocasionais.
+ *  - Céu pela HORA LOCAL (v99 sem bump, ordem Vitor 28/12: API
+ *    pública de clima REMOVIDA): limpo de dia = raios/brilho
+ *    dourado, pôr do sol = gradiente animado laranja, noite =
+ *    estrelas cadentes. Sem temperatura/previsão de terceiro.
  *  - Fase da lua calculada localmente (sinódica 29,530588853 d,
  *    referência lua nova 2000-01-06 18:14 UTC): chip discreto com
  *    a lua desenhada em canvas (sombra da fase) + nome + % iluminada.
@@ -17,13 +17,12 @@
  * crédito também pointer-events none). Movimento contínuo (ordem:
  * nada estático), ~30fps, DPR ≤ 1,25, pausa com aba oculta,
  * reduced-motion = quadro parado sem crossfade.
- * Cache: clima 30 min e NASA 1 dia em localStorage; fallback
- * offline = último clima ou céu pela hora local.
+ * Cache: só NASA 1 dia em localStorage; céu é cálculo local.
  * Interruptor "Céu real 🌦️" em Configurações > Tema
  * (#cfgAppearance), ligado por padrão, preferência
  * localStorage["galeria-ceu"] = "on" | "off".
- * CSP (montagem adiciona): connect-src https://api.open-meteo.com
- * https://images-api.nasa.gov; img-src https://images-assets.nasa.gov.
+ * CSP: connect-src https://images-api.nasa.gov;
+ * img-src https://images-assets.nasa.gov.
  * ZERO escrita de HTML com dado externo (só textContent/
  * createElement), sem estilo inline — CSP forte intacta.
  * API: window.GaleriaCeu = { ligado, definir, estado, destruir,
@@ -37,14 +36,10 @@
   if (window.GaleriaCeu || window.__galeriaFramed) return;
 
   const CHAVE = "galeria-ceu";
-  const CHAVE_CLIMA = "galeria-ceu-clima";
   const CHAVE_NASA = "galeria-ceu-nasa";
-  const URL_CLIMA =
-    "https://api.open-meteo.com/v1/forecast?latitude=-15.6014&longitude=-56.0979" +
     "&current=temperature_2m,weather_code,is_day&daily=sunrise,sunset&timezone=America%2FCuiaba";
   const URL_NASA = "https://images-api.nasa.gov/search?q=nebula%20galaxy&media_type=image&page_size=20";
   const PREFIXO_NASA_IMG = "https://images-assets.nasa.gov/";
-  const CACHE_CLIMA_MS = 30 * 60 * 1000;
   const CACHE_NASA_MS = 24 * 60 * 60 * 1000;
   const QUADRO_MS = 1000 / 30;
   const CROSSFADE_MS = 9000;
@@ -63,12 +58,10 @@
   let largura = 0;
   let altura = 0;
   let timerResize = 0;
-  let timerClima = 0;
   let timerNasa = 0;
   let timerLua = 0;
   /* clima vigente: { clima, codigo, dia, modo, temperatura, fonte } */
   let climaAtual = null;
-  let buscandoClima = false;
   /* nasa vigente: { imagens: [{url, credito, titulo}], indice } */
   let nasaAtual = null;
   let nasaAtiva = false;
@@ -126,17 +119,7 @@
     return { fase, iluminada, idadeDias: Math.round(idade * 10) / 10, fracao };
   }
 
-  /* ---------- clima: código WMO -> categoria + modo de animação ---------- */
-  function categoriaDoCodigo(codigo) {
-    if (codigo === 0) return "limpo";
-    if (codigo === 1 || codigo === 2 || codigo === 3) return "nublado";
-    if (codigo === 45 || codigo === 48) return "neblina";
-    if (codigo >= 71 && codigo <= 77) return "neve";
-    if (codigo >= 95) return "tempestade";
-    if ((codigo >= 51 && codigo <= 67) || (codigo >= 80 && codigo <= 82)) return "chuva";
-    return "nublado";
-  }
-
+  /* ---------- céu pela hora local (sem API de clima) ---------- */
   function modoDoClima(clima, dia, porDoSol) {
     if (clima === "chuva" || clima === "tempestade") return "chuva";
     if (clima === "neve") return "neve";
@@ -145,14 +128,6 @@
     if (!dia) return "noite";
     if (clima === "limpo") return "limpo";
     return "nublado";
-  }
-
-  function pertoDoPorDoSol(sunsetTexto, agoraMs) {
-    if (!sunsetTexto) return false;
-    const porMs = new Date(sunsetTexto).getTime();
-    if (!Number.isFinite(porMs)) return false;
-    const diffMin = (porMs - agoraMs) / 60000;
-    return diffMin <= 45 && diffMin >= -30;
   }
 
   function climaDaHoraLocal() {
@@ -168,20 +143,6 @@
       modo: modoDoClima(clima, dia, porDoSol),
       temperatura: null,
       fonte: "hora-local",
-    };
-  }
-
-  function climaDoCache(cache, fonte) {
-    if (!cache || typeof cache.codigo !== "number") return null;
-    const clima = categoriaDoCodigo(cache.codigo);
-    const dia = cache.dia !== false;
-    return {
-      clima,
-      codigo: cache.codigo,
-      dia,
-      modo: modoDoClima(clima, dia, pertoDoPorDoSol(cache.sunset, Date.now())),
-      temperatura: typeof cache.temperatura === "number" ? cache.temperatura : null,
-      fonte,
     };
   }
 
@@ -203,43 +164,6 @@
     climaAtual = novo;
     atualizarChip();
     if (ligado && reduzido) desenharQuadroParado();
-  }
-
-  function atualizarClima() {
-    if (!ligado || destruido || buscandoClima) return;
-    const cache = lerCache(CHAVE_CLIMA);
-    const fresco = cache && typeof cache.ts === "number" && Date.now() - cache.ts < CACHE_CLIMA_MS;
-    if (fresco) {
-      const doCache = climaDoCache(cache, "cache");
-      if (doCache) aplicarClima(doCache);
-      return;
-    }
-    buscandoClima = true;
-    buscarJson(URL_CLIMA)
-      .then((dados) => {
-        const atual = dados?.current || null;
-        if (!atual || typeof atual.weather_code !== "number") throw new Error("sem clima");
-        const diario = dados.daily || {};
-        const sunset = Array.isArray(diario.sunset) ? diario.sunset[0] : null;
-        const registro = {
-          ts: Date.now(),
-          codigo: atual.weather_code,
-          dia: atual.is_day !== 0,
-          temperatura: typeof atual.temperature_2m === "number" ? atual.temperature_2m : null,
-          sunset: typeof sunset === "string" ? sunset : null,
-        };
-        salvarCache(CHAVE_CLIMA, registro);
-        const daRede = climaDoCache(registro, "rede");
-        if (daRede) aplicarClima(daRede);
-      })
-      .catch(() => {
-        /* offline: último clima conhecido ou céu pela hora local */
-        const doCache = climaDoCache(cache, "cache");
-        aplicarClima(doCache || climaDaHoraLocal());
-      })
-      .finally(() => {
-        buscandoClima = false;
-      });
   }
 
   /* ---------- NASA: foto do universo no fundo do login ---------- */
@@ -419,11 +343,7 @@
   function atualizarChip() {
     const lua = desenharLua();
     chipLua.textContent = "Lua " + lua.fase + " · " + lua.iluminada + "%";
-    let texto = rotuloClima();
-    if (climaAtual && typeof climaAtual.temperatura === "number") {
-      texto += " · " + Math.round(climaAtual.temperatura) + "° em Cuiabá";
-    }
-    chipClima.textContent = texto;
+    chipClima.textContent = rotuloClima();
   }
 
   function montarNasa() {
@@ -793,18 +713,14 @@
   }
 
   function ligarTimers() {
-    if (!timerClima) {
-      timerClima = setInterval(() => {
-        if (!document.hidden) atualizarClima();
-      }, 5 * 60 * 1000);
-    }
-    if (!timerLua) timerLua = setInterval(atualizarChip, 60 * 1000);
+    /* 60s: lua + modo do céu pela hora (dia/pôr do sol/noite) */
+    if (!timerLua) timerLua = setInterval(() => {
+      aplicarClima(climaDaHoraLocal());
+    }, 60 * 1000);
   }
 
   function desligarTimers() {
-    if (timerClima) clearInterval(timerClima);
     if (timerLua) clearInterval(timerLua);
-    timerClima = 0;
     timerLua = 0;
     sincronizarCrossfade();
   }
@@ -820,7 +736,6 @@
       dimensionar();
       atualizarChip();
       if (!climaAtual) aplicarClima(climaDaHoraLocal());
-      atualizarClima();
       atualizarNasa();
       ligarTimers();
       if (reduzido) desenharQuadroParado();
@@ -847,7 +762,7 @@
 
   function aoMudarVisibilidade() {
     sincronizarMotor();
-    if (!document.hidden && ligado) atualizarClima();
+    if (!document.hidden && ligado) aplicarClima(climaDaHoraLocal());
   }
 
   function aoMudarStorage(evento) {
@@ -895,7 +810,6 @@
       dimensionar();
       aplicarClima(climaDaHoraLocal());
       atualizarChip();
-      atualizarClima();
       atualizarNasa();
       ligarTimers();
       if (reduzido) desenharQuadroParado();
