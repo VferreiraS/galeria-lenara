@@ -4673,7 +4673,7 @@ async function notifyPartnerEmail(type) {
 const PUSH_API = "/api/push";
 const PUSH_OPTIN = "galeria-push-optin-";
 const PUSH_DONO = "galeria-push-dono";
-const PUSH_TIPOS = ["photo", "text", "story", "chat", "like", "comment"];
+const PUSH_TIPOS = ["photo", "text", "story", "chat", "like", "comment", "call"];
 let pushAtivo = false, pushOcupado = false, pushUltimoErro = null, pushCuraEm = 0;
 function pushLs(k, v) {
   try {
@@ -4900,6 +4900,7 @@ function pushIniciarUi() {
   }
 }
 /* Mesmos eventos do e-mail. Sem bloquear nada: prazo curto + keepalive. */
+window.GaleriaPushAvisar = function (type) { notifyPartnerPush(type); };
 function notifyPartnerPush(type) {
   try {
     if (!authorized || !gateEntered || !PUSH_TIPOS.includes(type) || navigator.onLine === false) return;
