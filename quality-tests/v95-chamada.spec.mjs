@@ -500,3 +500,18 @@ test("loopback WebRTC em dois contextos com mídia falsa conecta", async ({ base
     await browser.close();
   }
 });
+
+test("conserto ligação: push de chamada, STUN diverso, restart e regras", () => {
+  const chamada = ler("chamada.js");
+  const push = ler("api/push.js");
+  const sw = ler("sw.js");
+  const rules = ler("firestore.rules");
+  expect(chamada).toContain("stun.cloudflare.com");
+  expect(chamada).toContain("restartIce");
+  expect(chamada).toContain("GaleriaPushAvisar");
+  expect(chamada).toContain("TIMEOUT_CONECTANDO_MS");
+  expect(push).toContain('"call"');
+  expect(sw).toContain("está ligando para você");
+  expect(rules).toContain("restartAnswer");
+  expect(rules).toContain("d.estado == 'encerrada' && 'answer' in a");
+});
