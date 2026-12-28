@@ -36,16 +36,16 @@ async function destrancar(page) {
   await page.waitForTimeout(400);
 }
 
-test("bump v97 consistente e buque no precache (v90 atualizado na v90)", () => {
+test("bump v98 consistente e buque no precache (v90 atualizado na v90)", () => {
   for (const f of ["app/index.html", "index.html", "sw.js", "manifest.webmanifest", "app.js", "firebase-sync.js"]) {
     expect(ler(f), f).not.toContain("?v=89");
-    expect(ler(f), f).toMatch(/v97|v=97/);
+    expect(ler(f), f).toMatch(/v98|v=98/);
   }
-  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v97"');
-  expect(ler("sw.js")).toContain("./buque.css?v=97");
-  expect(ler("sw.js")).toContain("./buque.js?v=97");
-  expect(ler("app/index.html")).toContain("versão v97");
-  expect(ler("app/index.html")).toContain("../buque.js?v=97");
+  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v98"');
+  expect(ler("sw.js")).toContain("./buque.css?v=98");
+  expect(ler("sw.js")).toContain("./buque.js?v=98");
+  expect(ler("app/index.html")).toContain("versão v98");
+  expect(ler("app/index.html")).toContain("../buque.js?v=98");
 });
 
 test("ambiente no app todo: canvas fixo, sem bloquear toque, login intacto", async ({ page }) => {

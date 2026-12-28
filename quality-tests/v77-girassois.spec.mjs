@@ -36,12 +36,12 @@ test("sem estrelas: código desenha girassóis, não céu estrelado", () => {
   expect(starlightSrc).toContain("requestPermission");
 });
 
-test("bump v97 consistente (?v=, CACHE, versão visível)", () => {
-  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v97"');
-  expect(ler("app/index.html")).toContain("versão v97");
-  expect(ler("app/index.html")).toContain("starlight.js?v=97");
-  expect(ler("app/index.html")).not.toMatch(/\?v=(?!97)\d+/);
-  expect(ler("sw.js")).not.toMatch(/\?v=(?!97)\d+/);
+test("bump v98 consistente (?v=, CACHE, versão visível)", () => {
+  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v98"');
+  expect(ler("app/index.html")).toContain("versão v98");
+  expect(ler("app/index.html")).toContain("starlight.js?v=98");
+  expect(ler("app/index.html")).not.toMatch(/\?v=(?!98)\d+/);
+  expect(ler("sw.js")).not.toMatch(/\?v=(?!98)\d+/);
 });
 
 test("girassóis presentes: estado e pixels amarelos no canvas", async ({ page }) => {

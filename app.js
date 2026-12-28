@@ -5811,11 +5811,10 @@ function gateLinkNaUrl() {
    identidade do casal + efeito líquido na troca. A escolha fica só
    neste aparelho (localStorage), nada muda no acesso: Google real,
    Entrar v78, outra conta e Plano B seguem os mesmos handlers. */
-const GATE_ESTILOS = ["cheia", "split", "minimal", "glass", "social", "creative"];
+const GATE_ESTILOS = ["cheia", "minimal", "glass"]; /* v98: 6 visuais -> 3 (ordem Vitor); salvo removido migra p/ cheia em gateEstiloSalvo */
 const GATE_ESTILO_NOMES = {
   cheia: "Tela cheia",
-  split: "Dois lados", minimal: "Tela limpa", glass: "Vidro do Jardim",
-  social: "Entrada rápida", creative: "Ateliê",
+  minimal: "Tela limpa", glass: "Vidro do Jardim",
 };
 let gateLiquidOcupado = false;
 let gateLiquidFila = null;
@@ -6786,13 +6785,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (window.GaleriaSync) GaleriaSync.flush();
     snackbar(limpo ? "Nossa música salva 🎧" : "Nossa música removida 🎧");
   });
-  on("igShareBtn", "click", async () => {
-    const text = "Nossa galeria Vitor & Lenara 🌻 (só vocês dois conseguem abrir 🔒)";
-    try {
-      if (navigator.share) await navigator.share({ title: "Vitor & Lenara 🌻", text, url: location.href });
-      else { await navigator.clipboard.writeText(text + " " + location.href); snackbar("Link copiado 🌻"); }
-    } catch (e) {}
-  });
   document.querySelectorAll("[data-cfg]").forEach((b) =>
     b.addEventListener("click", () => cfgAction(b.dataset.cfg)));
   on("cfgSearch", "input", (e) => {
@@ -7651,7 +7643,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=97",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=98",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

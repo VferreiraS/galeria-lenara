@@ -45,16 +45,16 @@ async function pixelsColoridos(page, seletor) {
   }, seletor);
 }
 
-test("bump v97 consistente e animacoes no precache", () => {
+test("bump v98 consistente e animacoes no precache", () => {
   for (const f of ["app/index.html", "index.html", "sw.js", "manifest.webmanifest", "app.js", "firebase-sync.js"]) {
     expect(ler(f), f).not.toContain("?v=91");
-    expect(ler(f), f).toMatch(/v97|v=97/);
+    expect(ler(f), f).toMatch(/v98|v=98/);
   }
-  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v97"');
-  expect(ler("sw.js")).toContain("./animacoes.css?v=97");
-  expect(ler("sw.js")).toContain("./animacoes.js?v=97");
-  expect(ler("app/index.html")).toContain("versão v97");
-  expect(ler("app/index.html")).toContain("../animacoes.js?v=97");
+  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v98"');
+  expect(ler("sw.js")).toContain("./animacoes.css?v=98");
+  expect(ler("sw.js")).toContain("./animacoes.js?v=98");
+  expect(ler("app/index.html")).toContain("versão v98");
+  expect(ler("app/index.html")).toContain("../animacoes.js?v=98");
   /* sem conteúdo de terceiros: nada de vídeo/áudio/título com copyright */
   const fonte = ler("animacoes.js");
   for (const proibido of ["tameimpala", "arcticmonkeys", "One More Hour", "Do I Wanna Know", "diamondart", "worldsinwaveforms", "arpita", "srii_tech", ".innerHTML"]) {

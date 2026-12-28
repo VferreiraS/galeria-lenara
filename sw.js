@@ -1,4 +1,4 @@
-/* Service worker v97 (v97 montagem: poluição visual do app todo + AMOLED único sem tema claro; correção de erros gráficos — login pequeno/paisagem, perfil claro, composer do chat, placeholders, chamada, animações; Demanda nº 1, 27/12; v96: entrada do vídeo @buzzep.ia — arte tela cheia, Google primeiro, Continuar com e-mail, rodapé privacidade/termos, etiqueta Último uso; sem Apple (não é método ativo); v95: APIs+chamada de voz+IA grátis, ordem do Vitor 26/12; v94: Ano Novo com som — fogos/contagem/saudação animados em cada aba + som ambiente Web Audio com interruptor, ordem do Vitor 26/12; v93: sem enfeites de Natal — fora pisca-pisca, árvore, guirlanda, trenó, neve, saudação/cartão e interruptor Natal (ordem do Vitor 26/12); v92: animações mais reais + toque rico, libs GitHub vendorizadas simplex-noise MIT + canvas-confetti ISC; v91: aba só de animações na tela cheia do buquê — 7 efeitos recriados; v90: correções visuais — buquê/neve atrás do conteúdo, post de texto legível claro/escuro, topo sem sobreposição, toast discreto; v89 (v89: canvas ambiente do buquê em tela cheia de verdade — width/height 100%; v88 (v88: buquê de girassóis de pontinhos no app todo + tela cheia Para Lenara; v87: AMOLED — tema escuro e landing em preto puro #000, theme-color #000000 no escuro; v86: versão Natal — pisca-pisca, árvore interativa, guirlanda, trenó, neve leve, cartão Natal brasileiro, interruptor Natal; v85: importação endurecida — papel da sessão, transação, datas exatas, hash; v84: importação por arquivo; v83: poesia futura fora de atividade/configurações; v82: poesias pré-publicadas com listener próprio por id — cartão atualiza sozinho todo dia; v81: logo dourada premium escolhida pelo Vitor — ícones/favicon regenerados; v80: 5 estilos de entrada + efeito líquido; v79: missão 1 dos 20 agentes — Neste dia, skeleton, rolagem nativa, selo/persistência; v78: botão Entrar no gate — app não abre automaticamente; v77: girassóis com parallax do celular no lugar das estrelas; v76: correções missão 20 agentes+navegação real; v75: dois toques curte igual Instagram; v74: login limpo; v73: push real, handlers push/pushsubscriptionchange abaixo; v72: App Check vendor no precache, desligado sem site key; backup cifrado no aparelho; v71 Vercel: vercel.json + escopo dinâmico do "Atualizar app"; v70: vídeo em pedaços pela nuvem; o vídeo em si nunca entra no cache) — landing em / e app em /app/.
+/* Service worker v98 (v98: 3 cortes aprovados — Compartilhar perfil fora, login 6->3 visuais, landing sem capítulos/CTA final; v97 montagem: poluição visual do app todo + AMOLED único sem tema claro; correção de erros gráficos — login pequeno/paisagem, perfil claro, composer do chat, placeholders, chamada, animações; Demanda nº 1, 27/12; v96: entrada do vídeo @buzzep.ia — arte tela cheia, Google primeiro, Continuar com e-mail, rodapé privacidade/termos, etiqueta Último uso; sem Apple (não é método ativo); v95: APIs+chamada de voz+IA grátis, ordem do Vitor 26/12; v94: Ano Novo com som — fogos/contagem/saudação animados em cada aba + som ambiente Web Audio com interruptor, ordem do Vitor 26/12; v93: sem enfeites de Natal — fora pisca-pisca, árvore, guirlanda, trenó, neve, saudação/cartão e interruptor Natal (ordem do Vitor 26/12); v92: animações mais reais + toque rico, libs GitHub vendorizadas simplex-noise MIT + canvas-confetti ISC; v91: aba só de animações na tela cheia do buquê — 7 efeitos recriados; v90: correções visuais — buquê/neve atrás do conteúdo, post de texto legível claro/escuro, topo sem sobreposição, toast discreto; v89 (v89: canvas ambiente do buquê em tela cheia de verdade — width/height 100%; v88 (v88: buquê de girassóis de pontinhos no app todo + tela cheia Para Lenara; v87: AMOLED — tema escuro e landing em preto puro #000, theme-color #000000 no escuro; v86: versão Natal — pisca-pisca, árvore interativa, guirlanda, trenó, neve leve, cartão Natal brasileiro, interruptor Natal; v85: importação endurecida — papel da sessão, transação, datas exatas, hash; v84: importação por arquivo; v83: poesia futura fora de atividade/configurações; v82: poesias pré-publicadas com listener próprio por id — cartão atualiza sozinho todo dia; v81: logo dourada premium escolhida pelo Vitor — ícones/favicon regenerados; v80: 5 estilos de entrada + efeito líquido; v79: missão 1 dos 20 agentes — Neste dia, skeleton, rolagem nativa, selo/persistência; v78: botão Entrar no gate — app não abre automaticamente; v77: girassóis com parallax do celular no lugar das estrelas; v76: correções missão 20 agentes+navegação real; v75: dois toques curte igual Instagram; v74: login limpo; v73: push real, handlers push/pushsubscriptionchange abaixo; v72: App Check vendor no precache, desligado sem site key; backup cifrado no aparelho; v71 Vercel: vercel.json + escopo dinâmico do "Atualizar app"; v70: vídeo em pedaços pela nuvem; o vídeo em si nunca entra no cache) — landing em / e app em /app/.
    - Navegação (HTML): NETWORK-FIRST com limite de 3 s; sem rede usa a cópia
      guardada; sem cópia mostra uma página offline simples (nunca tela branca).
    - JS/CSS/manifest/ícones com "?v=NN": CACHE-FIRST pela URL EXATA (cada
@@ -17,23 +17,23 @@
      chave nova envenenaria o cache-first: uma correção de segurança ficaria
      fora do aparelho até o próximo bump, sem nenhum sinal visível.
    Suba a versão (CACHE e todos os "?v=") a cada publicação. */
-const CACHE = "galeria-lenara-v97";
+const CACHE = "galeria-lenara-v98";
 const ASSETS = [
-  "./", "./index.html", "./landing.css?v=97", "./landing.js?v=97",
+  "./", "./index.html", "./landing.css?v=98", "./landing.js?v=98",
   "./app/", "./app/index.html",
-  "./styles.css?v=97", "./buque.css?v=97", "./animacoes.css?v=97", "./ano-novo.css?v=97", "./app.js?v=97", "./buque.js?v=97", "./animacoes.js?v=97", "./ano-novo.js?v=97", "./starlight.js?v=97",
-  "./ceu.css?v=97", "./datas.css?v=97", "./gifs.css?v=97", "./sentidos.css?v=97", "./chamada.css?v=97", "./ia.css?v=97", "./ceu.js?v=97", "./datas.js?v=97", "./gifs.js?v=97", "./sentidos.js?v=97", "./chamada.js?v=97", "./ia.js?v=97",
-  "./vendor/simplex-noise.js?v=97", "./vendor/canvas-confetti.js?v=97",
-  "./vendor/firebase-app-compat.js?v=97",
-  "./vendor/firebase-app-check-compat.js?v=97",
-  "./vendor/firebase-auth-compat.js?v=97",
-  "./vendor/firebase-firestore-compat.js?v=97",
-  "./camera.js?v=97", "./camera-fx.js?v=97",
-  "./firebase-config.js?v=97", "./firebase-sync.js?v=97",
-  "./manifest.webmanifest?v=97",
-  "./icons/icon-192.png?v=97", "./icons/icon-512.png?v=97",
-  "./icons/icon-maskable-512.png?v=97", "./icons/apple-touch-icon.png?v=97",
-  "./icons/favicon-32.png?v=97", "./icons/favicon.ico?v=97",
+  "./styles.css?v=98", "./buque.css?v=98", "./animacoes.css?v=98", "./ano-novo.css?v=98", "./app.js?v=98", "./buque.js?v=98", "./animacoes.js?v=98", "./ano-novo.js?v=98", "./starlight.js?v=98",
+  "./ceu.css?v=98", "./datas.css?v=98", "./gifs.css?v=98", "./sentidos.css?v=98", "./chamada.css?v=98", "./ia.css?v=98", "./ceu.js?v=98", "./datas.js?v=98", "./gifs.js?v=98", "./sentidos.js?v=98", "./chamada.js?v=98", "./ia.js?v=98",
+  "./vendor/simplex-noise.js?v=98", "./vendor/canvas-confetti.js?v=98",
+  "./vendor/firebase-app-compat.js?v=98",
+  "./vendor/firebase-app-check-compat.js?v=98",
+  "./vendor/firebase-auth-compat.js?v=98",
+  "./vendor/firebase-firestore-compat.js?v=98",
+  "./camera.js?v=98", "./camera-fx.js?v=98",
+  "./firebase-config.js?v=98", "./firebase-sync.js?v=98",
+  "./manifest.webmanifest?v=98",
+  "./icons/icon-192.png?v=98", "./icons/icon-512.png?v=98",
+  "./icons/icon-maskable-512.png?v=98", "./icons/apple-touch-icon.png?v=98",
+  "./icons/favicon-32.png?v=98", "./icons/favicon.ico?v=98",
 ];
 const NAV_TIMEOUT = 3000;
 
@@ -206,7 +206,7 @@ self.addEventListener("push", (event) => {
   const c = pushConteudo(event);
   event.waitUntil(self.registration.showNotification(c.title, {
     body: c.body, tag: c.tag, renotify: false,
-    icon: "./icons/icon-192.png?v=97",
+    icon: "./icons/icon-192.png?v=98",
     data: { url: "./app/" }, // notificationclick revalida o escopo
   }).catch(() => {}));
 });

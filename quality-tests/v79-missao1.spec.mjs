@@ -13,13 +13,13 @@ const html = ler("app/index.html");
 const css = ler("styles.css");
 const vercel = ler("vercel.json");
 
-test("bump v97 consistente em todos os arquivos públicos", () => {
+test("bump v98 consistente em todos os arquivos públicos", () => {
   for (const f of ["app/index.html", "index.html", "sw.js", "manifest.webmanifest", "app.js", "firebase-sync.js"]) {
     expect(ler(f), f).not.toContain("?v=79");
-    expect(ler(f), f).toMatch(/v97|v=97/);
+    expect(ler(f), f).toMatch(/v98|v=98/);
   }
-  expect(ler("sw.js")).toContain("galeria-lenara-v97");
-  expect(html).toContain("versão v97");
+  expect(ler("sw.js")).toContain("galeria-lenara-v98");
+  expect(html).toContain("versão v98");
 });
 
 test("Neste dia: memória do mesmo dia vence; sem foto antiga, nada", async ({ page }) => {
@@ -80,5 +80,5 @@ test("gate segue com Entrar e girassóis (v77/v78 preservados)", async ({ page }
   await page.goto("/app/", { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(700);
   await expect(page.locator("#nesteDia")).toBeHidden();
-  await expect(page.locator("body")).toContainText("versão v97");
+  await expect(page.locator("body")).toContainText("versão v98");
 });

@@ -22,7 +22,7 @@ test("estático: duplicados fora, AMOLED único, landing passo 3", () => {
   const landing = ler("index.html");
   expect(landing).toContain("Entre com seu Google");
   expect(landing).not.toContain("Escolha quem é você");
-  expect(landing.split("Entrar na galeria").length - 1).toBe(3);
+  expect(landing.split("Entrar na galeria").length - 1).toBe(2); // v98: CTA final repetido fora
   // CSP: hash do inline de tema (AMOLED) nos 3 lugares
   const m = html.match(/<script>(try\{var _p=[\s\S]*?)<\/script>/);
   expect(m).toBeTruthy();
@@ -141,7 +141,7 @@ test("perfil/config enxutos no DOM", async ({ page }) => {
     document.getElementById("cfgPanel").hidden = false;
   });
   await expect(page.locator("#igSpotifyBtn")).toHaveText("🎧");
-  await expect(page.locator("#igShareBtn")).toHaveText("Compartilhar");
+  await expect(page.locator("#igShareBtn")).toHaveCount(0); // v98: Compartilhar perfil removido
   await expect(page.locator('[data-cfg="saved"]')).toHaveCount(0);
   await expect(page.locator('[data-cfg="poesia"]')).toHaveCount(0);
   await expect(page.locator("#cfgImportPoesiasDetails")).toHaveCount(1);

@@ -2941,8 +2941,8 @@ body.locked .auth-gate .gate-body .gate-enter-btn:focus-visible {
 }
 @media (prefers-reduced-motion:reduce){.post-media{animation:none}}
 
-/* ===== v80: 5 visuais da entrada + efeito líquido (20 agentes) =====
-   Vídeo 1 (Split/Minimal/Glass/Social/Creative) e vídeo 2 (liquid)
+/* ===== v80: visuais da entrada + efeito líquido (20 agentes) =====
+   Vídeos de referência (v98: ficam Tela cheia/Tela limpa/Vidro)
    recriados com código próprio na identidade girassóis/Van Gogh.
    Seletor discreto no gate, escolha salva no aparelho; o acesso
    (Google real, Entrar v78, outra conta, Plano B) não muda. */
@@ -2990,59 +2990,6 @@ body.locked .auth-gate .gate-style-btn[aria-pressed="true"] {
   background: #f5b921;
   border-color: #8a5a12;
   color: #14264c;
-}
-
-/* 1) Dois lados (Split): arte de um lado, cartão creme do outro */
-body.locked .auth-gate[data-gate-style="split"] .gate-body {
-  padding: 18px;
-  border-radius: 26px;
-  background: #fff8e6;
-  color: #14264c;
-  box-shadow: 0 18px 44px rgba(0, 0, 0, .4);
-}
-body.locked .auth-gate[data-gate-style="split"] .auth-gate-msg { color: #6b3d00; text-shadow: none; }
-body.locked .auth-gate[data-gate-style="split"] .gate-link { color: #7c4d0e; text-shadow: none; }
-body.locked .auth-gate[data-gate-style="split"] .gate-link[aria-expanded="true"] { color: #14264c; }
-body.locked .auth-gate[data-gate-style="split"] .gate-help > summary { color: #3d4a63; text-shadow: none; }
-body.locked .auth-gate[data-gate-style="split"] .app-version { color: #4a5872; text-shadow: none; }
-body.locked .auth-gate[data-gate-style="split"] .gate-style-label { color: #4a5872; text-shadow: none; }
-body.locked .auth-gate[data-gate-style="split"] .gate-style-btn {
-  background: #fff;
-  border-color: #c9bfa5;
-  color: #14264c;
-}
-body.locked .auth-gate[data-gate-style="split"] .gate-style-btn[aria-pressed="true"] {
-  background: #f5b921;
-  border-color: #8a5a12;
-  color: #14264c;
-}
-body.locked .auth-gate[data-gate-style="split"] .gate-planb {
-  background: #fff;
-  border-color: #e3d9c2;
-}
-body.locked .auth-gate[data-gate-style="split"] .gate-planb .email-link-label { color: #14264c; }
-body.locked .auth-gate[data-gate-style="split"] .gate-help-text { color: #3d4a63; }
-body.locked .auth-gate[data-gate-style="split"] .gate-help-body { border-top-color: rgba(20, 38, 76, .18); }
-body.locked .auth-gate[data-gate-style="split"] .gate-row {
-  color: #14264c;
-  border-bottom-color: rgba(20, 38, 76, .18);
-}
-@media (min-width: 720px) {
-  body.locked .auth-gate[data-gate-style="split"] .gate-wrap {
-    width: min(100%, 880px);
-    display: grid;
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);
-    align-items: stretch;
-    gap: 22px;
-  }
-  body.locked .auth-gate[data-gate-style="split"] .gate-hero { justify-content: center; }
-  body.locked .auth-gate[data-gate-style="split"] .gate-frame {
-    flex: 1;
-    aspect-ratio: auto;
-    min-height: 380px;
-    width: 100%;
-  }
-  body.locked .auth-gate[data-gate-style="split"] .gate-body { justify-content: center; }
 }
 
 /* 2) Tela limpa (Minimal): creme, respiro, contraste máximo */
@@ -3131,59 +3078,9 @@ body.locked .auth-gate[data-gate-style="glass"] .gate-frame { aspect-ratio: 16 /
   body.locked .auth-gate[data-gate-style="glass"] .gate-wrap { background: rgba(10, 22, 48, .94); }
 }
 
-/* 4) Entrada rápida (Social): Google primeiro e em destaque */
-body.locked .auth-gate[data-gate-style="social"] .gate-frame { aspect-ratio: 21 / 9; }
-body.locked .auth-gate[data-gate-style="social"] .gate-medal { width: 48px; height: 48px; margin-top: -24px; }
-body.locked .auth-gate[data-gate-style="social"] .google-btn.gate-google {
-  min-height: 68px;
-  border: 2px solid #f5b921;
-  border-radius: 99px;
-  font-size: 18px;
-  box-shadow: 0 12px 30px rgba(245, 185, 33, .35);
-}
-body.locked .auth-gate[data-gate-style="social"] .gate-enter-btn { min-height: 68px; border-radius: 99px; font-size: 18px; }
-body.locked .auth-gate[data-gate-style="social"] .gate-links { gap: 8px; }
-body.locked .auth-gate[data-gate-style="social"] .gate-link {
-  border: 1.5px solid rgba(255, 248, 230, .55);
-  border-radius: 99px;
-  padding: 0 18px;
-  text-decoration: none;
-  background: rgba(8, 16, 38, .45);
-}
-
-/* 5) Ateliê (Creative): arco de Van Gogh, título em destaque */
-body.locked .auth-gate[data-gate-style="creative"] .gate-wrap {
-  width: min(100%, 440px);
-  padding: 22px;
-  border-radius: 32px;
-  border: 1px solid rgba(245, 197, 66, .5);
-  background: linear-gradient(165deg, rgba(122, 62, 29, .88) 0%, rgba(20, 38, 76, .94) 58%);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, .5);
-}
-body.locked .auth-gate[data-gate-style="creative"] .gate-frame {
-  aspect-ratio: 4 / 3;
-  border-radius: 170px 170px 24px 24px;
-  border: 3px solid #f5c542;
-}
-body.locked .auth-gate[data-gate-style="creative"] .gate-medal {
-  background: #f5b921;
-  color: #14264c;
-  border-color: #fff8e6;
-}
-body.locked .auth-gate[data-gate-style="creative"] .gate-title { font-size: 42px; }
-body.locked .auth-gate[data-gate-style="creative"] .gate-sub {
-  color: #ffe08a;
-  font-weight: 800;
-  letter-spacing: .14em;
-  text-transform: uppercase;
-  font-size: 13px;
-}
-
 @media (max-height: 760px) {
-  body.locked .auth-gate[data-gate-style="glass"] .gate-frame,
-  body.locked .auth-gate[data-gate-style="creative"] .gate-frame { aspect-ratio: 16 / 8; }
+  body.locked .auth-gate[data-gate-style="glass"] .gate-frame { aspect-ratio: 16 / 8; }
   body.locked .auth-gate[data-gate-style="minimal"] .gate-frame { width: 104px; }
-  body.locked .auth-gate[data-gate-style="creative"] .gate-title { font-size: 34px; }
   body.locked .auth-gate .gate-style-btn { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -3209,9 +3106,7 @@ body.locked .girassol-movimento-btn {
   body.locked .auth-gate .gate-title { font-size: 27px; margin-top: 2px; }
   body.locked .auth-gate .gate-sub { font-size: 14px; }
   body.locked .auth-gate .gate-body { gap: 6px; }
-  body.locked .auth-gate[data-gate-style="split"] .gate-body { padding: 12px; }
-  body.locked .auth-gate[data-gate-style="glass"] .gate-wrap,
-  body.locked .auth-gate[data-gate-style="creative"] .gate-wrap { padding: 14px; }
+  body.locked .auth-gate[data-gate-style="glass"] .gate-wrap { padding: 14px; }
   body.locked .auth-gate .google-btn.gate-google,
   body.locked .auth-gate .gate-body .gate-enter-btn { min-height: 52px; }
   body.locked .auth-gate .gate-link,
@@ -3241,10 +3136,6 @@ body.locked .auth-gate .gate-medal img {
   border-radius: 50%;
   border: 1.5px solid rgba(245, 197, 66, .65);
   box-shadow: 0 4px 14px rgba(0, 0, 0, .35);
-}
-body.locked .auth-gate[data-gate-style="creative"] .gate-medal {
-  background: #232325;
-  border-color: #f5c542;
 }
 
 /* ===== v87 · AMOLED (ordem do Vitor: "Deixe o site AMOLED") =====
@@ -3345,10 +3236,9 @@ html[data-theme="dark"] .photo-sub{color:#d8c9a3}
 /* v90 varredura 20 agentes: gate/feed/stories/chat/perfil/config/lightbox */
 :root{color-scheme:light}
 .bottom-nav{z-index:30} /* nav não cobre chat/composer/config/lightbox/story */
-body.locked .auth-gate:is([data-gate-style="split"],[data-gate-style="minimal"]) .gate-help-note{color:#3d4a63}
+body.locked .auth-gate[data-gate-style="minimal"] .gate-help-note{color:#3d4a63}
 html[data-theme="dark"] body.locked .auth-gate[data-gate-style="minimal"] .gate-help-note{color:#c3d3f2}
 body.locked .auth-gate[data-gate-style="glass"] .gate-wrap{background:rgba(10,22,48,.82)}
-body.locked .auth-gate[data-gate-style="social"] .gate-link{background:rgba(8,16,38,.74)}
 .gate-style-btn{font-size:12px;padding:6px 1px}
 .neste-dia{background:rgba(10,18,40,.92)!important;color:#fff8e6}
 html[data-theme="dark"] .neste-dia{background:#0a0a0a!important;border:1px solid #262626}
@@ -3400,9 +3290,9 @@ label.choice-card:focus-within,.chat-attach-menu label:focus-within{outline:3px 
    arte full-bleed com botões embaixo, rodapé privacidade/termos e
    etiqueta "Último uso". Apple NÃO entra: não é método ativo no
    Firebase Auth do casal — botão falso nunca. Céu/NASA/Ano Novo e
-   os 5 visuais anteriores continuam (seletor foi para a ajuda). */
+   os visuais anteriores continuam (seletor foi para a ajuda; v98: 3 visuais). */
 
-/* botão de e-mail: largura total, contornado, nos 6 visuais */
+/* botão de e-mail: largura total, contornado, nos 3 visuais */
 body.locked .auth-gate .gate-email-btn {
   position: relative;
   width: 100%;
@@ -3426,7 +3316,6 @@ body.locked .auth-gate .gate-email-btn[aria-expanded="true"] {
   border-color: #f5b921;
   color: #ffe9a8;
 }
-body.locked .auth-gate[data-gate-style="split"] .gate-email-btn,
 body.locked .auth-gate[data-gate-style="minimal"] .gate-email-btn {
   border-color: #8a5a12;
   background: transparent;
@@ -3437,11 +3326,6 @@ html[data-theme="dark"] body.locked .auth-gate[data-gate-style="minimal"] .gate-
   background: rgba(8, 16, 38, .45);
   color: #fff8e6;
 }
-body.locked .auth-gate[data-gate-style="social"] .gate-email-btn {
-  min-height: 60px;
-  border-radius: 99px;
-}
-body.locked .auth-gate[data-gate-style="social"] .gate-google { border-radius: 99px; }
 
 body.locked .auth-gate .google-btn.gate-google { overflow: visible; }
 
@@ -3498,7 +3382,6 @@ body.locked .auth-gate .gate-footer .app-version {
   letter-spacing: 0;
   color: inherit;
 }
-body.locked .auth-gate[data-gate-style="split"] .gate-footer,
 body.locked .auth-gate[data-gate-style="minimal"] .gate-footer {
   color: #4a5872;
   text-shadow: none;
@@ -3534,7 +3417,7 @@ body.locked .auth-gate .gate-legal-close {
   cursor: pointer;
 }
 
-/* seletor de visual dentro da ajuda: 6 opções, 3 por linha */
+/* seletor de visual dentro da ajuda: 3 opções, 1 linha (v98) */
 body.locked .auth-gate .gate-help-body .gate-style-picker { margin: 10px 0 2px; }
 body.locked .auth-gate .gate-style-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 

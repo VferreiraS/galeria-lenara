@@ -1040,8 +1040,8 @@ test("vercel.json: function com maxDuration 10, /api no-store, sem CORS", () => 
   }
 });
 
-test("bump v97 coerente: CACHE, todos os ?v= e textos de versão", () => {
-  const V = "97"; // v90: AMOLED
+test("bump v98 coerente: CACHE, todos os ?v= e textos de versão", () => {
+  const V = "98"; // v90: AMOLED
   const sw = ler("sw.js");
   expect(sw).toContain('const CACHE = "galeria-lenara-v' + V + '"');
   const arquivos = ["sw.js", "index.html", "app/index.html", "manifest.webmanifest", "firebase-sync.js", "app.js"];
@@ -1051,7 +1051,7 @@ test("bump v97 coerente: CACHE, todos os ?v= e textos de versão", () => {
   }
   expect(ler("app/index.html")).toContain("versão v" + V);
   expect(ler("app/index.html")).toContain("V&amp;L · versão v" + V);
-  expect(ler("app/index.html")).not.toMatch(/versão v(?!97)\d+/);
+  expect(ler("app/index.html")).not.toMatch(/versão v(?!98)\d+/);
 });
 
 test("regras preparadas: blocos estritos de pushSubs e pushMeta (sem afrouxar o resto)", () => {

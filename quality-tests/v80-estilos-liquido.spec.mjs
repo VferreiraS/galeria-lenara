@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ler = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
-const ESTILOS = ["cheia", "split", "minimal", "glass", "social", "creative"];
+const ESTILOS = ["cheia", "minimal", "glass"]; // v98: 6 -> 3 visuais
 
 async function abrir(page, { tema = "claro", vp = { width: 390, height: 844 }, reducedMotion = false } = {}) {
   const erros = [];
@@ -37,16 +37,16 @@ async function abrir(page, { tema = "claro", vp = { width: 390, height: 844 }, r
   return erros;
 }
 
-test("bump v97 consistente (?v=, CACHE, versão visível, sem ?v=86)", () => {
+test("bump v98 consistente (?v=, CACHE, versão visível, sem ?v=86)", () => {
   for (const f of ["app/index.html", "index.html", "sw.js", "manifest.webmanifest", "app.js", "firebase-sync.js"]) {
     expect(ler(f), f).not.toContain("?v=83");
-    expect(ler(f), f).toMatch(/v97|v=97/);
+    expect(ler(f), f).toMatch(/v98|v=98/);
   }
-  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v97"');
-  expect(ler("app/index.html")).toContain("versão v97");
+  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v98"');
+  expect(ler("app/index.html")).toContain("versão v98");
 });
 
-test("estático: seletor com 6 estilos (v96 Tela cheia) + painel líquido no gate", () => {
+test("estático: seletor com 3 estilos (v96 Tela cheia) + painel líquido no gate", () => {
   const html = ler("app/index.html");
   const gate = html.slice(html.indexOf('id="authGate"'), html.indexOf("</section>", html.indexOf('id="authGate"')));
   for (const e of ESTILOS) expect(gate).toContain(`data-gate-style-option="${e}"`);
@@ -58,13 +58,13 @@ test("estático: seletor com 6 estilos (v96 Tela cheia) + painel líquido no gat
   for (const e of ESTILOS) expect(ler("styles.css")).toContain(`data-gate-style="${e}"`);
 });
 
-test("troca os 6 estilos com líquido, salva no aparelho e persiste", async ({ page }) => {
+test("troca os 3 estilos com líquido, salva no aparelho e persiste", async ({ page }) => {
   const erros = await abrir(page);
   const gate = page.locator("#authGate");
   await expect(gate).toHaveAttribute("data-gate-style", "cheia"); // v96 padrão
   await page.locator("#gateHelp > summary").click(); // v96: seletor dentro da ajuda
   const fases = new Set();
-  for (const estilo of ["minimal", "glass", "social", "creative", "split", "cheia"]) {
+  for (const estilo of ["minimal", "glass", "cheia"]) {
     const btn = page.locator(`[data-gate-style-option="${estilo}"]`);
     await btn.scrollIntoViewIfNeeded();
     await expect(btn).toBeVisible();
@@ -80,7 +80,7 @@ test("troca os 6 estilos com líquido, salva no aparelho e persiste", async ({ p
     await expect(page.locator("#gateLoginBtn")).toBeVisible();
     await page.waitForTimeout(750); // líquido termina antes da próxima troca
   }
-  expect(fases.size, "fase diferente a cada troca").toBeGreaterThanOrEqual(5);
+  expect(fases.size, "fase diferente a cada troca").toBeGreaterThanOrEqual(3);
   await page.locator('[data-gate-style-option="glass"]').click();
   await expect.poll(() => gate.getAttribute("data-gate-style")).toBe("glass");
   await page.waitForTimeout(750);
@@ -97,8 +97,8 @@ test("teclado: setas trocam o estilo e o foco acompanha", async ({ page }) => {
   const cheia = page.locator('[data-gate-style-option="cheia"]');
   await cheia.focus();
   await page.keyboard.press("ArrowRight");
-  await expect(page.locator('[data-gate-style-option="split"]')).toBeFocused();
-  await expect.poll(() => page.locator("#authGate").getAttribute("data-gate-style")).toBe("split");
+  await expect(page.locator('[data-gate-style-option="minimal"]')).toBeFocused();
+  await expect.poll(() => page.locator("#authGate").getAttribute("data-gate-style")).toBe("minimal");
   expect(erros).toEqual([]);
 });
 
@@ -120,8 +120,8 @@ test("Plano B abre com líquido e foco no e-mail; Entrar v78 intacto", async ({ 
 test("reduced-motion: troca instantânea, sem líquido", async ({ page }) => {
   const erros = await abrir(page, { reducedMotion: true });
   await page.locator("#gateHelp > summary").click();
-  await page.locator('[data-gate-style-option="creative"]').click();
-  await expect(page.locator("#authGate")).toHaveAttribute("data-gate-style", "creative");
+  await page.locator('[data-gate-style-option="minimal"]').click();
+  await expect(page.locator("#authGate")).toHaveAttribute("data-gate-style", "minimal");
   const estado = await page.evaluate(() => ({
     liquid: document.getElementById("authGate").dataset.liquid || null,
     fase: document.getElementById("gateLiquid").dataset.liquidPhase || null,
@@ -132,7 +132,7 @@ test("reduced-motion: troca instantânea, sem líquido", async ({ page }) => {
 });
 
 for (const tema of ["claro", "escuro"]) {
-  test(`320px sem overflow horizontal nos 6 estilos (${tema})`, async ({ page }) => {
+  test(`320px sem overflow horizontal nos 3 estilos (${tema})`, async ({ page }) => {
     const erros = await abrir(page, { tema, vp: { width: 320, height: 568 } });
     for (const estilo of ESTILOS) {
       await page.evaluate((e) => {

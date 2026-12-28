@@ -57,13 +57,13 @@ async function expectSemNatal(page) {
   expect(sobras).toEqual({ classes: 0, api: "undefined", texto: false });
 }
 
-test("bump v97 consistente, natal fora do precache e do repo", () => {
+test("bump v98 consistente, natal fora do precache e do repo", () => {
   for (const f of ["app/index.html", "index.html", "sw.js", "manifest.webmanifest", "app.js", "firebase-sync.js"]) {
     expect(ler(f), f).not.toContain("?v=92");
-    expect(ler(f), f).toMatch(/v97|v=97/);
+    expect(ler(f), f).toMatch(/v98|v=98/);
   }
-  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v97"');
-  expect(ler("app/index.html")).toContain("versão v97");
+  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v98"');
+  expect(ler("app/index.html")).toContain("versão v98");
   for (const f of ["app/index.html", "index.html", "sw.js", "styles.css"]) {
     expect(ler(f), f).not.toContain("natal.css");
     expect(ler(f), f).not.toContain("natal.js");
@@ -76,7 +76,7 @@ test("bump v97 consistente, natal fora do precache e do repo", () => {
   expect(fs.existsSync(path.join(ROOT, "natal.js"))).toBe(false);
   expect(fs.existsSync(path.join(ROOT, "natal.css"))).toBe(false);
   // o que fica continua no precache
-  for (const a of ["./styles.css?v=97", "./buque.css?v=97", "./buque.js?v=97", "./animacoes.css?v=97", "./animacoes.js?v=97"])
+  for (const a of ["./styles.css?v=98", "./buque.css?v=98", "./buque.js?v=98", "./animacoes.css?v=98", "./animacoes.js?v=98"])
     expect(ler("sw.js")).toContain(a);
 });
 

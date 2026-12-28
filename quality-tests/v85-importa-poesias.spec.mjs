@@ -17,8 +17,8 @@ test("rota escondida nas configurações, só Vitor, payload fora do deploy", ()
   expect(app).toContain('papelSessao !== "Vitor"');
   expect(app).not.toContain("poesias-payload.json\"");
   expect(ler(".vercelignore")).toContain("frentes-*/");
-  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v97"');
-  expect(html).toContain("versão v97");
+  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v98"');
+  expect(html).toContain("versão v98");
 });
 
 test("importador real: create-only idempotente e resultado na tela", async ({ page }) => {

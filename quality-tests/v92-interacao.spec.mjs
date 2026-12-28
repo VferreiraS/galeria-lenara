@@ -38,9 +38,9 @@ test("libs vendorizadas com licença, sem CDN/eval, no precache", () => {
   }
   expect(ler("vendor/simplex-noise.js")).toContain("MIT License");
   expect(ler("vendor/canvas-confetti.js")).toContain("ISC License");
-  expect(ler("sw.js")).toContain("./vendor/simplex-noise.js?v=97");
-  expect(ler("sw.js")).toContain("./vendor/canvas-confetti.js?v=97");
-  expect(ler("app/index.html")).toContain("../vendor/simplex-noise.js?v=97");
+  expect(ler("sw.js")).toContain("./vendor/simplex-noise.js?v=98");
+  expect(ler("sw.js")).toContain("./vendor/canvas-confetti.js?v=98");
+  expect(ler("app/index.html")).toContain("../vendor/simplex-noise.js?v=98");
   expect(ler("animacoes.js")).not.toMatch(/https?:\/\//);
 });
 

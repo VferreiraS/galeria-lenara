@@ -1,4 +1,18 @@
 # CHANGELOG — Galeria Lenara
+## v98 — 3 cortes aprovados (28/12/2026)
+Ordem Vitor 00:50: "Faz os 3 cortes recomendados" (decisões que a
+v97 registrou sem executar). 1) Botão Compartilhar do perfil fora
+(#igShareBtn + handler; compartilhar foto/post/backup mantidos).
+2) Login 6 visuais -> 3: ficam Tela cheia (padrão), Tela limpa e
+Vidro; Dois lados/Rápida/Ateliê fora (botões, CSS, nomes); estilo
+salvo removido migra para Tela cheia e regrava no aparelho.
+3) Landing sem a seção de capítulos Guardar/Escrever/Relembrar
+(+ link Fotos da nav e CSS órfão) e sem o CTA final repetido
+"Entrar na galeria" antes do rodapé (rodapé já não tinha CTA desde
+a v97; ficam nav + hero). Altura landing 390px medida antes/depois
+no PAINEL frentes-v98. AMOLED único, Google primeiro, Último uso,
+só 2 e-mails e CSP intactos. Claude Code plano encerrado; 20
+agentes em 5 frentes + montagem, registrado p/ revisão.
 ## v97 — Poluição visual do app todo + AMOLED único (27/12/2026, Demanda nº 1)
 Ordens Vitor 01:38 "Resolva as poluições visuais do app todo!!" e
 01:58 "Remova a opção clara do app! Deixe apenas a amoled."

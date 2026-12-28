@@ -57,26 +57,26 @@ function expectPretoPuro(mapa, seletores) {
 const metaTheme = (page) =>
   page.evaluate(() => document.querySelector('meta[name="theme-color"]').content);
 
-test("bump v97 consistente e precache", () => {
+test("bump v98 consistente e precache", () => {
   for (const f of ["app/index.html", "index.html", "sw.js", "manifest.webmanifest", "app.js", "firebase-sync.js"]) {
     expect(ler(f), f).not.toContain("?v=87");
-    expect(ler(f), f).toMatch(/v97|v=97/);
+    expect(ler(f), f).toMatch(/v98|v=98/);
   }
-  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v97"');
-  for (const a of ["./styles.css?v=97", "./landing.css?v=97"])
+  expect(ler("sw.js")).toContain('const CACHE = "galeria-lenara-v98"');
+  for (const a of ["./styles.css?v=98", "./landing.css?v=98"])
     expect(ler("sw.js")).toContain(a);
-  expect(ler("app/index.html")).toContain("versão v97");
+  expect(ler("app/index.html")).toContain("versão v98");
   // CSP: hash do script inline de tema acompanha o #000000 (3 lugares)
   const hash = "sha256-FQLF4xPXcAn5zO4960OKjHuQASorjU7sEB0uiasXaCA=";
   expect(ler("app/index.html")).toContain(hash);
   expect(ler("vercel.json").split(hash).length - 1).toBe(2);
 });
 
-test("escuro: gate preto puro nos 5 estilos de entrada + theme-color #000000", async ({ page }) => {
+test("escuro: gate preto puro nos 3 estilos de entrada + theme-color #000000", async ({ page }) => {
   const erros = await abrir(page, { escuro: true });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   expect(await metaTheme(page)).toBe("#000000");
-  for (const estilo of ["split", "minimal", "glass", "social", "creative"]) {
+  for (const estilo of ["cheia", "minimal", "glass"]) {
     await page.evaluate((e) => document.querySelector(`[data-gate-style-option="${e}"]`).click(), estilo);
     await page.waitForTimeout(150);
     expectPretoPuro(await fundos(page, ["html", "body", "#authGate"]), ["html", "body", "#authGate"]);
