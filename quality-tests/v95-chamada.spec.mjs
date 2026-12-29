@@ -287,7 +287,7 @@ test("recebendo -> recusar: tela animada, atualiza recusada e fecha", async ({ p
   await expect(page.locator("#chamadaTela")).toBeHidden();
   expect((await estado(page)).estado).toBe("idle");
   const log = await logFake(page);
-  expect(log.some((l) => l.tipo === "atualizar" && l.patch.estado === "recusada")).toBe(true);
+  expect(log.some((l) => l.tipo === "apagar")).toBe(true); // regra publicada: recusar = apagar o doc
   expect(erros).toEqual([]);
 });
 
@@ -342,7 +342,7 @@ test("atender -> mudo -> encerrar: answer real, tracks param", async ({ page }) 
     window.__streamTeste.getTracks().every((tr) => tr.readyState === "ended"));
   expect(trackParou).toBe(true);
   const log2 = await logFake(page);
-  expect(log2.some((l) => l.tipo === "atualizar" && l.patch.estado === "encerrada")).toBe(true);
+  expect(log2.some((l) => l.tipo === "apagar")).toBe(true); // answer+encerrada é negado na regra publicada
   expect(erros).toEqual([]);
 });
 
@@ -514,7 +514,7 @@ test("conserto ligação: push de chamada, STUN diverso, restart e regras", () =
   const sw = ler("sw.js");
   const rules = ler("firestore.rules");
   expect(chamada).toContain("stun.cloudflare.com");
-  expect(chamada).toContain("restartIce");
+  expect(chamada).toContain("atenderReconexao");
   expect(chamada).toContain("GaleriaPushAvisar");
   expect(chamada).toContain("TIMEOUT_CONECTANDO_MS");
   expect(push).toContain('"call"');
@@ -526,4 +526,19 @@ test("conserto ligação: push de chamada, STUN diverso, restart e regras", () =
   expect(rules).toContain("'test', 'call']");
   expect(push).toContain('tipo !== "call"');
   expect(sw).toContain("getNotifications");
+});
+
+test("payloads cabem na regra PUBLICADA (26/12): sem restart, sem answer+encerrada", () => {
+  const chamada = ler("chamada.js");
+  // regra transcrita: create exatamente 6 campos; update só aceita+answer
+  // (answer presente exige estado aceita); delete do participante livre.
+  const criarOk = (d) => Object.keys(d).sort().join() ===
+    "atualizadaEm,criadaEm,de,estado,offer,para" && d.estado === "chamando";
+  expect(criarOk({ de: "a", para: "b", estado: "chamando", criadaEm: 1,
+    atualizadaEm: 1, offer: { type: "offer", sdp: "x".repeat(30) } })).toBe(true);
+  expect(chamada).not.toContain("restart: {");
+  expect(chamada).not.toContain("restartAnswer: {");
+  expect(chamada).not.toContain('estado: "encerrada", atualizadaEm');
+  expect(chamada).not.toContain('estado: "recusada", atualizadaEm');
+  expect(chamada).toContain('estado: "aceita"');
 });
