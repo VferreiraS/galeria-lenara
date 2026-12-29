@@ -65,16 +65,18 @@ document.documentElement.classList.add("js");
 /* Offline também na landing; versão nova recarrega UMA vez (v18) */
 if ("serviceWorker" in navigator) {
   var hadController = !!navigator.serviceWorker.controller;
+  var reloading = false; /* v100: trava em memória + localStorage */
   navigator.serviceWorker.addEventListener("controllerchange", function () {
     if (!hadController) { hadController = true; return; }
+    if (reloading) return;
     try {
-      var last = Number(sessionStorage.getItem("galeria-sw-reloaded-at") || 0);
+      var last = Number(localStorage.getItem("galeria-sw-reloaded-at") || 0);
       if (Date.now() - last < 60000) return; // proteção contra loop
-      sessionStorage.setItem("galeria-sw-reloaded-at", String(Date.now()));
+      localStorage.setItem("galeria-sw-reloaded-at", String(Date.now()));
     } catch (e) {}
+    reloading = true;
     location.reload();
   });
-  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
-    .then(function (reg) { if (reg.update) reg.update().catch(function () {}); })
-    .catch(function () {});
+  /* v100 crash iPhone: sem reg.update() a cada abertura. */
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(function () {});
 }

@@ -3882,6 +3882,18 @@ html[data-theme="dark"] #poesiaCard .comment-form input{
   background:rgba(0,0,0,.38);border-color:rgba(255,248,230,.4);color:#fff8e6;
 }
 html[data-theme="dark"] #poesiaCard .poesia-arquivo article{border-top-color:rgba(255,248,230,.22)}
+/* v100 crash iPhone: sem blur no cartão nem no acróstico aninhado no
+   toque/transparência reduzida; gradiente translúcido sobre AMOLED. */
+@media (hover:none) and (pointer:coarse),(prefers-reduced-transparency:reduce){
+  html[data-theme="dark"] #poesiaCard.poesia-card.glass{
+    backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+    background:linear-gradient(145deg,rgba(255,248,230,.16),rgba(255,207,63,.08) 38%,rgba(127,178,229,.12) 72%,rgba(255,255,255,.05)),rgba(5,5,5,.92)!important;
+  }
+  html[data-theme="dark"] #poesiaCard .poesia-acrostico{
+    backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+    background:linear-gradient(150deg,rgba(255,248,230,.12),rgba(255,255,255,.04)),rgba(0,0,0,.42);
+  }
+}
 #poesiaCard .post-actions-wrap{margin-top:10px}
 #poesiaCard .poesia-arquivo .post-actions-wrap{margin-top:6px}
 

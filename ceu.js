@@ -47,6 +47,12 @@
   const LUA_NOVA_REF_MS = Date.UTC(2000, 0, 6, 18, 14, 0);
   const mqReduzido = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
   const economia = !!navigator.connection?.saveData;
+  /* v100 crash iPhone: no toque, só o starlight é ambiente; este motor
+     só roda com preferência explícita gravada (toggle grava "on"). */
+  const mqToque = window.matchMedia ? window.matchMedia("(pointer: coarse)") : null;
+  const toque = () => !!(mqToque && mqToque.matches);
+  const prefExplicita = () => { try { return localStorage.getItem(CHAVE) !== null; } catch (e) { return false; } };
+  const ativo = () => ligado && (!toque() || prefExplicita());
 
   let ligado = lerPreferencia();
   let reduzido = !!mqReduzido?.matches;
@@ -196,7 +202,7 @@
   }
 
   function atualizarNasa() {
-    if (!ligado || destruido) return;
+    if (!ativo() || destruido) return;
     const cache = lerCache(CHAVE_NASA);
     const fresco = cache && typeof cache.ts === "number" && Date.now() - cache.ts < CACHE_NASA_MS;
     if (fresco && Array.isArray(cache.imagens) && cache.imagens.length) {
@@ -348,7 +354,7 @@
 
   function montarNasa() {
     const gate = document.getElementById("authGate");
-    if (!gate || !nasaAtual || !ligado) return;
+    if (!gate || !nasaAtual || !ativo()) return;
     while (nasaCaixa.firstChild) nasaCaixa.removeChild(nasaCaixa.firstChild);
     nasaAtual.imagens.forEach((imagem, indice) => {
       const img = document.createElement("img");
@@ -391,7 +397,7 @@
 
   function sincronizarCrossfade() {
     const deveAlternar =
-      ligado && !destruido && !reduzido && nasaAtiva && nasaAtual && nasaAtual.imagens.length > 1;
+      ativo() && !destruido && !reduzido && nasaAtiva && nasaAtual && nasaAtual.imagens.length > 1;
     if (deveAlternar && !timerNasa) {
       timerNasa = setInterval(() => {
         if (!document.hidden) alternarNasa();
@@ -647,7 +653,7 @@
   }
 
   function dimensionar() {
-    const dpr = Math.min(window.devicePixelRatio || 1, economia ? 1 : 1.25);
+    const dpr = Math.min(window.devicePixelRatio || 1, economia || toque() ? 1 : 1.25);
     largura = window.innerWidth;
     altura = window.innerHeight;
     canvas.width = Math.round(largura * dpr);
@@ -664,7 +670,7 @@
   function quadro(agora) {
     rafId = 0;
     if (!rodando) return;
-    if (agora - ultimoQuadro >= QUADRO_MS) {
+    if (agora - ultimoQuadro >= (toque() ? 48 : QUADRO_MS)) {
       ultimoQuadro = agora;
       desenhar((agora - inicio) / 1000);
     }
@@ -672,7 +678,7 @@
   }
 
   function sincronizarMotor() {
-    const deveRodar = ligado && !destruido && !reduzido && !document.hidden && !!canvas.parentNode;
+    const deveRodar = ativo() && !destruido && !reduzido && !document.hidden && !!canvas.parentNode;
     if (deveRodar && !rodando) {
       rodando = true;
       inicio = performance.now() - (ultimoQuadro ? ultimoQuadro - inicio : 0);

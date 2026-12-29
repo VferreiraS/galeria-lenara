@@ -38,6 +38,12 @@
   const mqReduzido = window.matchMedia
     ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
   const economia = !!(navigator.connection && navigator.connection.saveData);
+  /* v100 crash iPhone: no toque, só o starlight é ambiente; este motor
+     só roda com preferência explícita gravada (toggle grava "on"). */
+  const mqToque = window.matchMedia ? window.matchMedia("(pointer: coarse)") : null;
+  const toque = () => !!(mqToque && mqToque.matches);
+  const prefExplicita = () => { try { return localStorage.getItem(CHAVE) !== null; } catch (e) { return false; } };
+  const ambientePermitido = () => ligado && (!toque() || prefExplicita());
 
   let ligado = lerPreferencia();
   let reduzido = !!(mqReduzido && mqReduzido.matches);
@@ -209,7 +215,7 @@
     const inter = { vento: 0, segurando: false, x: 0, y: 0, pulso: 0 };
 
     function dimensionar() {
-      const dpr = Math.min(window.devicePixelRatio || 1, opcoes.dprMax);
+      const dpr = Math.min(window.devicePixelRatio || 1, toque() ? 1 : opcoes.dprMax);
       largura = canvas.clientWidth || window.innerWidth;
       altura = canvas.clientHeight || window.innerHeight;
       canvas.width = Math.round(largura * dpr);
@@ -219,6 +225,7 @@
       let densidade = area > 700000 ? 1.15 : area > 320000 ? 0.9 : 0.68;
       if (economia) densidade *= 0.55;
       if (!opcoes.cheia) densidade *= 0.95;
+      if (toque()) densidade = Math.min(densidade, 0.15); /* v100: teto ~1,2k partículas no celular */
       const alvos = montarAlvos(largura, altura, densidade, opcoes.cheia);
       particulas = alvos.map((a) => ({
         tx: a.x,
@@ -232,7 +239,7 @@
         caractere: Math.random() < 0.06,
       }));
       petalas = [];
-      const totalPetalas = economia ? 16 : 34;
+      const totalPetalas = economia || toque() ? 16 : 34;
       for (let i = 0; i < totalPetalas; i++) {
         petalas.push(novaPetala(true));
       }
@@ -278,7 +285,7 @@
       }
       /* pétalas caindo (só depois que o buquê floresce) */
       if (t > 5200) {
-        const dt = 1 / 30;
+        const dt = toque() ? 1 / 20 : 1 / 30;
         for (let i = 0; i < petalas.length; i++) {
           const q = petalas[i];
           q.y += q.vy * dt;
@@ -305,7 +312,7 @@
     function quadro(agora) {
       if (!rodando) return;
       rafId = requestAnimationFrame(quadro);
-      if (agora - ultimoQuadro < QUADRO_MS) return;
+      if (agora - ultimoQuadro < (toque() ? 48 : QUADRO_MS)) return;
       ultimoQuadro = agora;
       desenhar(agora);
     }
@@ -351,7 +358,8 @@
           q.vy = aleatorio(26, 58);
           petalas.push(q);
         }
-        if (petalas.length > 90) petalas.splice(0, petalas.length - 90);
+        const tetoPetalas = toque() ? 48 : 90;
+        if (petalas.length > tetoPetalas) petalas.splice(0, petalas.length - tetoPetalas);
       },
       interagir(acao, x, y, dx) {
         if (acao === "tocar") { this.soltarPetalas(x, y); inter.pulso = 1; }
@@ -473,7 +481,7 @@
     motorCheio.parar();
     for (const id of timersTexto) clearTimeout(id);
     timersTexto = [];
-    if (ligado && !document.hidden) motorAmbiente.iniciar();
+    if (ambientePermitido() && !document.hidden) motorAmbiente.iniciar();
     if (ultimoFoco && ultimoFoco.focus) ultimoFoco.focus();
   }
 
@@ -545,8 +553,8 @@
     salvarPreferencia();
     document.documentElement.dataset.buque = ligado ? "on" : "off";
     sincronizarInterruptor();
-    if (ligado && overlay.hidden && !document.hidden) motorAmbiente.iniciar();
-    if (!ligado) motorAmbiente.parar();
+    if (ambientePermitido() && overlay.hidden && !document.hidden) motorAmbiente.iniciar();
+    if (!ambientePermitido()) motorAmbiente.parar();
   }
 
   /* ---------- ciclo de vida ---------- */
@@ -565,7 +573,7 @@
       motorCheio.parar();
     } else if (!overlay.hidden) {
       motorCheio.iniciar();
-    } else if (ligado) {
+    } else if (ambientePermitido()) {
       motorAmbiente.iniciar();
     }
   });
@@ -577,7 +585,7 @@
   if (mqReduzido && mqReduzido.addEventListener) {
     mqReduzido.addEventListener("change", () => {
       reduzido = !!mqReduzido.matches;
-      motorAmbiente.reiniciar();
+      if (ambientePermitido() && overlay.hidden) motorAmbiente.reiniciar(); else motorAmbiente.parar();
       if (!overlay.hidden) {
         motorCheio.reiniciar();
         sequenciaTextos();
@@ -594,7 +602,7 @@
   document.documentElement.dataset.buque = ligado ? "on" : "off";
   injetarBotao();
   injetarInterruptor();
-  if (ligado && !document.hidden) motorAmbiente.iniciar();
+  if (ambientePermitido() && !document.hidden) motorAmbiente.iniciar();
 
   window.GaleriaBuque = {
     ligado: () => ligado,

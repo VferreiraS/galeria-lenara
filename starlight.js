@@ -37,6 +37,9 @@
   var SELETOR_COBERTURA = '#lightbox, #storyViewer, #chatPhotoViewer, #chatPanel, ' +
     '#notifPanel, #cfgPanel, .sheet, .dazz-cam, [aria-modal="true"]';
   var ATRIBUTOS_COBERTURA = ['hidden', 'class', 'style', 'aria-modal'];
+  /* v100 crash iPhone: toque = economia (DPR 1, teto menor) e ~20fps. */
+  var mqToque = window.matchMedia ? window.matchMedia('(pointer: coarse)') : { matches: false };
+  function toque() { return !!mqToque.matches; }
 
   // Parallax: amplitude máxima (px CSS) na camada da frente.
   var AMP_X = 26;
@@ -435,7 +438,7 @@
     if (!canvas) return;
     var vw = window.innerWidth || document.documentElement.clientWidth || 360;
     var vh = window.innerHeight || document.documentElement.clientHeight || 640;
-    var economia = economiaDados();
+    var economia = economiaDados() || toque();
     var dpr = Math.min(window.devicePixelRatio || 1, economia ? DPR_MAX_ECONOMIA : DPR_MAX);
     var maxPixels = economia ? MAX_PIXELS_ECONOMIA : MAX_PIXELS;
     var maxLado = economia ? MAX_LADO_ECONOMIA : MAX_LADO;
@@ -578,7 +581,7 @@
       delta = 0;
     } else {
       var decorrido = ts - ultimoTs;
-      if (decorrido < INTERVALO_QUADRO_MS - TOLERANCIA_QUADRO_MS) return;
+      if (decorrido < (toque() ? 48 : INTERVALO_QUADRO_MS) - TOLERANCIA_QUADRO_MS) return;
       delta = Math.min(decorrido, 100);
     }
     ultimoTs = ts;
@@ -708,7 +711,7 @@
       reduzido: movimentoReduzido(),
       oculto: !!document.hidden,
       economiaDados: economiaDados(),
-      fpsAlvo: FPS_ALVO,
+      fpsAlvo: toque() ? 20 : FPS_ALVO,
       quadrosDesenhados: quadrosDesenhados,
       ticksRaf: ticksRaf,
       largura: largura,

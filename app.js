@@ -1863,13 +1863,13 @@ function patchCard(el, p, sigs) {
 /* Agendador: vários render() no mesmo frame (like + sync + idb)
    viram um só. renderNow() é síncrono (troca de aba dentro da
    View Transition precisa do DOM novo na hora). */
-let renderQueued = false;
+let renderQueued = false, renderLastAt = 0;
 
 /* v63: boas-vindas com as fotos postadas pelos DOIS (Vitor e Lenara).
    So depois do login autorizado: deslogado, nenhuma foto do casal entra
    no DOM da abertura. Sem foto postada acessivel, fica a arte atual.
    Usa miniatura/acervo local ja sincronizado (offline ok). */
-let showcaseFotos = [], showcaseFotoIdx = 0, showcaseTimer = null, showcaseChave = "";
+let showcaseFotos = [], showcaseFotoIdx = 0, showcaseTimer = null, showcaseChave = "", showcaseClearTimer = null;
 function fotosBoasVindas() {
   if (!authorized) return [];
   const porAutor = { Vitor: [], Lenara: [] };
@@ -1888,6 +1888,7 @@ function fotosBoasVindas() {
 function aplicarFotoBoasVindas() {
   const a = $("showcaseBgA"), b = $("showcaseBgB"), credito = $("showcaseCredit");
   if (!a || !showcaseFotos.length) return;
+  const scEl = $("showcase"); if (scEl && scEl.hidden) return; /* v100: escondido não decodifica foto cheia */
   const foto = showcaseFotos[showcaseFotoIdx % showcaseFotos.length];
   const src = mediaSrc(foto);
   const frente = showcaseFotoIdx % 2 === 0 ? a : b;
@@ -1895,6 +1896,15 @@ function aplicarFotoBoasVindas() {
   if (frente && frente.getAttribute("src") !== src) frente.src = src;
   if (frente) { frente.style.opacity = "1"; frente.alt = "Foto postada por " + foto.author + " na galeria de vocês"; }
   if (tras) tras.style.opacity = "0";
+  /* v100 crash iPhone: solta o bitmap do buffer de trás após o fade
+     (1,2s) — nunca 2 fotos cheias decodificadas ao mesmo tempo. */
+  clearTimeout(showcaseClearTimer);
+  if (tras && tras !== frente) {
+    const alvo = tras;
+    showcaseClearTimer = setTimeout(() => {
+      if (alvo.style.opacity === "0") alvo.removeAttribute("src");
+    }, 1300);
+  }
   /* v64: a foto aparece UMA vez, cheia e nítida como fundo (mediaSrc,
      nunca a miniatura ampliada). Sem círculo duplicando a mesma foto
      (parecia erro e cortava o "LENARA"); a flor some neste modo via
@@ -1912,7 +1922,11 @@ function renderShowcaseFotos() {
   if (!showcaseTimer && showcaseFotos.length > 1 &&
       !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     showcaseTimer = setInterval(() => {
-      if (!authorized || !gateEntered || document.hidden) return;
+      if (!authorized || !gateEntered || document.hidden || view !== "home") return;
+      const sc = document.getElementById("showcase");
+      if (!sc || sc.hidden) return;
+      const r = sc.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > window.innerHeight) return; /* v100: fora da tela, não troca/decodifica */
       showcaseFotoIdx++;
       aplicarFotoBoasVindas();
     }, 4000);
@@ -1920,6 +1934,7 @@ function renderShowcaseFotos() {
 }
 function limparShowcaseFotos() {
   clearInterval(showcaseTimer); showcaseTimer = null;
+  clearTimeout(showcaseClearTimer); showcaseClearTimer = null;
   showcaseFotos = []; showcaseChave = ""; showcaseFotoIdx = 0;
   ["showcaseBgA", "showcaseBgB"].forEach((id) => {
     const el = $(id);
@@ -1983,13 +1998,20 @@ function seloDoIcone(n) {
 function render() {
   if (renderQueued) return;
   renderQueued = true;
-  const run = () => { if (renderQueued) renderNow(); };
+  /* v100 crash iPhone: snapshots do boot em rajada viram 1 render
+     (intervalo mínimo de 120ms entre renderNow via render()). */
+  const run = () => {
+    if (!renderQueued) return;
+    const espera = 120 - (Date.now() - renderLastAt);
+    if (espera > 0) { setTimeout(run, espera); return; }
+    renderNow();
+  };
   requestAnimationFrame(run);
   setTimeout(run, 120); // rAF pausado (aba em 2º plano) não segura o estado
 }
 const nativeScrollAnchor = !!(window.CSS && CSS.supports && CSS.supports("overflow-anchor", "auto"));
 function renderNow() {
-  renderQueued = false;
+  renderQueued = false; renderLastAt = Date.now();
   if (!authorized) { openReactionFor = null; commentReplyTo = null; return; } /* v60: sair da conta limpa o estado de resposta/reação */
   if (!gateEntered) return; /* v78: autorizado sem tocar em Entrar não renderiza o feed atrás do gate */
   renderStories(); renderProfile(); updateChatBadge(); updateNotifBadge(); renderPoesia(); renderPostView(); renderShowcaseFotos(); renderNesteDia(); pedirPersistencia();
@@ -2104,19 +2126,19 @@ const memIO = typeof IntersectionObserver === "function" ? new IntersectionObser
     if (!d || !e.target.isConnected) { memIO.unobserve(e.target); return; } // card saiu: não vaza
     d.near = e.isIntersecting; memApply(e.target);
   });
-}, { rootMargin: "150% 50% 150% 50%" }) : null;
+}, { rootMargin: "50% 0px 50% 0px" }) : null; /* v100: janela ~200% da viewport, não 400% */
 function memWatch(img) {
   const src = img.getAttribute("src") || "";
   img.dataset.mfp = memFp(src); // fingerprint curto p/ fx46/fx49 (src pode sair)
   if (!memIO || !src) return;
-  memSrcs.set(img, { src, near: true }); memIO.observe(img);
+  memSrcs.set(img, { src, near: false }); memApply(img); memIO.observe(img); /* v100: não decodifica tudo no boot */
 }
 function memWatchCarousel(wrap, track) {
   const slides = [...track.querySelectorAll(".carousel-slide img")].map((img) => {
     const src = img.getAttribute("src") || ""; img.dataset.mfp = memFp(src); return { img, src };
   });
   if (!memIO) return;
-  memSrcs.set(wrap, { slides, track, near: true }); memIO.observe(wrap);
+  memSrcs.set(wrap, { slides, track, near: false }); memApply(wrap); memIO.observe(wrap);
 }
 function memForget(root) {
   if (!memIO || !root || !root.querySelectorAll) return;
@@ -4367,7 +4389,7 @@ function chatViewportFit() {
 }
 function openChat() {
   pausarVideos(); // v70
-  if (window.loadArt) loadArt(); // arte do fundo do chat, sob demanda
+  if (window.loadArt) loadArt(document.querySelectorAll(".chat-art")); // arte do fundo do chat, sob demanda
   if (!$("chatPanel").hidden) { chatScrollBottom(); return; }
   $("chatPanel").hidden = false;
   if (window.visualViewport && !chatVVBound) {
@@ -4470,7 +4492,6 @@ function entrarNaGaleria() {
   document.body.classList.remove("locked");
   const enterBtn = $("gateEnterBtn");
   if (enterBtn) enterBtn.hidden = true;
-  if (window.loadArt) loadArt(); // arte do fundo/showcase, sob demanda
   render(); renderChat();
   clearTimeout(authBackupTimer); // trocar de conta não agenda backup duplicado
   authBackupTimer = setTimeout(() => backupAutomatico(gateEnteredEmail), 8000); // espera o sync assentar
@@ -4534,7 +4555,6 @@ function onAuth(email, ok) {
       clearTimeout(authBackupTimer);
       mostrarGateEntrar();
       if (gateMsg) gateMsg.textContent = "Bem-vindo(a), " + profile.role + " 🌻 Toque em Entrar para abrir a galeria.";
-      if (window.loadArt) loadArt(); // arte da tela de entrada, sob demanda
     }
   } else {
     /* Não autorizado/logout: reseta o "entrou" e restaura o login.
@@ -4556,7 +4576,6 @@ function onAuth(email, ok) {
       : "Entre com o Google usando o e-mail autorizado de vocês.") +
       (navigator.onLine === false
         ? " Sem internet agora — o login precisa de conexão; tente de novo ao reconectar." : "");
-    if (window.loadArt) loadArt(); // arte da tela de entrada, sob demanda
   }
 }
 /* v61: ao rolar o feed até perto do fim, pede fotos mais antigas
@@ -4627,6 +4646,7 @@ function comSync(fn) {
   semSyncAviso();
   return false;
 }
+let syncBadgeSig = null; /* v100: render só quando selo/fila mudam */
 function syncStatus(text, seal) {
   const gateMsg = $("gateMsg");
   /* v78: autorizado aguardando o Entrar mantém o "Bem-vindo(a)…" no gate;
@@ -4642,8 +4662,15 @@ function syncStatus(text, seal) {
   if (cs) cs.textContent = window.GaleriaSync && GaleriaSync.configured
     ? "sincronizado entre vocês" : "aguardando configuração";
   /* v61: fila mudou (erro/sucesso) → selo "não enviou" aparece/some já.
-     v78: só depois de Entrar — sync atrás do gate não renderiza nada. */
-  if (authorized && gateEntered) { render(); renderChat(); }
+     v78: só depois de Entrar — sync atrás do gate não renderiza nada.
+     v100 crash iPhone: status repetido sem mudança de fila/selo não
+     renderiza o app todo (boot tinha 4-6 renders completos). */
+  const sig = items.filter(syncBlocked).map((i) => i.id).join(",") + "|" +
+    items.reduce((n, i) => n + (i.pendingSync ? 1 : 0), 0);
+  if (sig !== syncBadgeSig) {
+    syncBadgeSig = sig;
+    if (authorized && gateEntered) { render(); renderChat(); }
+  }
 }
 async function applyRemoteCore(remote) {
   if (!remote || !remote.id) return false;
@@ -6312,16 +6339,27 @@ function registerServiceWorker(path) {
   if (!("serviceWorker" in navigator)) return;
   let hadController = !!navigator.serviceWorker.controller;
   let waitTimer = null;
+  let reloading = false; /* v100: trava em memória, vale mesmo se storage falhar */
   const reloadNow = () => {
+    if (reloading) return false;
     try {
-      const last = Number(sessionStorage.getItem("galeria-sw-reloaded-at") || 0);
-      if (Date.now() - last < 60000) return; // proteção contra loop
-      sessionStorage.setItem("galeria-sw-reloaded-at", String(Date.now()));
+      /* v100: localStorage (não sessionStorage) — trava vale entre
+         aberturas do PWA no iPhone e entre landing e app. */
+      const last = Number(localStorage.getItem("galeria-sw-reloaded-at") || 0);
+      if (Date.now() - last < 60000) return false; // proteção contra loop
+      localStorage.setItem("galeria-sw-reloaded-at", String(Date.now()));
     } catch (e) {}
+    reloading = true;
     location.reload();
+    return true;
   };
   const tryReload = () => {
-    if (document.hidden || !swUserBusy()) { clearInterval(waitTimer); waitTimer = null; reloadNow(); }
+    if (document.hidden || !swUserBusy()) {
+      if (reloadNow()) {
+        clearInterval(waitTimer); waitTimer = null;
+        document.removeEventListener("visibilitychange", tryReload);
+      } /* trava barrou: intervalo tenta de novo, reload não se perde */
+    }
   };
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (!hadController) { hadController = true; return; } // primeira instalação: sem recarga
@@ -6333,7 +6371,9 @@ function registerServiceWorker(path) {
   });
   navigator.serviceWorker.register(path, { updateViaCache: "none" })
     .then((reg) => {
-      if (reg.update) reg.update().catch(() => {});
+      /* v100 crash iPhone: sem reg.update() a cada abertura (o register
+         já checa; forçar descobria SW novo e recarregava na abertura).
+         Ficam: volta ao app (30min), pull-to-refresh e botão manual. */
       /* PWA do iPhone/Android fica dias aberto: procura versão nova ao
          voltar para o app (no máximo a cada 30 min). */
       let lastCheck = Date.now();
@@ -6374,7 +6414,7 @@ async function updateApp() {
       await Promise.all(regs.filter((r) => r.scope === swScope).map((r) => r.unregister()));
     }
   } catch (e) {}
-  try { sessionStorage.setItem("galeria-sw-reloaded-at", String(Date.now())); } catch (e) {}
+  try { localStorage.setItem("galeria-sw-reloaded-at", String(Date.now())); } catch (e) {}
   location.reload();
 }
 
@@ -6582,7 +6622,6 @@ if(_tabHome) _tabHome.addEventListener("click",async()=>{
   island("🔄","Atualizando…",1800);
   try{ items=await idbAll(); purgeExpiredStories(); render(); renderChat();
     if(window.GaleriaSync) GaleriaSync.flush();
-    if("serviceWorker" in navigator){const reg=await navigator.serviceWorker.getRegistration(); if(reg&&reg.update) reg.update().catch(()=>{});}
   }catch(e){}
 });
 
@@ -7884,9 +7923,19 @@ document.addEventListener("DOMContentLoaded", () => {
    (conferido na v61) e não deve ganhar um; a frente do SW deve tirar
    "./art.js" do precache para ele sair da carga inicial de verdade. */
 (function(){
-  function assignArt(){ var art=window.GALERIA_ART||{}; document.querySelectorAll("[data-art]").forEach(function(img){ var src=art[img.getAttribute("data-art")]; if(src&&!img.src) img.src=src; }); }
+  /* v100 crash iPhone: art.js (788KB) só depois do gate e só atribui
+     a arte que está prestes a aparecer — nunca todas no boot. A arte
+     do gate é JPG direto no HTML (65KB), sem art.js. */
+  var pendingArt=[];
+  function assignArt(){ var art=window.GALERIA_ART||{};
+    pendingArt=pendingArt.filter(function(img){
+      var src=art[img.getAttribute("data-art")];
+      if(src&&!img.src) img.src=src;
+      return !img.src;
+    }); }
   var artLoading=null;
-  function loadArt(){
+  function loadArt(imgs){
+    (imgs||[]).forEach(function(img){ if(pendingArt.indexOf(img)<0) pendingArt.push(img); });
     if(window.GALERIA_ART){assignArt();return Promise.resolve(true);}
     if(artLoading) return artLoading;
     artLoading=new Promise(function(resolve){
@@ -7901,11 +7950,12 @@ document.addEventListener("DOMContentLoaded", () => {
   var artImgs=document.querySelectorAll("[data-art]");
   if(artImgs.length&&"IntersectionObserver" in window){
     var io=new IntersectionObserver(function(es){
-      if(es.some(function(e){return e.isIntersecting;})){io.disconnect();loadArt();}
+      es.forEach(function(e){ if(e.isIntersecting){ io.unobserve(e.target); loadArt([e.target]); } });
     },{rootMargin:"240px"});
     artImgs.forEach(function(img){io.observe(img);});
   } else if(artImgs.length){
-    if("requestIdleCallback" in window) requestIdleCallback(loadArt,{timeout:3000}); else setTimeout(loadArt,1200);
+    var loadAll=function(){loadArt(artImgs);};
+    if("requestIdleCallback" in window) requestIdleCallback(loadAll,{timeout:3000}); else setTimeout(loadAll,1200);
   }
   /* v72: botão real de push (Configurações → Notificações); ver pushIniciarUi. */
   pushIniciarUi();
@@ -7919,7 +7969,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=99",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=100",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

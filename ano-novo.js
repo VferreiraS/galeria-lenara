@@ -62,6 +62,12 @@
   const FIM_SAUDACAO_MS = Date.UTC(2027, 0, 7, 4, 0, 0);
   const mqReduzido = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
   const economia = !!(navigator.connection && navigator.connection.saveData);
+  /* v100 crash iPhone: no toque, só o starlight é ambiente; este motor
+     só roda com preferência explícita gravada (toggle grava "on"). */
+  const mqToque = window.matchMedia ? window.matchMedia("(pointer: coarse)") : null;
+  const toque = () => !!(mqToque && mqToque.matches);
+  const prefExplicita = () => { try { return localStorage.getItem(CHAVE) !== null; } catch (e) { return false; } };
+  const ativo = () => ligado && (!toque() || prefExplicita());
 
   let ligado = lerPreferencia();
   let reduzido = !!(mqReduzido && mqReduzido.matches);
@@ -310,7 +316,7 @@
   }
 
   function dimensionar() {
-    const dpr = Math.min(window.devicePixelRatio || 1, economia ? 1 : 1.25);
+    const dpr = Math.min(window.devicePixelRatio || 1, economia || toque() ? 1 : 1.25);
     largura = canvas.clientWidth || window.innerWidth;
     altura = canvas.clientHeight || window.innerHeight;
     canvas.width = Math.round(largura * dpr);
@@ -916,14 +922,14 @@
   function quadro(agora) {
     if (!rodando) return;
     rafId = requestAnimationFrame(quadro);
-    if (agora - ultimoQuadro < QUADRO_MS) return;
+    if (agora - ultimoQuadro < (toque() ? 48 : QUADRO_MS)) return;
     ultimoQuadro = agora;
     draw(agora - inicio);
     verificarEstalos(agora - inicio);
   }
 
   function deveRodar() {
-    return ligado && !destruido && !document.hidden && !pausadoModal && !reduzido;
+    return ativo() && !destruido && !document.hidden && !pausadoModal && !reduzido;
   }
 
   function sincronizarMotor() {
@@ -942,7 +948,7 @@
         if (rafId) cancelAnimationFrame(rafId);
         rafId = 0;
       }
-      if (ligado && reduzido && !document.hidden) {
+      if (ativo() && reduzido && !document.hidden) {
         /* reduced-motion: um quadro bonito parado por tela */
         posicionarCanvas();
         dimensionar();
@@ -959,7 +965,7 @@
     document.documentElement.dataset.anoNovoTela = tela;
     if (mudou) {
       posicionarCanvas();
-      if (ligado && !document.hidden) dimensionar();
+      if (ativo() && !document.hidden) dimensionar();
       if (rodando) draw(performance.now() - inicio);
     }
     sincronizarMotor();

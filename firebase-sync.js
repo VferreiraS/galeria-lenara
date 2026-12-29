@@ -127,14 +127,14 @@
     });
   }
   /* v61: contrato com a frente do HTML/SW — SDK compat 10.12.2 vendor
-     local em ../vendor/ primeiro (mesmo ?v=99 do precache), CDN gstatic
+     local em ../vendor/ primeiro (mesmo ?v=100 do precache), CDN gstatic
      só como reserva se o arquivo local faltar/falhar. ATENÇÃO: se a CSP
      da página não listar www.gstatic.com em script-src, o navegador
      bloqueia a reserva CDN e só o vendor funciona (ver relatório). */
   async function loadSdkPart(file, pronto) {
     if (pronto()) return;
     try {
-      await loadScript("../vendor/" + file + "?v=99");
+      await loadScript("../vendor/" + file + "?v=100");
       if (pronto()) return;
       throw { code: "local/sdk-missing" };
     } catch (eVendor) {
@@ -926,7 +926,7 @@
      normal; o que for mais antigo vem por loadOlderPhotos() ao rolar
      (app.js chama). Item fora da janela NÃO é apagado localmente:
      deliverBatch ignora docChanges "removed". */
-  var PHOTOS_LIMIT = 300, PHOTOS_PAGE = 100;
+  var PHOTOS_LIMIT = 100, PHOTOS_PAGE = 100; /* v100 crash iPhone: janela inicial 300->100 (paginação cobre o resto) */
   var photosCursor = null, photosHasMore = true, photosLoadingOlder = false;
   function deliverBatch(snap, gen, uid) {
     var batch = [];
@@ -1101,9 +1101,21 @@
        Só o casal lê (regras); futura nunca aparece na tela. */
     try {
       var docId = window.firebase.firestore.FieldPath.documentId();
+      /* v100 crash iPhone: só poesias vencidas + 7 dias de folga
+         (antes as 365 baixavam em todo boot novo; futura nunca é
+         exibida e a regra de leitura do casal não restringe data).
+         poesiaBuscarHoje cobre virada com app aberto por dias. */
+      var tetoPoesia = (function () {
+        try {
+          var hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Cuiaba" }).format(new Date());
+          var p = hoje.split("-").map(Number);
+          var d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + 7));
+          return d.toISOString().slice(0, 10);
+        } catch (e) { return "9999-12-31"; }
+      })();
       var qPoesias = db.collection("photos")
         .where(docId, ">=", "poesia-")
-        .where(docId, "<", "poesia-~");
+        .where(docId, "<=", "poesia-" + tetoPoesia);
       unsub.push(qPoesias.onSnapshot(function (snap) {
         if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
         deliverBatch(snap, aGen, aUid);

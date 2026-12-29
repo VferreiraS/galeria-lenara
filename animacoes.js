@@ -44,6 +44,8 @@
   const mqReduzido = window.matchMedia
     ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
   const economia = !!(navigator.connection && navigator.connection.saveData);
+  const mqToque = window.matchMedia ? window.matchMedia("(pointer: coarse)") : null;
+  const toque = () => !!(mqToque && mqToque.matches);
   let reduzido = !!(mqReduzido && mqReduzido.matches);
 
   /* ---------- utilidades ---------- */
@@ -1401,7 +1403,7 @@
   function explodirPetalas(x, y, cores) {
     if (!confete || reduzido) return;
     confete({
-      particleCount: economia ? 22 : 38, spread: 68, startVelocity: 26, gravity: 0.55,
+      particleCount: economia || toque() ? 22 : 38, spread: 68, startVelocity: 26, gravity: 0.55,
       scalar: 0.95, ticks: 150, colors: cores,
       shapes: formaPetala ? [formaPetala, "circle"] : ["circle"],
       origin: { x: x / Math.max(1, largura), y: y / Math.max(1, altura) },
@@ -1437,7 +1439,7 @@
     return ANIMACOES.find((a) => a.id === atual) || ANIMACOES[0];
   }
   function dimensionar() {
-    const dpr = Math.min(window.devicePixelRatio || 1, economia ? 1.25 : 1.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, toque() ? 1 : economia ? 1.25 : 1.5);
     largura = canvas.clientWidth || window.innerWidth;
     altura = canvas.clientHeight || window.innerHeight;
     canvas.width = Math.round(largura * dpr);
@@ -1463,7 +1465,7 @@
     rafId = requestAnimationFrame(quadro);
     const item = itemAtual();
     if (!item.anim) return;
-    const intervalo = 1000 / (item.anim.fps || 30);
+    const intervalo = toque() ? 48 : 1000 / (item.anim.fps || 30);
     if (agora - ultimoQuadro < intervalo) return;
     const dt = Math.min(0.05, (agora - ultimoQuadro) / 1000 || 0.016);
     ultimoQuadro = agora;
@@ -1675,7 +1677,7 @@
     lista: () => ANIMACOES.map((a) => a.id),
     estado: () => ({
       atual, reduzido, rodando, aberta: !overlay.hidden, interacoes,
-      dpr: Math.min(window.devicePixelRatio || 1, economia ? 1.25 : 1.5),
+      dpr: Math.min(window.devicePixelRatio || 1, toque() ? 1 : economia ? 1.25 : 1.5),
       libs: { simplex: !!window.SimplexNoise, confetti: !!confete },
     }),
   };
