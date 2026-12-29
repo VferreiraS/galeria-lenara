@@ -1103,7 +1103,16 @@
       unsub.push(qPoesias.onSnapshot(function (snap) {
         if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
         deliverBatch(snap, aGen, aUid);
-      }, function () {}));
+      }, function (e) {
+        /* 29/12: erro aqui era engolido e a poesia do dia sumia da
+           prévia sem sinal. Avisa e reabre os listeners 1x. */
+        if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
+        status("⚠️ A poesia do dia não sincronizou (código: " + ((e && e.code) || "desconhecido") + "). Reabrindo a sincronização…", "⚠️ Poesia sem sincronizar");
+        if (!retriedCol.poesias && auth && auth.currentUser) {
+          retriedCol.poesias = true;
+          setTimeout(function () { if (gen === listenGen && geracaoAtual(aGen, aUid)) listen(); }, 3000);
+        }
+      }));
     } catch (e) {}
   }
   /* v62 (F2-02): revalida a sessão ao voltar para o app / reconectar.
