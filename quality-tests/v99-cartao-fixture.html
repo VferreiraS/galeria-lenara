@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fixture — v99: cartão da poesia + publicação da grade (só testes)</title>
+<link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+<main id="main">
+  <h1>Fixture v99 cartão/publicação (só testes, dados fictícios)</h1>
+  <section id="poesiaCard" class="poesia-card glass" aria-label="Poesia do dia para Lenara" hidden></section>
+  <div id="grade" class="search-grid"></div>
+</main>
+<section id="postView" role="dialog" aria-modal="true" class="post-view" hidden aria-label="Publicação">
+  <div class="post-view-head">
+    <button id="postViewBack" type="button" aria-label="Voltar para a grade">‹</button>
+    <strong>Publicação</strong>
+  </div>
+  <div id="postViewBody" class="post-view-body"></div>
+</section>
+<script>
+  /* Stubs mínimos: login/sync/mídia fora dos trechos reais injetados
+     pelo spec a partir de app.js. Papel Lenara: ela curte/comenta e
+     nunca vê contagem de poesias. Dados fictícios. */
+  let items = [];
+  let view = "home";
+  let authorized = true;
+  let gateEntered = true;
+  let profile = { role: "Lenara" };
+  let profileWho = "Vitor";
+  let profileTab = "grid";
+  let openReactionFor = null;
+  let commentReplyTo = null;
+  let uidSeq = 0;
+  let overlayPopSkip = 0;
+  function $(id) { return document.getElementById(id); }
+  function uid() { uidSeq += 1; return "uid" + uidSeq; }
+  function baseItem(type) {
+    return { id: uid(), type, caption: "", text: "", place: "", lat: null, lng: null,
+      date: "2026-12-29", author: profile.role, favorite: false, deleted: false,
+      pendingSync: true, updatedAt: Date.now(), archived: false, hideLikes: false,
+      commentsOff: false, pinned: false, carouselId: "", carouselIndex: 0,
+      dataUrl: "", thumb: "", mediaType: "", createdAt: Date.now() };
+  }
+  function vibrate() {}
+  function snackbar() {}
+  function idbPut() { return Promise.resolve(); }
+  function notifyPartnerEmail() {}
+  function syncBlocked() { return false; }
+  function syncRetryBadge() { return null; }
+  function safeImgUrl(u) { return u || ""; }
+  function mediaSrc(p) { return p.dataUrl || p.thumb || ""; }
+  function mediaThumbSrc(p) { return p.thumb || p.dataUrl || ""; }
+  function memWatch() {}
+  function fmtDur() { return "0:00"; }
+  function carouselEl() { return document.createElement("div"); }
+  function videoBox() { return document.createElement("div"); }
+  function bindDoubleTap(el, key, onSingle) {
+    el.addEventListener("click", () => onSingle());
+  }
+  function openLightbox() { window.__lightbox = true; }
+  function openPostMenu() { window.__menu = true; }
+  function openMapView() {}
+  function hasGeo() { return false; }
+  function groupOf(p) { return [p]; }
+  function pausarVideos() {}
+  function closeChat() {}
+  function closeNotif() {}
+  function setView() {}
+  async function touchItem(item) {
+    item.updatedAt = Date.now(); item.pendingSync = true; render();
+  }
+  function render() { renderPoesia(); renderPostView(); }
+  window.__poesia = function (data, titulo, texto) {
+    return { id: "poesia-" + data, type: "text", caption: "Para Lenara 🌻",
+      text: "🌻 " + titulo + "\n\n" + texto + "\n\n— Vitor, para Lenara 💛",
+      date: data, author: "Vitor", deleted: false, createdAt: 1, updatedAt: 1 };
+  };
+  window.__foto = function () {
+    return { id: "foto1", type: "photo", caption: "Legenda fictícia", text: "",
+      date: "2026-12-28", author: "Vitor", deleted: false, createdAt: 2, updatedAt: 2,
+      dataUrl: "data:image/gif;base64,R0lGODlhAQABAAAAACw=", thumb: "", mediaType: "" };
+  };
+  window.__ready = true;
+</script>
+</body>
+</html>

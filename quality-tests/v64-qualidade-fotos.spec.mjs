@@ -24,7 +24,7 @@ test("telas grandes usam foto cheia; miniatura só em grade/bolha", () => {
   const boasVindas = trecho("/* v63: boas-vindas", "function render() {");
   expect(boasVindas).toContain("mediaSrc(foto)");
   expect(boasVindas).not.toContain("mediaThumbSrc");
-  const grade = trecho("function searchThumb(p)", "function textTile(p)");
+  const grade = trecho("function searchThumb(p, abrirPublicacao)", "function textTile(p, abrirPublicacao)");
   expect(grade).toContain("mediaThumbSrc(p)");
   expect(trecho("function showLightbox()", "function currentPhoto()")).toContain("mediaSrc(p)");
   expect(trecho("function showStory()", "function nextStory()")).toContain("mediaSrc(s)");

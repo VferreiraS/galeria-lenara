@@ -28,7 +28,7 @@ const TRECHOS = [
   ["/* v60: comentário (topo) ou resposta", "/* Reação: uma por pessoa"],
   ["/* Reação: uma por pessoa", "function profilePhoto("],
   ["function keepCommentDraft(", "function patchCard("],
-  ["function postActions(p) {", "/* ---------------- Poesias 365"],
+  ["function postActions(p, opts) {", "/* ---------------- Poesias 365"],
   ["/* v60: fileira de reações fecha ao tocar fora.", "/* v18/v57: versão nova do service worker"],
 ];
 

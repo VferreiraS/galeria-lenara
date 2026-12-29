@@ -61,11 +61,7 @@ function codigoReal() {
 // o tile stub só expõe o texto para a asserção de ausência).
 const STUBS = `
   let search = "";
-  let profile = { role: "Lenara" };
-  let profileWho = "Vitor";
-  let profileTab = "texts";
-  let openReactionFor = null;
-  let commentReplyTo = null;
+  profileTab = "texts"; // fixture v62 já declara profile/profileWho/etc.
   const PAIR_ROLES = ["Vitor", "Lenara"];
   const REACTION_EMOJIS = [];
   const ID_RE = /^[A-Za-z0-9_-]+$/;
@@ -88,8 +84,9 @@ const STUBS = `
     return el;
   }
   function postCard(p) { return tileStub(p); }
-  function textTile(p) { return tileStub(p); }
-  function searchThumb(p) { return tileStub(p); }
+  function postActions() { const el = document.createElement("div"); el.className = "post-actions-wrap"; return el; }
+  function textTile(p, abrirPublicacao) { return tileStub(p); }
+  function searchThumb(p, abrirPublicacao) { return tileStub(p); }
   const perfilDom = document.createElement("section");
   perfilDom.innerHTML =
     '<span id="profileName"></span><span id="profileAvatar"></span>' +

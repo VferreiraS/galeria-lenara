@@ -1150,7 +1150,7 @@ function postHead(p) {
   head.appendChild(menu);
   return head;
 }
-function postActions(p) {
+function postActions(p, opts) {
   const wrap = document.createElement("div"); wrap.className = "post-actions-wrap";
   const bar = document.createElement("div"); bar.className = "post-actions";
   const liked = !!myLike(p.id), likes = likesFor(p.id).length, comments = commentsFor(p.id);
@@ -1169,7 +1169,8 @@ function postActions(p) {
   favBtn.setAttribute("aria-label", isFav(p) ? "Remover dos seus salvos" : "Salvar para você");
   favBtn.setAttribute("aria-pressed", String(isFav(p)));
   favBtn.addEventListener("click", async () => { await toggleFav(p); });
-  bar.append(likeBtn, comBtn, favBtn); wrap.appendChild(bar);
+  if (opts && opts.semFav) bar.append(likeBtn, comBtn); else bar.append(likeBtn, comBtn, favBtn);
+  wrap.appendChild(bar);
   const seloLike = syncRetryBadge(likesFor(p.id).filter((i) => i.author === profile.role));
   if (seloLike) wrap.appendChild(seloLike);
   if (likes && !p.hideLikes) {
@@ -1448,8 +1449,10 @@ function poesiaParse(item) {
   }
   let titulo = "Uma poesia para você";
   if (/^🌻/.test(blocos[0] || "")) titulo = blocos.shift().replace(/^🌻\s*/, "").trim() || titulo;
+  /* 29/12 (ordem do Vitor): assinatura exibida é só "Para Lenara."
+     — o dado sincronizado não muda, só a exibição no cartão. */
   return { titulo, texto: blocos.join("\n\n"), acrostico,
-    assinatura: assinatura || "— Vitor, para Lenara 💛", credito };
+    assinatura: "Para Lenara.", credito };
 }
 /* Só poesias já sincronizadas e já vencidas (hoje ou antes, em
    Cuiaba): uma poesia futura nunca aparece antes do dia, mesmo se
@@ -1513,15 +1516,48 @@ function renderPoesia() {
      quando a poesia de hoje chega pela sincronização, o cartão
      re-renderiza no próximo render geral, sem recarregar o app. */
   const previa = typeof profile !== "undefined" && profile.role === "Vitor" && horaCuiabaMin() < 380;
+  /* 29/12: curtir/comentar no cartão — a chave inclui as ações de
+     cada poesia (curtidas, comentários, reações, alvo de resposta),
+     senão curtida/comentário novo não redesenharia o cartão. */
+  const idxAcoes = lista.length ? feedIndex() : null;
+  const acoesSig = (id) => idxAcoes ? [
+    (idxAcoes.likes.get(id) || []).slice().sort().join(","),
+    (idxAcoes.comments.get(id) || []).slice().sort().join(","),
+    (idxAcoes.reactions.get(id) || []).slice().sort().join(","),
+    openReactionFor && idxAcoes.postOf.get(openReactionFor) === id ? "o:" + openReactionFor : "",
+    commentReplyTo && commentReplyTo.postId === id
+      ? "r:" + commentReplyTo.parentId + ":" + commentReplyTo.replyToId : "",
+  ].join(";") : "";
   const key = [hoje, view, authorized, previa,
-    lista.map((x) => x.item.id + ":" + (x.item.updatedAt || 0) + ":" + (x.item.text || "").length).join(","),
+    typeof profile !== "undefined" ? profile.role : "",
+    lista.map((x) => x.item.id + ":" + (x.item.updatedAt || 0) + ":" + (x.item.text || "").length
+      + ":" + acoesSig(x.item.id)).join(","),
   ].join("|");
   if (key === poesiaRenderKey && card.children.length) { card.hidden = !authorized || view !== "home"; return; }
   poesiaRenderKey = key;
   card.hidden = !authorized || view !== "home";
   if (card.hidden) return;
   const arquivoAberto = !!(card.querySelector(".poesia-arquivo") && card.querySelector(".poesia-arquivo").open);
+  /* Rascunho de comentário sobrevive à reconstrução (sync chegando
+     enquanto digita não apaga o texto nem fecha o teclado). */
+  const rascunhos = new Map();
+  card.querySelectorAll(".comment-form").forEach((f) => {
+    const inp = f.querySelector("input");
+    if (f._post && inp && inp.value) rascunhos.set(f._post.id,
+      { valor: inp.value, foco: document.activeElement === inp });
+  });
   while (card.firstChild) card.firstChild.remove();
+  const restaurarRascunhos = () => {
+    if (!rascunhos.size) return;
+    card.querySelectorAll(".comment-form").forEach((f) => {
+      const r = f._post && rascunhos.get(f._post.id);
+      const inp = f.querySelector("input");
+      if (!r || !inp) return;
+      inp.value = r.valor;
+      inp.dispatchEvent(new Event("input", { bubbles: true }));
+      if (r.foco) { try { inp.focus({ preventScroll: true }); } catch (e) {} }
+    });
+  };
   const kicker = document.createElement("p"); kicker.className = "poesia-kicker";
   const titulo = document.createElement("h2");
   const meta = document.createElement("p"); meta.className = "poesia-meta";
@@ -1534,7 +1570,7 @@ function renderPoesia() {
     titulo.textContent = "Uma poesia para você";
     meta.textContent = "Uma poesia nova toda manhã, dedicada pelo Vitor.";
     texto.textContent = "Prepare o coração, Lenara: todo dia uma poesia diferente, aqui na galeria e no seu e-mail. 💛";
-    assinatura.textContent = "— Vitor";
+    assinatura.textContent = "Para Lenara.";
     card.append(kicker, titulo, meta, texto, assinatura);
     return;
   }
@@ -1557,6 +1593,9 @@ function renderPoesia() {
     credito.textContent = "🎨 " + p.credito;
     card.appendChild(credito);
   }
+  /* 29/12 (ordem do Vitor): curtir e comentar também no cartão,
+     mesmo sistema dos posts (targetId = id da poesia). */
+  card.appendChild(postActions(atual.item, { semFav: true }));
   if (lista.length > 1) {
     const arquivo = document.createElement("details"); arquivo.className = "poesia-arquivo";
     const resumo = document.createElement("summary");
@@ -1579,6 +1618,7 @@ function renderPoesia() {
           const c = document.createElement("p"); c.className = "poesia-credito";
           c.textContent = "🎨 " + pa.credito; art.appendChild(c);
         }
+        art.appendChild(postActions(antiga.item, { semFav: true }));
         arquivo.appendChild(art);
       });
     };
@@ -1586,6 +1626,100 @@ function renderPoesia() {
     if (arquivoAberto) { arquivo.open = true; preencherArquivo(); }
     card.appendChild(arquivo);
   }
+  restaurarRascunhos();
+}
+/* 29/12 (ordem do Vitor): no perfil, clicar numa postagem da grade
+   abre a publicação completa estilo Instagram — conteúdo, autor,
+   legenda/texto, data, curtir, comentar e as opções que já existem
+   (menu •••, salvar, compartilhar...). Foto/texto reaproveitam o
+   postCard do feed; poesia abre formatada como no cartão. Fechar
+   volta à grade na mesma posição (rolagem da página preservada). */
+let postViewId = "", postViewSig = "", postViewOpener = null, postViewScroll = 0;
+function poesiaViewCard(item) {
+  const p = poesiaParse(item);
+  const card = document.createElement("article");
+  card.className = "post-card poesia-view";
+  card.appendChild(postHead(item));
+  const corpo = document.createElement("div"); corpo.className = "poesia-view-corpo";
+  const kicker = document.createElement("p"); kicker.className = "poesia-kicker";
+  kicker.textContent = "🌻 Para Lenara";
+  const titulo = document.createElement("h2"); titulo.textContent = p.titulo;
+  const meta = document.createElement("p"); meta.className = "poesia-meta";
+  meta.textContent = fmtDate(item.id.slice(7));
+  const texto = document.createElement("p"); texto.className = "poesia-texto";
+  texto.textContent = p.texto;
+  const assinatura = document.createElement("p"); assinatura.className = "poesia-assinatura";
+  assinatura.textContent = p.assinatura;
+  corpo.append(kicker, titulo, meta, texto);
+  if (p.acrostico) corpo.appendChild(acrosticoEl(p.acrostico));
+  corpo.appendChild(assinatura);
+  if (p.credito) {
+    const credito = document.createElement("p"); credito.className = "poesia-credito";
+    credito.textContent = "🎨 " + p.credito;
+    corpo.appendChild(credito);
+  }
+  card.appendChild(corpo);
+  card.appendChild(postActions(item));
+  return card;
+}
+function renderPostView() {
+  const tela = $("postView");
+  if (!tela || !postViewId) return;
+  const item = items.find((i) => i.id === postViewId && !i.deleted);
+  if (!item || poesiaFutura(item)) { closePostView(); return; }
+  const idx = feedIndex();
+  const sig = postSig(item, false, idx) + "|" + (item.text || "").length;
+  if (sig === postViewSig && $("postViewBody").children.length) return;
+  postViewSig = sig;
+  const corpo = $("postViewBody");
+  const formAntigo = corpo.querySelector(".comment-form");
+  const inpAntigo = formAntigo && formAntigo.querySelector("input");
+  const rascunho = inpAntigo && inpAntigo.value
+    ? { valor: inpAntigo.value, foco: document.activeElement === inpAntigo } : null;
+  const rolagem = tela.scrollTop;
+  while (corpo.firstChild) corpo.firstChild.remove();
+  const ehPoesia = /^poesia-\d{4}-\d{2}-\d{2}$/.test(item.id || "");
+  corpo.appendChild(ehPoesia ? poesiaViewCard(item) : postCard(item));
+  tela.scrollTop = rolagem;
+  if (rascunho) {
+    const inp = corpo.querySelector(".comment-form input");
+    if (inp) {
+      inp.value = rascunho.valor;
+      inp.dispatchEvent(new Event("input", { bubbles: true }));
+      if (rascunho.foco) { try { inp.focus({ preventScroll: true }); } catch (e) {} }
+    }
+  }
+}
+function openPostView(id) {
+  const item = items.find((i) => i.id === id && !i.deleted);
+  if (!item || poesiaFutura(item)) return;
+  if (typeof pausarVideos === "function") pausarVideos();
+  const tela = $("postView");
+  if (!tela) return;
+  const estavaFechada = tela.hidden;
+  if (estavaFechada) {
+    postViewOpener = document.activeElement;
+    postViewScroll = window.scrollY;
+  }
+  postViewId = id; postViewSig = "";
+  tela.hidden = false;
+  document.documentElement.classList.add("lb-lock");
+  if (estavaFechada) history.pushState({ postView: true }, "");
+  renderPostView();
+  tela.scrollTop = 0;
+  if (estavaFechada) { try { $("postViewBack").focus({ preventScroll: true }); } catch (e) {} }
+}
+function closePostView(fromPop) {
+  const tela = $("postView");
+  if (!tela || tela.hidden) { postViewId = ""; return; }
+  tela.hidden = true;
+  postViewId = ""; postViewSig = "";
+  document.documentElement.classList.remove("lb-lock");
+  if (typeof pausarVideos === "function") pausarVideos();
+  if (!fromPop && history.state && history.state.postView) { overlayPopSkip++; history.back(); }
+  window.scrollTo({ top: postViewScroll, behavior: "auto" });
+  const op = postViewOpener; postViewOpener = null;
+  if (op && op.isConnected && op.focus) { try { op.focus({ preventScroll: true }); } catch (e) {} }
 }
 function feedIndex() {
   const likes = new Map(), comments = new Map(), photos = new Map(), reactions = new Map();
@@ -1827,7 +1961,7 @@ function renderNow() {
   renderQueued = false;
   if (!authorized) { openReactionFor = null; commentReplyTo = null; return; } /* v60: sair da conta limpa o estado de resposta/reação */
   if (!gateEntered) return; /* v78: autorizado sem tocar em Entrar não renderiza o feed atrás do gate */
-  renderStories(); renderProfile(); updateChatBadge(); updateNotifBadge(); renderPoesia(); renderShowcaseFotos(); renderNesteDia(); pedirPersistencia();
+  renderStories(); renderProfile(); updateChatBadge(); updateNotifBadge(); renderPoesia(); renderPostView(); renderShowcaseFotos(); renderNesteDia(); pedirPersistencia();
   const isProfile = view === "profile";
   $("profileView").hidden = !isProfile;
   $("gallery").hidden = isProfile;
@@ -1958,7 +2092,7 @@ function memForget(root) {
   if (memSrcs.has(root)) memIO.unobserve(root);
   root.querySelectorAll(".carousel, .post-media img, .search-thumb img").forEach((u) => memIO.unobserve(u));
 }
-function searchThumb(p) {
+function searchThumb(p, abrirPublicacao) {
   const b = document.createElement("button"); b.type = "button"; b.className = "search-thumb";
   const img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async"; img.width = 360; img.height = 360;
   img.src = mediaThumbSrc(p); img.alt = p.caption || "Foto de Vitor e Lenara";
@@ -1974,10 +2108,10 @@ function searchThumb(p) {
     b.setAttribute("aria-label", "Vídeo de " + (p.author || "Vitor e Lenara") + ", " + durFalada(vid.durationMs) + (p.caption ? ": " + p.caption : ""));
     img.alt = "";
   }
-  b.addEventListener("click", () => openLightbox(p.id));
+  b.addEventListener("click", () => { if (abrirPublicacao) openPostView(p.id); else openLightbox(p.id); });
   return b;
 }
-function textTile(p) {
+function textTile(p, abrirPublicacao) {
   const b = document.createElement("button"); b.type = "button";
   b.className = "search-thumb text-tile";
   b.setAttribute("aria-expanded", "false");
@@ -1988,6 +2122,7 @@ function textTile(p) {
   badge.textContent = String(p.id || "").startsWith("poesia-") ? "🌻" : "✍️";
   b.append(body, badge);
   b.addEventListener("click", () => {
+    if (abrirPublicacao) { openPostView(p.id); return; }
     const open = b.classList.toggle("text-tile-open");
     b.setAttribute("aria-expanded", String(open));
     b.setAttribute("aria-label", (open ? "Recolher" : "Expandir") + " texto de " + (p.author || "Vitor e Lenara"));
@@ -2147,7 +2282,7 @@ function renderProfile() {
   }
   if (profileTab === "texts") { list.forEach((p) => box.appendChild(postCard(p))); return; }
   const grid = document.createElement("div"); grid.className = "search-grid";
-  list.forEach((p) => grid.appendChild(p.type === "text" ? textTile(p) : searchThumb(p)));
+  list.forEach((p) => grid.appendChild(p.type === "text" ? textTile(p, true) : searchThumb(p, true)));
   box.appendChild(grid);
 }
 function updateChatBadge() {
@@ -5600,6 +5735,7 @@ function bind() {
   });
 
   $("lbClose").addEventListener("click", () => closeLightbox());
+  $("postViewBack").addEventListener("click", () => closePostView());
   $("lbPrev").addEventListener("click", () => { if (lightboxIndex > 0) { lightboxIndex--; showLightbox(); } });
   $("lbNext").addEventListener("click", () => { if (lightboxIndex < lightboxList.length - 1) { lightboxIndex++; showLightbox(); } });
   $("lbFav").addEventListener("click", async () => {
@@ -5797,6 +5933,7 @@ function bind() {
     else if (!$("chatPanel").hidden) closeChat(true);
     else if (!$("storyViewer").hidden) { if (!(history.state && history.state.story)) closeStory(true); }
     else if (!$("lightbox").hidden) { if (!(history.state && history.state.lightbox)) closeLightbox(true); }
+    else if (!$("postView").hidden) { if (!(history.state && history.state.postView)) closePostView(true); }
     else if (!$("profileSheet").hidden) closeProfile(true);
     else if (!$("publishSheet").hidden) closeSheet(true);
   });
@@ -5807,6 +5944,8 @@ function bind() {
       if (e.key === "ArrowRight") $("lbNext").click();
       if (e.key === "ArrowLeft") $("lbPrev").click();
       if (e.key === "Escape") closeLightbox();
+    } else if (!$("postView").hidden && e.key === "Escape") {
+      closePostView();
     } else if (!$("storyViewer").hidden) {
       if (e.key === "ArrowRight") nextStory();
       if (e.key === "ArrowLeft") prevStory();

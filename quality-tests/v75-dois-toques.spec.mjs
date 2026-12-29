@@ -32,7 +32,7 @@ const CODIGO = [
   trecho("function videoBox(p, likePost)", "async function toggleBoxVideo"),
   trecho("function feedAspect(box, img)", "function renderStories()"),
   trecho("function carouselEl(p)", "var carouselResizeBound"),
-  trecho("function postActions(p) {", "/* ---------------- Poesias 365"),
+  trecho("function postActions(p, opts) {", "/* ---------------- Poesias 365"),
 ].join("\n");
 
 async function abrir(page, { reducedMotion = false } = {}) {

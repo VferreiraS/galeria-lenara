@@ -34,7 +34,10 @@ function codigoReal() {
   return [
     trecho("function todayLocal()", "let snackTimer"),
     trecho("const MONTHS", "const isStory"),
+    trecho("function timeAgo(", "/* v76: curtida"),
+    trecho("const likesFor", "/* ---------------- Poesias 365"),
     secaoPoesia(),
+    trecho("function feedIndex()", "/* Agendador:"),
   ].join("\n");
 }
 
@@ -95,7 +98,7 @@ test("cartão mostra a poesia de hoje sincronizada, com acróstico e crédito em
   await expect(card(page).locator(":scope > .poesia-meta")).toHaveText(fmt(datas.hoje));
   await expect(card(page).locator(":scope > .poesia-texto")).toContainText("Verso de hoje");
   await expect(card(page).locator(".poesia-acrostico-linha")).toHaveCount(6);
-  await expect(card(page).locator(":scope > .poesia-assinatura")).toHaveText("— Vitor, para Lenara 💛");
+  await expect(card(page).locator(":scope > .poesia-assinatura")).toHaveText("Para Lenara.");
   await expect(card(page).locator(":scope > .poesia-credito")).toHaveText("🎨 Obra fictícia, de Vincent van Gogh");
   // Item sem URL de arte: nenhuma figura/imagem inventada.
   await expect(card(page).locator("figure, img")).toHaveCount(0);

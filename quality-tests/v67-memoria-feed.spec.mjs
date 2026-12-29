@@ -13,8 +13,8 @@ function trecho(de, ate) {
   if (a < 0 || b < 0) throw new Error("marcador mudou: " + de);
   return appSrc.slice(a, b);
 }
-const MEM = trecho("/* v67: memória do feed.", "function searchThumb(p)");
-const GRADE = trecho("function searchThumb(p)", "function textTile(p)");
+const MEM = trecho("/* v67: memória do feed.", "function searchThumb(p, abrirPublicacao)");
+const GRADE = trecho("function searchThumb(p, abrirPublicacao)", "function textTile(p, abrirPublicacao)");
 const ASPECTO = trecho("function feedAspect(box, img)", "function postCard(p)");
 const CARD = trecho("function postCard(p)", "function renderStories()");
 const CARROSSEL = trecho("function carouselEl(p)", "var carouselResizeBound");
@@ -33,7 +33,7 @@ test("feed/carrossel seguem mediaSrc cheio; grade segue miniatura; src fora de a
   expect(MEM).toContain("new WeakMap()");
   expect(MEM).not.toMatch(/dataset\.(src|full|orig)|setAttribute\("data-src/);
   // re-render não vaza no observer
-  expect(trecho("function renderNow()", "function searchThumb(p)")).toContain("memForget(el)");
+  expect(trecho("function renderNow()", "function searchThumb(p, abrirPublicacao)")).toContain("memForget(el)");
   // fx46/fx49 preferem o fingerprint da criação
   expect(appSrc).toContain("img.dataset.mfp || fp(img.getAttribute(\"src\"))");
   expect(appSrc).toContain("img.dataset.mfp || img.getAttribute(\"src\")");

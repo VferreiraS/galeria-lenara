@@ -503,7 +503,7 @@ html[data-theme="dark"] .reaction-picker{background:#0a1730}
 .auth-gate{background:transparent}
 .auth-gate-art{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0;filter:saturate(1.1);z-index:-2}
 .auth-gate::after{content:"";position:fixed;inset:0;background:linear-gradient(180deg,rgba(20,38,118,.25),rgba(8,16,38,.78));z-index:-1}
-.auth-card{width:min(92vw,400px);max-height:92vh;overflow-y:auto;display:flex;flex-direction:column;align-items:center;gap:13px;padding:30px 24px;border-radius:32px;background:linear-gradient(150deg,rgba(255,248,230,.20),rgba(20,38,76,.38));backdrop-filter:blur(26px) saturate(190%);-webkit-backdrop-filter:blur(26px) saturate(190%);border:1px solid rgba(255,248,230,.38);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 24px 60px rgba(0,0,0,.45)}
+.auth-card{width:min(92vw,400px);max-height:92vh;overflow-y:auto;display:flex;flex-direction:column;align-items:center;gap:13px;padding:30px 24px;border-radius:32px;background:linear-gradient(150deg,rgba(255,248,230,.20),rgba(20,38,76,.38));backdrop-filter:blur(26px) saturate(190%);-webkit-backdrop-filter:blur(26px) saturate(190%);border:1px solid rgba(255,248,230,.48);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 24px 60px rgba(0,0,0,.45)}
 .auth-logo{font-size:64px;margin:0}
 .auth-card h2{font-family:'Grand Hotel',cursive;font-weight:400;font-size:38px}
 @media (prefers-reduced-transparency:reduce){.glass,.bottom-nav,.sheet,.auth-card,.post{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(20,38,76,.97)!important}}
@@ -3855,3 +3855,43 @@ body.locked .auth-gate.gate-inapp .gate-google { display: none !important; }
   .grid{gap:10px}.month-title{font-size:15.5px;margin:16px 2px 9px}
   .photo-caption{font-size:14px}
 }
+
+/* 29/12 (ordem do Vitor): cartão da poesia em Liquid Glass
+   translúcido — vidro com blur e reflexo, só letras e ícones em
+   destaque sobre o AMOLED/girassóis. Exceção ao #111 sólido do
+   AMOLED, só neste cartão; animações (tilt/glow fx46) mantidas. */
+html[data-theme="dark"] #poesiaCard.poesia-card.glass{
+  background:linear-gradient(145deg,rgba(255,248,230,.20),rgba(255,207,63,.10) 38%,rgba(127,178,229,.16) 72%,rgba(255,255,255,.08))!important;
+  backdrop-filter:blur(18px) saturate(170%);
+  -webkit-backdrop-filter:blur(18px) saturate(170%);
+  border:1px solid rgba(255,248,230,.48);
+  border-radius:26px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.5),inset 0 -1px 0 rgba(255,255,255,.12),inset 1px 0 0 rgba(255,255,255,.14),0 18px 44px rgba(0,0,0,.5);
+}
+html[data-theme="dark"] #poesiaCard .poesia-texto,
+html[data-theme="dark"] #poesiaCard h2{color:#fff8e6;text-shadow:0 1px 10px rgba(0,0,0,.45)}
+html[data-theme="dark"] #poesiaCard .poesia-meta{color:#ffe9a8;opacity:.92}
+html[data-theme="dark"] #poesiaCard .poesia-acrostico{
+  background:linear-gradient(150deg,rgba(255,248,230,.12),rgba(255,255,255,.04));
+  border:1px solid rgba(255,233,168,.4);
+  backdrop-filter:blur(12px) saturate(160%);
+  -webkit-backdrop-filter:blur(12px) saturate(160%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.4);
+}
+html[data-theme="dark"] #poesiaCard .comment-form input{
+  background:rgba(0,0,0,.38);border-color:rgba(255,248,230,.4);color:#fff8e6;
+}
+html[data-theme="dark"] #poesiaCard .poesia-arquivo article{border-top-color:rgba(255,248,230,.22)}
+#poesiaCard .post-actions-wrap{margin-top:10px}
+#poesiaCard .poesia-arquivo .post-actions-wrap{margin-top:6px}
+
+/* 29/12: publicação aberta da grade do perfil (estilo Instagram) */
+.post-view{position:fixed;inset:0;z-index:39;background:#000;color:#fff8e6;overflow-y:auto;overscroll-behavior:contain}
+.post-view[hidden]{display:none!important}
+.post-view-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:6px;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;background:rgba(0,0,0,.88);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);border-bottom:1px solid rgba(245,185,33,.3)}
+.post-view-head button{border:0;background:none;color:#fff8e6;font-size:34px;line-height:1;min-width:48px;min-height:48px;cursor:pointer;border-radius:50%}
+.post-view-head strong{font-size:17px}
+.post-view-body{max-width:560px;margin:0 auto;padding:10px 0 calc(28px + env(safe-area-inset-bottom))}
+.post-view-body .post-card{margin:0 8px}
+.poesia-view-corpo{padding:16px 18px 4px}
+.poesia-view-corpo h2{margin:6px 0 2px;font-size:clamp(24px,6.5vw,32px);letter-spacing:-.02em;line-height:1.12}
