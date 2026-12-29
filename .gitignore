@@ -42,3 +42,8 @@ relatorio*.md
 revisao-claude-ano-novo.md
 revisao-som.md
 PUBLICACAO.md
+
+# Internos: ficam locais, nunca no repo publico
+firestore.rules
+CHANGELOG.md
+quality-tests/

@@ -62,3 +62,7 @@ playwright.quality.config.mjs
 .semgrep.yml
 .semgrepignore
 PUBLICACAO.md
+
+firestore.rules
+CHANGELOG.md
+quality-tests/
