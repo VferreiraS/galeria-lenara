@@ -194,6 +194,8 @@ test("arquivos: custo zero, sem gravar, sem innerHTML, regras propostas fechadas
   expect(js).toContain("echoCancellation: true");
   expect(js).toContain("noiseSuppression: true");
   expect(js).toContain("falta ativar as regras da chamada no Firebase");
+  expect(js).toContain("Amor, a ligação ainda está sendo ativada");
+  expect(js).toContain('id.meuNome === "Lenara"');
   expect(js).toContain("window.GaleriaChamada");
   expect(js).toContain("__galeriaChamadaTest");
   expect(css).toContain("min-height: 44px");

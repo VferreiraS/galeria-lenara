@@ -35,9 +35,16 @@
   ];
   const TIMEOUT_CONECTANDO_MS = 30000;
   const MAX_RESTARTS = 3;
-  const MSG_REGRAS =
+  const MSG_REGRAS_VITOR =
     "A chamada ainda não foi ativada: falta ativar as regras da chamada no Firebase. " +
-    "Peça para o Vitor colar o bloco de chamadas nas regras do Firestore (console) e publicar.";
+    "Cole o bloco de chamadas nas regras do Firestore (console) e publique.";
+  const MSG_REGRAS_LENARA =
+    "Amor, a ligação ainda está sendo ativada 🌻 " +
+    "Avisa o Vitor que apareceu esta tela, tá? Não é erro seu.";
+  function msgRegras() {
+    const id = identidade();
+    return id && id.meuNome === "Lenara" ? MSG_REGRAS_LENARA : MSG_REGRAS_VITOR;
+  }
   const mqReduzido = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 
   /* ---------- máquina de estados pura (testável sem DOM/rede) ---------- */
@@ -118,8 +125,35 @@
   const canvas = el("canvas", "chamada-ondas");
   canvas.setAttribute("aria-hidden", "true");
   const conteudo = el("div", "chamada-conteudo");
+  const fundoFoto = el("img", "chamada-fundo-foto");
+  fundoFoto.alt = "";
+  fundoFoto.setAttribute("aria-hidden", "true");
+  fundoFoto.hidden = true;
   const avatar = el("div", "chamada-avatar", "🌻");
   avatar.setAttribute("aria-hidden", "true");
+  const avatarFoto = el("img", "chamada-avatar-foto");
+  avatarFoto.alt = "";
+  avatarFoto.hidden = true;
+  avatar.appendChild(avatarFoto);
+  function atualizarAvatar(nome) {
+    let src = "";
+    try {
+      if (typeof window.GaleriaFotoPerfil === "function") src = window.GaleriaFotoPerfil(nome) || "";
+    } catch { src = ""; }
+    if (src) {
+      avatarFoto.src = src;
+      avatarFoto.hidden = false;
+      fundoFoto.src = src;
+      fundoFoto.hidden = false;
+      avatar.classList.add("com-foto");
+    } else {
+      avatarFoto.hidden = true;
+      avatarFoto.removeAttribute("src");
+      fundoFoto.hidden = true;
+      fundoFoto.removeAttribute("src");
+      avatar.classList.remove("com-foto");
+    }
+  }
   const nomeEl = el("h2", "chamada-nome", "");
   const statusEl = el("p", "chamada-status", "");
   statusEl.setAttribute("aria-live", "polite");
@@ -175,6 +209,7 @@
   const audioRemoto = el("audio", "chamada-audio-remoto");
   audioRemoto.autoplay = true;
   audioRemoto.setAttribute("playsinline", "");
+  tela.appendChild(fundoFoto);
   conteudo.appendChild(avatar);
   conteudo.appendChild(nomeEl);
   conteudo.appendChild(statusEl);
@@ -361,6 +396,7 @@
   /* ---------- tela / estados visuais ---------- */
   function mostrarTela(nome, status) {
     nomeEl.textContent = nome || "";
+    atualizarAvatar(nome || "");
     statusEl.textContent = status || "";
     tela.hidden = false;
     dimensionarCanvas();
@@ -902,7 +938,7 @@
         aoAtualizarDocSaida(doc, id, t);
       }, function (e) {
         if (minhaSessao !== sessao) return;
-        if (ehPermissaoNegada(e)) { marcarRegrasPendentes(); erroNaTela(MSG_REGRAS); }
+        if (ehPermissaoNegada(e)) { marcarRegrasPendentes(); erroNaTela(msgRegras()); }
       });
       if (typeof unsub === "function") unsubs.push(unsub);
       iniciarToque(false);
@@ -918,7 +954,7 @@
       if (minhaSessao !== sessao) return false;
       if (ehPermissaoNegada(e)) {
         marcarRegrasPendentes();
-        erroNaTela(MSG_REGRAS);
+        erroNaTela(msgRegras());
       } else if (e && (e.name === "NotAllowedError" || e.name === "NotFoundError"
           || e.name === "SecurityError" || e.message === "sem-microfone")) {
         erroNaTela(mensagemErroMidia(e));
@@ -1099,7 +1135,7 @@
       if (minhaSessao !== sessao) return false;
       if (ehPermissaoNegada(e)) {
         marcarRegrasPendentes();
-        erroNaTela(MSG_REGRAS);
+        erroNaTela(msgRegras());
       } else if (e && (e.name === "NotAllowedError" || e.name === "NotFoundError"
           || e.name === "SecurityError" || e.message === "sem-microfone")) {
         t.atualizar(callId, { estado: "recusada", atualizadaEm: Date.now() }).catch(function () {});

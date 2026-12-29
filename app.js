@@ -1094,6 +1094,8 @@ function profilePhoto(author) {
   const it = items.find((i) => i.type === "profile" && i.author === author && !i.deleted);
   return it ? (safeImgUrl(it.dataUrl) || safeImgUrl(it.thumb)) : "";
 }
+// capa da ligação usa a foto de perfil do outro lado (chamada.js)
+window.GaleriaFotoPerfil = profilePhoto;
 function fillAvatar(el, author) {
   const src = profilePhoto(author);
   el.classList.toggle("lenara", author === "Lenara");

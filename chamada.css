@@ -623,3 +623,39 @@ body:has(#chatPanel:not([hidden])) .chamada-aviso {
     transition: none;
   }
 }
+
+/* foto de perfil do outro lado na capa (girassol só de reserva) */
+.chamada-fundo-foto {
+  position: absolute;
+  inset: -12%;
+  width: 124%;
+  height: 124%;
+  object-fit: cover;
+  z-index: 0;
+  filter: blur(46px) saturate(1.35);
+  transform: scale(1.08);
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.chamada-fundo-foto[hidden] {
+  display: none;
+}
+
+.chamada-avatar-foto {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 30px;
+}
+
+.chamada-avatar-foto[hidden] {
+  display: none;
+}
+
+.chamada-avatar.com-foto {
+  overflow: visible;
+  background: #000;
+}
