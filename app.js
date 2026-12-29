@@ -1517,16 +1517,45 @@ function poesiaVozBotao(itemId, titulo, texto, acrostico) {
   });
   return btn;
 }
+/* Prévia (29/12): a poesia do dia libera à meia-noite de Cuiaba no
+   cartão (o e-mail sai 06:20). Se o item de hoje ainda não chegou
+   neste aparelho (listener dedicado falhou em silêncio, cache velho
+   sem bump ou app aberto na virada), busca o documento de hoje
+   direto no servidor, no máximo 1x/min, e aplica pelo mesmo merge.
+   Só o documento de HOJE: futura nunca é buscada nem mostrada. */
+let poesiaBuscaHojeEm = 0;
+function horaCuiabaMin() {
+  try {
+    const p = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Cuiaba", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date());
+    const m = {}; p.forEach((x) => { m[x.type] = x.value; });
+    return (Number(m.hour) % 24) * 60 + Number(m.minute);
+  } catch (e) { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
+}
+function poesiaBuscarHoje(hoje) {
+  if (!authorized || typeof gateEntered === "undefined" || !gateEntered || navigator.onLine === false) return;
+  if (Date.now() - poesiaBuscaHojeEm < 60000) return;
+  if (!(window.firebase && window.firebase.firestore && window.firebase.auth)) return;
+  const sessao = window.firebase.auth().currentUser;
+  if (!sessao) return;
+  poesiaBuscaHojeEm = Date.now();
+  window.firebase.firestore().collection("photos").doc("poesia-" + hoje)
+    .get({ source: "server" })
+    .then((snap) => { if (snap.exists) return applyRemoteCore(snap.data()); })
+    .then((mudou) => { if (mudou) render(); })
+    .catch(() => { poesiaBuscaHojeEm = 0; });
+}
 let poesiaRenderKey = "";
 function renderPoesia() {
   const card = $("poesiaCard");
   if (!card) return;
   const hoje = dataCuiaba();
   const lista = authorized && view === "home" ? poesiasSincronizadas(hoje) : [];
+  if (authorized && view === "home" && (!lista.length || lista[0].data !== hoje)) poesiaBuscarHoje(hoje);
   /* A chave inclui as poesias sincronizadas (id, edição e tamanho):
      quando a poesia de hoje chega pela sincronização, o cartão
      re-renderiza no próximo render geral, sem recarregar o app. */
-  const key = [hoje, view, authorized,
+  const previa = typeof profile !== "undefined" && profile.role === "Vitor" && horaCuiabaMin() < 380;
+  const key = [hoje, view, authorized, previa,
     lista.map((x) => x.item.id + ":" + (x.item.updatedAt || 0) + ":" + (x.item.text || "").length).join(","),
   ].join("|");
   if (key === poesiaRenderKey && card.children.length) { card.hidden = !authorized || view !== "home"; return; }
@@ -1557,7 +1586,8 @@ function renderPoesia() {
      traz URL de arte, só o crédito no texto: cartão sem figura,
      crédito em texto — nenhuma imagem inventada. */
   const atual = lista[0], p = poesiaParse(atual.item);
-  kicker.textContent = "🌻 Para Lenara";
+  kicker.textContent = previa && atual.data === hoje
+    ? "🌻 Prévia de hoje — para Lenara" : "🌻 Para Lenara";
   titulo.textContent = p.titulo;
   meta.textContent = fmtDate(atual.data);
   texto.textContent = p.texto;
