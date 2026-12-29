@@ -812,7 +812,11 @@
           }
           var data = await prepareForRemote(item);
           if (!sessaoAtual()) { sessaoTrocou = true; break; }
-          if (item.type === "chat" && !item.authorEmail) data.authorEmail = user.email;
+          /* Regra 703: authorEmail é imutável na nuvem — só carimba
+             se o autor do item é quem está gravando; item do outro
+             (importado/favoritado) nunca ganha nem troca o carimbo. */
+          if (item.type === "chat" && !item.authorEmail && item.author &&
+              item.author === coupleRole(user.email)) data.authorEmail = normEmail(user.email);
           var ref = db.collection(col).doc(item.id);
           if (item.deleted) {
             /* v61: tombstone vence mesmo se o remoto foi editado depois:

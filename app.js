@@ -381,6 +381,37 @@ function cleanDataUrlMime(u) {
   return u.replace(/^data:([^;,]+);[^,]*;base64,/, "data:$1;base64,")
     .replace(/^data:([^;,]+);codecs=[^,]*,/, "data:$1,");
 }
+/* Regra 703: lista fechada do mimeOk()/cabecaOk() (firestore.rules).
+   mime gravado e cabeça do dataUrl precisam ser IGUAIS e estar na
+   lista, senão a gravação é recusada e trava a fila. */
+const MIME_REGRA_RE = /^(image\/(jpeg|jpg|png|webp|gif)|audio\/(mp4|aac|webm|ogg|mpeg|x-m4a)|video\/(mp4|webm)|application\/(pdf|msword|vnd\.openxmlformats-officedocument\.wordprocessingml\.document|vnd\.ms-excel|vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet|vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.presentationml\.presentation|zip|x-zip-compressed|octet-stream|json)|text\/(plain|markdown|csv))$/;
+/* Casa mime × dataUrl sem mexer nos bytes: vale a cabeça do dataUrl
+   se estiver na lista; senão o mime normalizado (informado ou da
+   cabeça, ex.: audio/mp3→audio/mpeg) reescrevendo a cabeça; se
+   nenhum estiver, octet-stream casado. Sinônimo da lista
+   (audio/x-m4a, image/jpg) vira o canônico (audio/mp4, image/jpeg)
+   nos DOIS lados, porque o sync normaliza o campo mime ao enviar e
+   o par descasaria de novo. Vídeo com dataUrl não é manifesto
+   (manifesto tem dataUrl "") e o videoOk() o recusaria fora dele:
+   aqui ele cai no octet-stream. Sem dataUrl, mime fora da lista
+   limpa para "" (a regra aceita) e o de vídeo fica p/ o manifesto. */
+function casarMimeDataUrl(mime, dataUrl) {
+  const u = typeof dataUrl === "string" ? dataUrl : "";
+  if (!u) {
+    const m = cleanMime(mime);
+    return { mime: MIME_REGRA_RE.test(m) ? m : "", dataUrl: "" };
+  }
+  const cab = u.match(/^data:([^;,]*)(;[^,]*)?,/);
+  if (!cab || !/;base64$/i.test(cab[2] || "")) return { mime: cleanMime(mime), dataUrl: u };
+  const cabeca = cab[1].trim().toLowerCase();
+  const aceito = (m) => MIME_REGRA_RE.test(m) && !m.startsWith("video/");
+  let final = "";
+  if (aceito(cabeca)) final = cleanMime(cabeca);
+  else if (aceito(cleanMime(mime))) final = cleanMime(mime);
+  else if (aceito(cleanMime(cabeca))) final = cleanMime(cabeca);
+  else final = "application/octet-stream";
+  return { mime: final, dataUrl: "data:" + final + ";base64," + u.slice(cab[0].length) };
+}
 /* v61: legenda até 1000 (limite da regra). Acima disso NÃO salva nem
    corta em silêncio: avisa e mantém o texto para a pessoa encurtar. */
 const CAPTION_MAX = 1000;
@@ -3460,6 +3491,12 @@ function importMedia(v, re) {
 }
 function importStr(v, max) { return (typeof v === "string" || typeof v === "number") ? String(v).slice(0, max) : ""; }
 function importNum(v, lim) { return typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= lim ? v : null; }
+/* Regra 703: tempos só em [0, agora+366 dias] (tetoTempoMs da regra);
+   cópia com data gigante/negativa é capada, não recusada na nuvem. */
+function importTempo(v, teto) {
+  const n = importNum(v, 1e14);
+  return n === null ? 0 : Math.min(Math.max(n, 0), teto);
+}
 function importIdOk(v) {
   const id = String(v || "");
   return IMPORT_ID_RE.test(id) && !/^\.+$/.test(id) && !/^__.*__$/.test(id) ? id : "";
@@ -3537,13 +3574,43 @@ async function importarPayload(payload, opcoes) {
       (repetidos ? " e sem duplicar " + repetidos + " repetido(s)" : "") +
       (invalidos ? " (" + invalidos + " inválido(s) ignorado(s))" : "") + ".")) return;
   let added = 0, falhou = 0;
+  const tetoTempo = Date.now() + 366 * 86400000; // regra 703: tetoTempoMs
   for (const r of novos) {
     const type = r.type === undefined ? "photo" : r.type;
     const date = importStr(r.date, 10);
     const lat = importNum(r.lat, 90), lng = importNum(r.lng, 180);
     const autor = PAIR_ROLES.includes(r.author) ? r.author
       : (PAIR_ROLES.includes(payload.exportedBy) ? payload.exportedBy : (profile.role || "Vitor"));
-    const createdAt = importNum(r.createdAt, 1e14) || Date.now();
+    const createdAt = importTempo(r.createdAt, tetoTempo) || Date.now();
+    const thumb = importImg(r.thumb);
+    let dataUrlBruto = type === "text" || type === "like" || type === "reaction" || type === "comment" ? ""
+      : (importImg(r.dataUrl) || importMedia(r.dataUrl, IMPORT_AUDIO_RE) ||
+         importMedia(r.dataUrl, IMPORT_FILE_RE) || thumb);
+    if (type === "profile" && !dataUrlBruto) dataUrlBruto = thumb;
+    /* Regra 703 (videoOk): mediaType video só em photo/chat e com
+       manifesto completo (capa, mime video/(mp4|webm), pronto,
+       pedaços e fileSize cabendo neles). Fora disso limpa o
+       manifesto e rebaixa o mediaType pelo conteúdo que sobrou,
+       em vez de importar um item que a nuvem recusa. */
+    const fileSizeBruto = Math.max(0, importNum(r.fileSize, 1e9) || 0);
+    const videoValido = r.mediaType === "video" && (type === "photo" || type === "chat") &&
+      !!thumb && /^video\/(mp4|webm)$/.test(cleanMime(r.mime)) && r.videoReady === true &&
+      Number.isInteger(r.videoChunks) && r.videoChunks >= 1 && r.videoChunks <= 20 &&
+      fileSizeBruto >= 1 && fileSizeBruto <= 12000000 &&
+      fileSizeBruto <= r.videoChunks * 600000 && fileSizeBruto > (r.videoChunks - 1) * 600000;
+    const casado = videoValido
+      ? { mime: cleanMime(r.mime), dataUrl: "" }
+      : casarMimeDataUrl(r.mime, dataUrlBruto);
+    /* sem manifesto, mime de vídeo solto também morre no videoOk */
+    if (!videoValido && casado.mime.startsWith("video/")) casado.mime = "";
+    const mediaType = videoValido ? "video"
+      : r.mediaType === "video"
+        ? (type === "photo" ? "image"
+          : type === "chat" ? (casado.mime.startsWith("image/") ? "image"
+            : casado.mime.startsWith("audio/") ? "audio" : casado.dataUrl ? "file" : "")
+          : "")
+        : ["image", "audio", "file"].includes(r.mediaType) ? r.mediaType
+        : (type === "photo" ? "image" : "");
     const item = {
       ...baseItem(type),
       id: String(r.id),
@@ -3555,14 +3622,12 @@ async function importarPayload(payload, opcoes) {
       date: /^\d{4}-\d{2}-\d{2}$/.test(date) && parseDate(date) ? date : todayLocal(),
       author: autor, favorite: !!r.favorite, archived: !!r.archived,
       hideLikes: !!r.hideLikes, commentsOff: !!r.commentsOff,
-      pinned: !!r.pinned, pinnedAt: importNum(r.pinnedAt, 1e14) || 0,
-      mediaType: ["image", "audio", "file", "video"].includes(r.mediaType) ? r.mediaType : (type === "photo" ? "image" : ""),
+      pinned: !!r.pinned, pinnedAt: importTempo(r.pinnedAt, tetoTempo),
+      mediaType,
       kind: r.kind === "audio" ? "audio" : "",
-      mime: cleanMime(r.mime),
-      dataUrl: type === "text" || type === "like" || type === "reaction" || type === "comment" ? ""
-        : (importImg(r.dataUrl) || importMedia(r.dataUrl, IMPORT_AUDIO_RE) ||
-           importMedia(r.dataUrl, IMPORT_FILE_RE) || importImg(r.thumb)),
-      thumb: importImg(r.thumb),
+      mime: casado.mime,
+      dataUrl: casado.dataUrl,
+      thumb,
       carouselId: importIdOk(r.carouselId),
       carouselIndex: Number.isInteger(r.carouselIndex) && r.carouselIndex >= 0 && r.carouselIndex < 50 ? r.carouselIndex : 0,
       targetId: importIdOk(r.targetId),
@@ -3572,17 +3637,17 @@ async function importarPayload(payload, opcoes) {
       bio: importStr(r.bio, 500),
       spotifyUrl: safeSpotifyUrl(r.spotifyUrl || ""), spotifyTitle: importStr(r.spotifyTitle, 200),
       fileName: importStr(r.fileName, 255),
-      fileSize: Math.max(0, importNum(r.fileSize, 1e9) || 0),
+      fileSize: fileSizeBruto,
       durationMs: Math.min(3600000, Math.max(0, importNum(r.durationMs, 1e9) || 0)),
       replyTo: importIdOk(r.replyTo), replyText: importStr(r.replyText, 1000),
       readBy: Array.isArray(r.readBy) ? [...new Set(r.readBy.filter((x) => PAIR_ROLES.includes(x)))] : [],
-      seenAt: importNum(r.seenAt, 1e14) || 0,
+      seenAt: importTempo(r.seenAt, tetoTempo),
       createdAt,
-      pendingSync: true, updatedAt: Math.min(importNum(r.updatedAt, 1e14) || createdAt, Date.now()),
+      /* updatedAt segue capado em agora (ordenação), só ganha o piso 0 */
+      pendingSync: true, updatedAt: Math.min(importTempo(r.updatedAt, tetoTempo) || createdAt, Date.now()),
     };
-    if (type === "profile" && !item.dataUrl) item.dataUrl = item.thumb;
-    if (type === "story") item.expiresAt = importNum(r.expiresAt, 1e14) || 0;
-    if (type === "chat" && item.kind === "audio") item.mediaType = "audio";
+    if (type === "story") item.expiresAt = importTempo(r.expiresAt, tetoTempo);
+    if (type === "chat" && item.kind === "audio" && item.mediaType !== "video") item.mediaType = "audio";
     if (item.mediaType === "video") { // v70: manifesto validado; bytes vêm da nuvem no ▶
       item.dataUrl = ""; item.fileName = ""; item.videoReady = true; item.videoChunks = r.videoChunks;
       item.durationMs = Math.min(60000, item.durationMs);
@@ -4092,10 +4157,14 @@ async function sendChatFile(f) {
   }).catch(() => "");
   if (!dataUrl) { snackbar("Não consegui ler esse arquivo."); return; }
   const legenda = $("chatInput").value.trim(); $("chatInput").value = "";
+  /* regra 703: mime e cabeça do dataUrl casados e na lista fechada
+     (ex.: .m4a audio/x-m4a→audio/mp4 nos dois; tipo fora da lista
+     vira octet-stream casado, bytes intactos) */
+  const casado = casarMimeDataUrl(f.type, cleanDataUrlMime(dataUrl));
   const item = { ...baseItem("chat"), text: legenda, author: profile.role,
-    mediaType: "file", mime: cleanMime(f.type) || "application/octet-stream",
+    mediaType: "file", mime: casado.mime,
     fileName: String(f.name || "arquivo").slice(0, 120), fileSize: f.size,
-    dataUrl: cleanDataUrlMime(dataUrl), thumb: "", ...replyFields() };
+    dataUrl: casado.dataUrl, thumb: "", ...replyFields() };
   await pushChatItem(item);
 }
 /* v70: vídeo no chat — mesmo pipeline do feed (até 60 s / ~12 MB; MP4/WebM
@@ -5199,6 +5268,8 @@ async function saveCrop() {
   if (!item) { item = { ...baseItem("profile"), id }; items.push(item); }
   Object.assign(item, {
     type: "profile", author: profile.role, dataUrl, thumb: dataUrl,
+    /* regra 703: limpa mime velho (podia descasar do JPEG novo) */
+    mime: "",
     caption: "", text: "", deleted: false,
     updatedAt: Date.now(), pendingSync: true,
   });
@@ -6974,6 +7045,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const limpo = novo.trim();
     if (limpo && !/^https:\/\/open\.spotify\.com\//.test(limpo)) {
       snackbar("Esse link não é do Spotify 🎧 Cole um link open.spotify.com"); return;
+    }
+    /* regra 703: spotifyUrl até 500. Não corta calado (quebraria o
+       link): recusa com aviso, no padrão do link inválido acima. */
+    if (limpo.length > 500) {
+      snackbar("Link do Spotify longo demais (máx. 500 caracteres) 🎧 Cole o link curto da música/playlist. Não salvei nada.", 7000); return;
     }
     const titulo = limpo ? (prompt("Nome da música (ex.: nossa música 🌻):", (it && it.spotifyTitle) || "") || "").trim().slice(0, 60) : "";
     const id = "profile-" + profile.role;

@@ -6,7 +6,8 @@
   "cleanUrls": false,
   "functions": {
     "api/push.js": { "maxDuration": 10 },
-    "api/ia.js": { "maxDuration": 30 }
+    "api/ia.js": { "maxDuration": 30 },
+    "api/turn.js": { "maxDuration": 10 }
   },
   "redirects": [
     { "source": "/app", "destination": "/app/", "permanent": false }

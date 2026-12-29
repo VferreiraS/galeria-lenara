@@ -4,9 +4,13 @@
  * Custo zero: WebRTC só áudio (DTLS-SRTP, criptografado de ponta a
  * ponta entre os aparelhos) + sinalização no Firestore (coleção
  * `chamadas`, regras propostas em frentes-v95/firestore-chamadas.rules.txt)
- * + STUN público gratuito do Google. SEM TURN pago: em rede com NAT
- * simétrico/operadora fechada a chamada pode não conectar — a tela diz
- * isso com honestidade em vez de fingir que chamou.
+ * + STUN público gratuito. TURN preparado, sem conta/chave por padrão:
+ * obterIceServers() pergunta a /api/turn (mesma origem, Bearer do casal);
+ * sem configuração no servidor, erro ou demora, cai no STUN puro de
+ * sempre — a chamada nunca espera nem quebra por causa do TURN. Se um
+ * dia o servidor devolver TURN, ele entra mesclado ao STUN; em rede com
+ * NAT simétrico/operadora fechada sem TURN a chamada pode não conectar
+ * e a tela diz isso com honestidade em vez de fingir que chamou.
  * NUNCA grava: nenhum MediaRecorder, nenhum upload de áudio; o som só
  * passa de um aparelho ao outro e os tracks param ao encerrar.
  *
@@ -105,8 +109,121 @@
   let saidaAtual = 0;
   let wakeLock = null;
   let restarts = 0;
+  let cacheIce = null; // {servidores, turnAtivo} da sessão (só sucesso/fallback)
+  let promessaIce = null;
+  let prefetchIceFeito = false;
+  let turnAtivo = false; // servidores do PC atual incluem TURN?
   let timerRestart = 0;
   let ultimoRestartSeq = 0;
+
+  /* ---------- ICE: STUN da casa + TURN opcional via /api/turn ---------- */
+  const PRAZO_ICE_MS = 2500;
+  const RE_URL_ICE = /^(stun|turn|turns):[A-Za-z0-9][A-Za-z0-9._-]*(?::\d{1,5})?(?:\?transport=(?:udp|tcp))?$/;
+  function servidoresPadrao() {
+    return SERVIDORES_ICE.map(function (s) { return { urls: s.urls }; });
+  }
+  function ehUrlTurn(url) {
+    return typeof url === "string" && (url.startsWith("turn:") || url.startsWith("turns:"));
+  }
+  /* Validação no cliente também (defesa em profundidade): o servidor já
+     sanitiza, mas nada entra no RTCPeerConnection sem passar aqui. */
+  function validarIceCliente(lista) {
+    if (!Array.isArray(lista)) return [];
+    const saida = [];
+    for (let i = 0; i < lista.length && saida.length < 8; i++) {
+      const item = lista[i];
+      if (!item || typeof item !== "object") continue;
+      const urls = Array.isArray(item.urls) ? item.urls : [item.urls];
+      for (let j = 0; j < urls.length && saida.length < 8; j++) {
+        const url = typeof urls[j] === "string" ? urls[j].trim() : "";
+        if (!url || url.length > 200 || !RE_URL_ICE.test(url)) continue;
+        const entrada = { urls: url };
+        if (ehUrlTurn(url)) {
+          if (typeof item.username !== "string" || !item.username || item.username.length > 256) continue;
+          if (typeof item.credential !== "string" || !item.credential || item.credential.length > 256) continue;
+          entrada.username = item.username;
+          entrada.credential = item.credential;
+        }
+        saida.push(entrada);
+      }
+    }
+    return saida;
+  }
+  function mesclarIce(extras) {
+    const saida = servidoresPadrao();
+    const vistos = new Set(saida.map(function (s) { return s.urls; }));
+    extras.forEach(function (entrada) {
+      if (vistos.has(entrada.urls)) return;
+      vistos.add(entrada.urls);
+      saida.push(entrada);
+    });
+    return saida;
+  }
+  function resultadoIce(servidores, cacheavel) {
+    return {
+      servidores: servidores,
+      turnAtivo: servidores.some(function (s) { return ehUrlTurn(s.urls); }),
+      cacheavel: cacheavel
+    };
+  }
+  async function buscarIce(controle) {
+    if (!window.GaleriaSync || typeof window.GaleriaSync.getIdToken !== "function") {
+      return resultadoIce(servidoresPadrao(), false);
+    }
+    const token = await window.GaleriaSync.getIdToken();
+    if (!token) return resultadoIce(servidoresPadrao(), false);
+    const opcoes = { method: "GET", headers: { Authorization: "Bearer " + token } };
+    if (controle) opcoes.signal = controle.signal;
+    const resposta = await fetch("/api/turn", opcoes);
+    if (!resposta.ok) return resultadoIce(servidoresPadrao(), false);
+    const dados = await resposta.json().catch(function () { return null; });
+    if (!dados || dados.fallback) return resultadoIce(servidoresPadrao(), true);
+    const extras = validarIceCliente(dados.iceServers);
+    if (!extras.some(function (s) { return ehUrlTurn(s.urls); })) {
+      return resultadoIce(servidoresPadrao(), false);
+    }
+    return resultadoIce(mesclarIce(extras), true);
+  }
+  /* Nunca rejeita e nunca passa de ~2,5s no total (token + fetch):
+     qualquer falha/fallback devolve o SERVIDORES_ICE puro. Sucesso e
+     fallback definitivo ficam em cache na sessão; erro/demora não, para
+     a próxima tentativa poder tentar de novo. */
+  function obterIceServers() {
+    if (cacheIce) return Promise.resolve(cacheIce.servidores);
+    if (promessaIce) return promessaIce;
+    const controle = typeof AbortController === "function" ? new AbortController() : null;
+    let timer = 0;
+    const prazo = new Promise(function (resolve) {
+      timer = setTimeout(function () {
+        if (controle) { try { controle.abort(); } catch { /* idem */ } }
+        resolve(resultadoIce(servidoresPadrao(), false));
+      }, PRAZO_ICE_MS);
+    });
+    promessaIce = Promise.race([
+      buscarIce(controle).catch(function () { return resultadoIce(servidoresPadrao(), false); }),
+      prazo
+    ]).then(function (resultado) {
+      clearTimeout(timer);
+      if (resultado.cacheavel) {
+        cacheIce = { servidores: resultado.servidores, turnAtivo: resultado.turnAtivo };
+      }
+      promessaIce = null;
+      return resultado.servidores;
+    });
+    return promessaIce;
+  }
+  /* Prefetch sem bloquear: uma vez por sessão, ao confirmar login do
+     casal ou ao receber chamada, para ligar/atender já acharem o cache. */
+  function prefetchIce() {
+    if (prefetchIceFeito || cacheIce || destruido) return;
+    prefetchIceFeito = true;
+    obterIceServers().catch(function () { /* obter nunca rejeita; cinto e suspensório */ });
+  }
+  /* Restart/reconexão não esperam rede: usam o cache síncrono da sessão
+     (ou o STUN puro, se ainda não houver cache). */
+  function iceCacheSync() {
+    return cacheIce ? cacheIce.servidores : SERVIDORES_ICE;
+  }
 
   /* ---------- DOM (criado via createElement, zero innerHTML) ---------- */
   function el(tag, classe, texto) {
@@ -362,6 +479,7 @@
       return;
     }
     atualizarRotuloBotao();
+    prefetchIce();
     if (ouvindoRecebidas && emailOuvindo === id.meuEmail) return;
     if (Date.now() < proximaTentativaListener) return;
     const t = transporte();
@@ -611,8 +729,10 @@
     }
     return "Não consegui abrir o microfone agora. Tente de novo em instantes.";
   }
-  function criarPc(minhaSessao, id, t) {
-    const conexao = new RTCPeerConnection({ iceServers: SERVIDORES_ICE });
+  function criarPc(minhaSessao, id, t, iceServers) {
+    const servidores = Array.isArray(iceServers) && iceServers.length ? iceServers : SERVIDORES_ICE;
+    turnAtivo = servidores.some(function (s) { return s && ehUrlTurn(s.urls); });
+    const conexao = new RTCPeerConnection({ iceServers: servidores });
     conexao.onicecandidate = function (ev) {
       if (!ev.candidate || minhaSessao !== sessao) return;
       const c = ev.candidate;
@@ -701,9 +821,11 @@
       apagarDocDepois(t, callId, 0);
       
     }
-    encerrarLocal("erro",
-      "Não conectou desta vez. Sem servidor TURN (custo zero), algumas redes de operadora " +
-      "bloqueiam a ligação direta — tentem no Wi-Fi ou troquem de rede e liguem de novo.");
+    encerrarLocal("erro", turnAtivo
+      ? "Não conectou desta vez, mesmo com o servidor de apoio (TURN) ativo — pode ser a " +
+        "rede de um dos aparelhos. Tentem no Wi-Fi ou troquem de rede e liguem de novo."
+      : "Não conectou desta vez. Sem servidor TURN ativo (custo zero), algumas redes de " +
+        "operadora bloqueiam a ligação direta — tentem no Wi-Fi ou troquem de rede e liguem de novo.");
   }
   function tentarRestart(minhaSessao, id, t) {
     // Reconexão SEM campo novo: a regra publicada só aceita create com
@@ -718,7 +840,7 @@
     const idAntigo = chamada.id;
     (async function () {
       try {
-        const pcNovo = criarPc(minhaSessao, id, t);
+        const pcNovo = criarPc(minhaSessao, id, t, iceCacheSync());
         streamLocal.getTracks().forEach(function (track) { pcNovo.addTrack(track, streamLocal); });
         const oferta = await pcNovo.createOffer();
         await pcNovo.setLocalDescription(oferta);
@@ -764,7 +886,7 @@
     const idAntigo = chamada ? chamada.id : null;
     statusEl.textContent = "Reconectando… 🌻";
     try {
-      const pcNovo = criarPc(minhaSessao, id, t);
+      const pcNovo = criarPc(minhaSessao, id, t, iceCacheSync());
       if (streamLocal) {
         streamLocal.getTracks().forEach(function (track) { pcNovo.addTrack(track, streamLocal); });
       }
@@ -942,11 +1064,14 @@
     focarPrincipal();
     pausarAmbiente();
     try {
+      const promessaIceChamada = obterIceServers();
       streamLocal = await obterMidia();
       if (minhaSessao !== sessao) { pararStreamSolto(); return false; }
       aplicarMudo();
       vigiarMicrofone(minhaSessao);
-      pc = criarPc(minhaSessao, id, t);
+      const iceServers = await promessaIceChamada;
+      if (minhaSessao !== sessao) { pararStreamSolto(); return false; }
+      pc = criarPc(minhaSessao, id, t, iceServers);
       streamLocal.getTracks().forEach(function (track) { pc.addTrack(track, streamLocal); });
       const oferta = await pc.createOffer();
       await pc.setLocalDescription(oferta);
@@ -1070,6 +1195,7 @@
       if (t) apagarDocDepois(t, doc.id, 0); // lixo expirado: limpa
       return;
     }
+    prefetchIce();
     if (chamada && chamada.id === doc.id) return;
     if ((estadoAtual === "em-chamada" || estadoAtual === "conectando")
         && chamada && t) {
@@ -1144,11 +1270,14 @@
     definirEstado(transicao(estadoAtual, "atender"), "Conectando com " + id.outroNome + "… 🌻");
     focarPrincipal();
     try {
+      const promessaIceChamada = obterIceServers();
       streamLocal = await obterMidia();
       if (minhaSessao !== sessao) { pararStreamSolto(); return false; }
       aplicarMudo();
       vigiarMicrofone(minhaSessao);
-      pc = criarPc(minhaSessao, id, t);
+      const iceServers = await promessaIceChamada;
+      if (minhaSessao !== sessao) { pararStreamSolto(); return false; }
+      pc = criarPc(minhaSessao, id, t, iceServers);
       streamLocal.getTracks().forEach(function (track) { pc.addTrack(track, streamLocal); });
       ouvirCandidatos(t, id);
       await pc.setRemoteDescription({ type: oferta.type || "offer", sdp: oferta.sdp });
@@ -1327,6 +1456,7 @@
         mudo: mudo,
         duracaoSeg: estadoAtual === "em-chamada" && inicioConversa
           ? Math.floor((Date.now() - inicioConversa) / 1000) : 0,
+        turnAtivo: turnAtivo,
         ouvindoRecebidas: ouvindoRecebidas,
         regrasPendentes: regrasPendentes
       };
@@ -1361,6 +1491,7 @@
     },
     injetarMidia: function (fn) { midiaTeste = typeof fn === "function" ? fn : null; },
     simularRecebida: function (doc) { aoReceberDoc(doc); },
+    obterIceServers: obterIceServers,
     atender: atender,
     recusar: recusar
   };
