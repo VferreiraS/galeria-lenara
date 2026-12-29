@@ -1475,48 +1475,6 @@ function acrosticoEl(textoAcrostico) {
   return box;
 }
 
-/* --- Leitor de poesia (28/12): voz do aparelho, sem rede/CSP nova.
-   Botão no cartão: Ouvir -> Pausar -> Continuar; trocar de poesia ou
-   sair da home cancela. Voz pt-BR escolhida quando o aparelho tem;
-   texto quebrado em frases (Chrome corta fala longa) e sem emoji. */
-let poesiaVoz = { id: "", estado: "parado", btn: null };
-function poesiaVozParar() {
-  try { if ("speechSynthesis" in window) speechSynthesis.cancel(); } catch (e) {}
-  poesiaVoz.estado = "parado"; poesiaVoz.id = "";
-  if (poesiaVoz.btn) { poesiaVoz.btn.textContent = "🔊 Ouvir a poesia"; poesiaVoz.btn.setAttribute("aria-pressed", "false"); }
-}
-function poesiaVozBotao(itemId, titulo, texto, acrostico) {
-  if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) return null;
-  const btn = document.createElement("button");
-  btn.type = "button"; btn.className = "poesia-ouvir";
-  btn.textContent = "🔊 Ouvir a poesia"; btn.setAttribute("aria-pressed", "false");
-  btn.addEventListener("click", () => {
-    if (poesiaVoz.id === itemId && poesiaVoz.estado === "falando") {
-      speechSynthesis.pause(); poesiaVoz.estado = "pausado";
-      btn.textContent = "▶ Continuar ouvindo"; btn.setAttribute("aria-pressed", "true"); return;
-    }
-    if (poesiaVoz.id === itemId && poesiaVoz.estado === "pausado") {
-      speechSynthesis.resume(); poesiaVoz.estado = "falando";
-      btn.textContent = "⏸ Pausar a leitura"; return;
-    }
-    poesiaVozParar();
-    const limpo = (titulo + ". " + texto + (acrostico ? ". " + acrostico : ""))
-      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, " ").replace(/\s+/g, " ").trim();
-    const frases = limpo.match(/[^.!?…]+[.!?…]+|[^.!?…]+$/g) || [limpo];
-    const vozPt = (speechSynthesis.getVoices() || []).find((v) => /^pt[-_]BR/i.test(v.lang || ""))
-      || (speechSynthesis.getVoices() || []).find((v) => /^pt/i.test(v.lang || ""));
-    poesiaVoz = { id: itemId, estado: "falando", btn };
-    btn.textContent = "⏸ Pausar a leitura"; btn.setAttribute("aria-pressed", "true");
-    frases.forEach((frase, i) => {
-      const u = new SpeechSynthesisUtterance(frase.trim());
-      u.lang = "pt-BR"; u.rate = 0.95; if (vozPt) u.voice = vozPt;
-      if (i === frases.length - 1) u.onend = () => { if (poesiaVoz.id === itemId) poesiaVozParar(); };
-      u.onerror = () => { if (poesiaVoz.id === itemId) poesiaVozParar(); };
-      speechSynthesis.speak(u);
-    });
-  });
-  return btn;
-}
 /* Prévia (29/12): a poesia do dia libera à meia-noite de Cuiaba no
    cartão (o e-mail sai 06:20). Se o item de hoje ainda não chegou
    neste aparelho (listener dedicado falhou em silêncio, cache velho
@@ -1560,7 +1518,6 @@ function renderPoesia() {
   ].join("|");
   if (key === poesiaRenderKey && card.children.length) { card.hidden = !authorized || view !== "home"; return; }
   poesiaRenderKey = key;
-  if (poesiaVoz.estado !== "parado" && (!lista.length || poesiaVoz.id !== lista[0].item.id)) poesiaVozParar();
   card.hidden = !authorized || view !== "home";
   if (card.hidden) return;
   const arquivoAberto = !!(card.querySelector(".poesia-arquivo") && card.querySelector(".poesia-arquivo").open);
@@ -1595,8 +1552,6 @@ function renderPoesia() {
   card.append(kicker, titulo, meta, texto);
   if (p.acrostico) card.appendChild(acrosticoEl(p.acrostico));
   card.appendChild(assinatura);
-  const ouvir = poesiaVozBotao(atual.item.id, p.titulo, p.texto, p.acrostico);
-  if (ouvir) card.appendChild(ouvir);
   if (p.credito) {
     const credito = document.createElement("p"); credito.className = "poesia-credito";
     credito.textContent = "🎨 " + p.credito;
@@ -2161,8 +2116,21 @@ function renderProfile() {
     b.classList.toggle("active", on); b.setAttribute("aria-selected", String(on));
   });
   const box = $("profileContent");
+  /* 29/12 (ordem do Vitor): poesias liberadas de volta à grade do
+     perfil, novas e antigas. Elas já entravam no filtro, mas a
+     ordenação por createdAt as enterrava: as pré-publicadas têm
+     createdAt fixo de 18/12, então a poesia de hoje caía atrás de
+     tudo que veio depois. Ordena pela data do item (poesia: a data
+     do id), com createdAt de desempate. Futura segue fora pelo
+     poesiaFutura no mineAll — nunca aparece antes do dia. */
+  const tsGrade = (i) => {
+    const m = /^poesia-(\d{4}-\d{2}-\d{2})$/.exec(i.id || "");
+    const d = parseDate(m ? m[1] : i.date);
+    return d ? d.getTime() : (i.createdAt || 0);
+  };
   let list = (profileTab === "archived" && who === profile.role ? mineAll.filter((i) => i.archived) : mine)
-    .slice().sort((a, b) => (!!b.pinned - !!a.pinned) || (b.createdAt || 0) - (a.createdAt || 0));
+    .slice().sort((a, b) => (!!b.pinned - !!a.pinned) || tsGrade(b) - tsGrade(a) ||
+      (b.createdAt || 0) - (a.createdAt || 0) || String(b.id).localeCompare(String(a.id)));
   if (profileTab === "texts") list = list.filter((i) => i.type === "text");
   if (profileTab === "favs") list = list.filter((i) => isFav(i, profileWho) && !i.archived);
   list = groupCarousel(list);

@@ -1,11 +1,8 @@
-// v95 — Frente 4 (sentidos): poesia em voz alta, balançar =
-// confete dourado/girassol e wake lock na virada.
-// Contrato: botão #poesiaOuvirBtn.sentidos-voz-btn "🔊 Ouvir a
-// poesia" dentro do #poesiaCard com texto (SpeechSynthesis
-// pt-BR, rate 0.95, vira "⏹ Parar"; para ao esconder o cartão
-// ou ocultar a aba; sem suporte, sem botão; lê só o cartão do
-// dia, nunca .poesia-arquivo nem texto fora do cartão);
-// interruptor #prefConfeteBalanco "Balançar = confete 🎉" em
+// v95 — Frente 4 (sentidos): balançar = confete dourado/
+// girassol e wake lock na virada. (Leitor de poesia em voz
+// alta removido em 29/12/2026 por ordem do Vitor: nenhum
+// botão de ouvir no cartão.)
+// Contrato:// interruptor #prefConfeteBalanco "Balançar = confete 🎉" em
 // #cfgAppearance, localStorage["galeria-confete"] on/off,
 // devicemotion forte dispara confetti próprio (useWorker
 // false, cooldown 2,5s), iOS pede requestPermission só no
@@ -13,7 +10,7 @@
 // ligação manual; wake lock só na janela [virada−10min,
 // virada+10min] de 01/01 00:00 America/Cuiaba, re-pede ao
 // voltar visível e libera fora da janela.
-// API: window.GaleriaSentidos {estado, confete, pararVoz,
+// API: window.GaleriaSentidos {estado, confete,
 // destruir}. Fixture sintética por rota + mocks (voz, confetti,
 // wakeLock, permissão, relógio injetado) — sem login real,
 // sem dado do casal, nada fora de 127.0.0.1.
@@ -192,75 +189,25 @@ test("estático: sem innerHTML/inline, contratos e CSS dos dois temas", () => {
   expect(js).toContain("requestPermission");
   expect(js).toContain("useWorker: false");
   expect(js).toContain("disableForReducedMotion");
-  expect(js).toContain("0.95");
+  expect(js).not.toContain("speechSynthesis");
+  expect(js).not.toContain("Ouvir a poesia");
   expect(js).toContain("2500");
   expect(js).toContain('wakeLock.request("screen")');
   expect(css).toContain("min-height: 48px");
   expect(css).toContain("pointer-events: none");
   expect(css).toContain('html[data-theme="dark"]');
-  expect(css).toContain("prefers-reduced-motion");
+  expect(css).not.toContain("sentidos-voz");
 });
 
-test("voz: botão no cartão, fala só a poesia pt-BR e vira parar", async ({ page }) => {
+test("sem leitor de poesia: nenhum botão de ouvir no cartão (29/12)", async ({ page }) => {
   const { erros } = await abrir(page);
-  const btn = page.locator("#poesiaCard #poesiaOuvirBtn.sentidos-voz-btn");
-  await expect(btn).toBeVisible();
-  await expect(btn).toHaveText("🔊 Ouvir a poesia");
-  const caixa = await btn.boundingBox();
-  expect(caixa.height).toBeGreaterThanOrEqual(44);
-
-  await btn.click();
-  await expect(btn).toHaveText("⏹ Parar");
-  await expect(btn).toHaveAttribute("aria-pressed", "true");
-  const m = await mocks(page);
-  expect(m.falas.length).toBeGreaterThanOrEqual(1);
-  const falado = m.falas.map((f) => f.text).join(" ");
-  expect(falado).toContain("Girassol da manhã");
-  expect(falado).toContain("girassol acorda cedo");
-  expect(falado).not.toContain("POESIA ANTIGA");
-  expect(falado).not.toContain("TEXTO FORA DO CARTAO");
-  for (const fala of m.falas) {
-    expect(fala.lang).toBe("pt-BR");
-    expect(fala.rate).toBe(0.95);
-    expect(fala.voiceLang).toBe("pt-BR");
-  }
-  expect((await estado(page)).voz.falando).toBe(true);
-
-  await btn.click(); // parar
-  await expect(btn).toHaveText("🔊 Ouvir a poesia");
-  expect((await mocks(page)).cancelamentos).toBeGreaterThanOrEqual(1);
-  expect((await estado(page)).voz.falando).toBe(false);
-  expect(erros).toEqual([]);
-});
-
-test("voz: para ao ocultar a aba e ao esconder o cartão; botão volta", async ({ page }) => {
-  await abrir(page);
-  const btn = page.locator("#poesiaOuvirBtn");
-  await btn.click();
-  await expect(btn).toHaveText("⏹ Parar");
-  await definirVisibilidade(page, true);
-  await expect.poll(async () => (await estado(page)).voz.falando).toBe(false);
-  await expect(btn).toHaveText("🔊 Ouvir a poesia");
-  await definirVisibilidade(page, false);
-
-  await btn.click();
-  await expect(btn).toHaveText("⏹ Parar");
-  await page.evaluate(() => {
-    document.getElementById("poesiaCard").hidden = true;
-  });
-  await expect.poll(async () => (await estado(page)).voz.falando).toBe(false);
-  await expect(btn).toHaveCount(0);
-  await page.evaluate(() => {
-    document.getElementById("poesiaCard").hidden = false;
-  });
-  await expect(page.locator("#poesiaCard #poesiaOuvirBtn")).toBeVisible();
-});
-
-test("voz: sem suporte, nenhum botão; cartão sem texto, nenhum botão", async ({ page }) => {
-  await abrir(page, { voz: false });
   await page.waitForTimeout(300);
   await expect(page.locator("#poesiaOuvirBtn")).toHaveCount(0);
-  expect((await estado(page)).voz.suportada).toBe(false);
+  await expect(page.locator(".sentidos-voz-btn")).toHaveCount(0);
+  await expect(page.locator("#poesiaCard")).not.toContainText("Ouvir a poesia");
+  expect((await mocks(page)).falas).toEqual([]);
+  expect((await estado(page)).voz).toBeUndefined();
+  expect(erros).toEqual([]);
 });
 
 test("confete: balanço forte dispara chuva dourada, fraco não, cooldown segura", async ({ page }) => {
@@ -387,7 +334,7 @@ test("wake lock: fora da janela não pede nada", async ({ page }) => {
 test("API exata, temas e acessibilidade da fixture", async ({ page }) => {
   await abrir(page);
   const chaves = await page.evaluate(() => Object.keys(window.GaleriaSentidos).sort());
-  expect(chaves).toEqual(["confete", "destruir", "estado", "pararVoz"]);
+  expect(chaves).toEqual(["confete", "destruir", "estado"]);
   const corClaro = await page.evaluate(
     () => getComputedStyle(document.querySelector(".sentidos-toggle-valor")).color
   );
@@ -408,7 +355,7 @@ test("API exata, temas e acessibilidade da fixture", async ({ page }) => {
   expect(axe.violations).toEqual([]);
 });
 
-test("destruir: remove botão, interruptor, canvas e a API", async ({ page }) => {
+test("destruir: remove interruptor, canvas e a API", async ({ page }) => {
   await abrir(page);
   await balancar(page, 30);
   await expect(page.locator("canvas.sentidos-confete-canvas")).toHaveCount(1);

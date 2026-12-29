@@ -3846,8 +3846,6 @@ body.locked .auth-gate.gate-inapp .gate-google { display: none !important; }
 @media (min-width: 700px) { .topbar { padding-inline: max(12px, calc((100vw - 470px) / 2)); } }
 
 /* 28/12: leitor de poesia + tela um pouquinho menor (zoom leve) */
-.poesia-ouvir{min-height:44px;margin-top:14px;padding:10px 18px;border-radius:999px;border:1.5px solid #f5b921;background:rgba(245,185,33,.16);color:#fff8e6;font:inherit;font-weight:700;cursor:pointer}
-.poesia-ouvir:active{transform:scale(.97)}
 @media (max-width:600px){
   main{padding-top:10px;padding-bottom:6px}
   .topbar{padding:9px 12px 8px}

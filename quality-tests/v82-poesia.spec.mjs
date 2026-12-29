@@ -363,3 +363,27 @@ test("arquivo de anteriores sem duplicar com entrega repetida, re-render e abre/
     .toHaveText(["Ontem sintético", "Anteontem sintético"]);
   expect(erros).toEqual([]);
 });
+
+test("grade do perfil: poesias liberadas aparecem pela data, futura fora (29/12)", async ({ page }) => {
+  const { erros, datas } = await abrir(page);
+  await semearPrePublicadas(page, datas);
+  // Foto de ontem com createdAt de agora: pela ordenação antiga
+  // (só createdAt) ela e tudo o mais enterravam a poesia de hoje
+  // (createdAt fixo antigo da pré-publicação) no fim da grade.
+  const ids = await page.evaluate((d) => {
+    items.push({ id: "foto-ontem-sintetica", type: "photo", author: "Vitor",
+      caption: "foto de ontem sintética", date: d.ontem, deleted: false,
+      createdAt: Date.now(), updatedAt: Date.now() });
+    view = "profile"; profileWho = "Vitor"; profileTab = "grid";
+    profileGridSig = "";
+    renderProfile();
+    return [...document.querySelectorAll("#profileContent .stub-tile")].map((el) => el.dataset.id);
+  }, datas);
+  expect(ids).toContain("poesia-" + datas.hoje); // nova na grade
+  expect(ids).toContain("poesia-" + datas.ontem); // antiga na grade
+  expect(ids).not.toContain("poesia-" + datas.amanha); // futura fora
+  expect(ids).not.toContain("poesia-" + datas.futuroDistante);
+  // Pela data do item: a de hoje vem antes da foto de ontem.
+  expect(ids.indexOf("poesia-" + datas.hoje)).toBeLessThan(ids.indexOf("foto-ontem-sintetica"));
+  expect(erros).toEqual([]);
+});
