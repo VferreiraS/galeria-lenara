@@ -698,55 +698,106 @@
   function falhaConexao(id, t) {
     const callId = chamada ? chamada.id : null;
     if (t && callId) {
-      t.atualizar(callId, { estado: "encerrada", atualizadaEm: Date.now() }).catch(function () {});
-      apagarDocDepois(t, callId, 1000);
+      apagarDocDepois(t, callId, 0);
+      
     }
     encerrarLocal("erro",
       "Não conectou desta vez. Sem servidor TURN (custo zero), algumas redes de operadora " +
       "bloqueiam a ligação direta — tentem no Wi-Fi ou troquem de rede e liguem de novo.");
   }
   function tentarRestart(minhaSessao, id, t) {
-    // Só quem ligou reinicia o ICE (evita os dois renegociando juntos).
-    if (!pc || !chamada || chamada.direcao !== "saida") return false;
+    // Reconexão SEM campo novo: a regra publicada só aceita create com
+    // 6 campos e offer imutável (restart/restartAnswer são recusados).
+    // Quem ligou cria uma chamada NOVA; quem atendeu reconhece a
+    // reconexão do mesmo par e responde nela. Só quem ligou propõe.
+    if (!pc || !chamada || chamada.direcao !== "saida" || !streamLocal) return false;
     if (estadoAtual !== "em-chamada" && estadoAtual !== "conectando") return false;
     if (restarts >= MAX_RESTARTS) return false;
     restarts++;
     statusEl.textContent = "Reconectando… tentativa " + restarts + " de " + MAX_RESTARTS + " 🌻";
-    const callId = chamada.id;
+    const idAntigo = chamada.id;
     (async function () {
       try {
-        if (typeof pc.restartIce === "function") pc.restartIce();
-        const oferta = await pc.createOffer({ iceRestart: true });
-        await pc.setLocalDescription(oferta);
-        if (minhaSessao !== sessao) return;
-        await t.atualizar(callId, {
-          restart: { seq: restarts, offer: { type: oferta.type, sdp: oferta.sdp } },
-          atualizadaEm: Date.now()
+        const pcNovo = criarPc(minhaSessao, id, t);
+        streamLocal.getTracks().forEach(function (track) { pcNovo.addTrack(track, streamLocal); });
+        const oferta = await pcNovo.createOffer();
+        await pcNovo.setLocalDescription(oferta);
+        if (minhaSessao !== sessao) { try { pcNovo.close(); } catch { /* idem */ } return; }
+        const agora = Date.now();
+        const novoId = await t.criar({
+          de: id.meuEmail, para: id.outroEmail, estado: "chamando",
+          criadaEm: agora, atualizadaEm: agora,
+          offer: { type: oferta.type, sdp: oferta.sdp }
         });
+        if (minhaSessao !== sessao) { apagarDocDepois(t, novoId, 0); return; }
+        const pcAntigo = pc;
+        pc = pcNovo;
+        chamada = { id: novoId, direcao: "saida" };
+        remotoPronto = false;
+        candidatosPendentes = [];
+        unsubs.forEach(function (u) { try { u(); } catch { /* já fechado */ } });
+        unsubs = [];
+        const filaLocal = candidatosLocaisFila;
+        candidatosLocaisFila = [];
+        filaLocal.forEach(function (cand) {
+          t.adicionarCandidato(novoId, cand).catch(function () {});
+        });
+        ouvirCandidatos(t, id);
+        const unsub = t.ouvirChamada(novoId, function (doc) {
+          if (minhaSessao !== sessao) return;
+          aoAtualizarDocSaida(doc, id, t);
+        }, function () { /* timeout de conectando segue valendo */ });
+        if (typeof unsub === "function") unsubs.push(unsub);
+        if (pcAntigo && pcAntigo !== pcNovo) { try { pcAntigo.close(); } catch { /* idem */ } }
+        apagarDocDepois(t, idAntigo, 1500);
       } catch (e) {
-        // Regras antigas no console não aceitam o campo restart: sem
-        // fingir reconexão, encerra com a explicação honesta.
         if (minhaSessao === sessao) falhaConexao(id, t);
       }
     })();
     return true;
   }
-  async function responderRestart(doc, id, t) {
-    if (!pc || !doc.restart || !doc.restart.offer) return;
-    const seq = Number(doc.restart.seq) || 0;
-    if (seq <= ultimoRestartSeq) return;
-    ultimoRestartSeq = seq;
+  async function atenderReconexao(doc, id, t) {
+    // Nova chamada do mesmo par durante a conversa = reconexão:
+    // responde nela (update aceita+answer, dentro da regra publicada)
+    // e apaga a sala antiga. Sem tocar de novo, sem campo extra.
+    const minhaSessao = sessao;
+    const idAntigo = chamada ? chamada.id : null;
     statusEl.textContent = "Reconectando… 🌻";
     try {
-      await pc.setRemoteDescription({ type: "offer", sdp: doc.restart.offer.sdp });
+      const pcNovo = criarPc(minhaSessao, id, t);
+      if (streamLocal) {
+        streamLocal.getTracks().forEach(function (track) { pcNovo.addTrack(track, streamLocal); });
+      }
+      const pcAntigo = pc;
+      pc = pcNovo;
+      chamada = { id: doc.id, direcao: "entrada", offer: doc.offer };
+      remotoPronto = false;
+      candidatosPendentes = [];
+      unsubs.forEach(function (u) { try { u(); } catch { /* já fechado */ } });
+      unsubs = [];
+      ouvirCandidatos(t, id);
+      await pc.setRemoteDescription({ type: doc.offer.type || "offer", sdp: doc.offer.sdp });
       remotoPronto = true;
       aplicarCandidatosPendentes();
       const resposta = await pc.createAnswer();
       await pc.setLocalDescription(resposta);
-      await t.atualizar(chamada.id, {
-        restartAnswer: { seq: seq, answer: { type: resposta.type, sdp: resposta.sdp } },
+      if (minhaSessao !== sessao) return;
+      await t.atualizar(doc.id, {
+        estado: "aceita",
+        answer: { type: resposta.type, sdp: resposta.sdp },
         atualizadaEm: Date.now()
       });
+      const unsub = t.ouvirChamada(doc.id, function (d) {
+        if (minhaSessao !== sessao) return;
+        if (!d || d.estado === "encerrada") {
+          if (estadoAtual === "conectando" || estadoAtual === "em-chamada") {
+            encerrarLocal(transicao(estadoAtual, "encerrada"), "Chamada encerrada 🌻");
+          }
+        }
+      }, function () { /* áudio aberto não cai por sinalização */ });
+      if (typeof unsub === "function") unsubs.push(unsub);
+      if (pcAntigo && pcAntigo !== pcNovo) { try { pcAntigo.close(); } catch { /* idem */ } }
+      if (idAntigo && idAntigo !== doc.id) apagarDocDepois(t, idAntigo, 1500);
     } catch (e) { /* quem ligou tenta de novo ou encerra com aviso */ }
   }
   function armarTimeoutConectando(minhaSessao, id, t) {
@@ -944,8 +995,8 @@
       iniciarToque(false);
       timerTimeout = setTimeout(function () {
         if (minhaSessao !== sessao || estadoAtual !== "chamando") return;
-        t.atualizar(callId, { estado: "encerrada", atualizadaEm: Date.now() }).catch(function () {});
-        apagarDocDepois(t, callId, 2000);
+        apagarDocDepois(t, callId, 0);
+        
         encerrarLocal(transicao(estadoAtual, "semResposta"),
           id.outroNome + " não atendeu agora. Tente de novo daqui a pouco 🌻");
       }, TIMEOUT_MS);
@@ -979,23 +1030,11 @@
       }
       return;
     }
-    if (doc.restartAnswer && doc.restartAnswer.answer && pc
-        && (estadoAtual === "conectando" || estadoAtual === "em-chamada")) {
-      const seq = Number(doc.restartAnswer.seq) || 0;
-      if (seq > ultimoRestartSeq) {
-        ultimoRestartSeq = seq;
-        try {
-          await pc.setRemoteDescription({ type: "answer", sdp: doc.restartAnswer.answer.sdp });
-          remotoPronto = true;
-          aplicarCandidatosPendentes();
-        } catch (e) { /* próxima tentativa ou timeout */ }
-      }
-      return;
-    }
-    if (doc.estado === "aceita" && doc.answer && estadoAtual === "chamando" && pc) {
+    if (doc.estado === "aceita" && doc.answer && chamada && !chamada.aceitaOk && (estadoAtual === "chamando" || estadoAtual === "conectando" || estadoAtual === "em-chamada") && pc) {
+      chamada.aceitaOk = true;
       pararToque();
       armarTimeoutConectando(sessao, id, t);
-      definirEstado(transicao(estadoAtual, "aceita"), "Conectando com " + id.outroNome + "… 🌻");
+      definirEstado(estadoAtual === "chamando" ? transicao(estadoAtual, "aceita") : "conectando", "Conectando com " + id.outroNome + "… 🌻");
       try {
         await pc.setRemoteDescription({ type: doc.answer.type, sdp: doc.answer.sdp });
         remotoPronto = true;
@@ -1032,6 +1071,11 @@
       return;
     }
     if (chamada && chamada.id === doc.id) return;
+    if ((estadoAtual === "em-chamada" || estadoAtual === "conectando")
+        && chamada && t) {
+      atenderReconexao(doc, id, t);
+      return;
+    }
     if (estadoAtual !== "idle" && estadoAtual !== "recusada"
         && estadoAtual !== "sem-resposta" && estadoAtual !== "encerrada" && estadoAtual !== "erro") {
       // Os dois ligaram ao mesmo tempo: desempate determinístico pelo
@@ -1041,8 +1085,8 @@
       if (glare && id.meuEmail > id.outroEmail) {
         const minhaId = chamada.id;
         if (t && minhaId) {
-          t.atualizar(minhaId, { estado: "encerrada", atualizadaEm: Date.now() }).catch(function () {});
-          apagarDocDepois(t, minhaId, 1000);
+          apagarDocDepois(t, minhaId, 0);
+          
         }
         sessao++;
         chamada = null;
@@ -1051,7 +1095,7 @@
         // cai para o toque normal da chamada recebida abaixo
       } else {
         // ocupado: recusa a segunda chamada sem derrubar a atual
-        if (t) t.atualizar(doc.id, { estado: "recusada", atualizadaEm: Date.now() }).catch(function () {});
+        if (t) apagarDocDepois(t, doc.id, 0);
         return;
       }
     }
@@ -1080,7 +1124,7 @@
     timerTimeout = setTimeout(function () {
       if (minhaSessao !== sessao || estadoAtual !== "recebendo") return;
       if (t) {
-        t.atualizar(doc.id, { estado: "encerrada", atualizadaEm: Date.now() }).catch(function () {});
+        apagarDocDepois(t, doc.id, 0);
         apagarDocDepois(t, doc.id, 2000);
       }
       encerrarLocal(transicao(estadoAtual, "semResposta"), "");
@@ -1125,8 +1169,6 @@
             encerrarLocal(transicao(estadoAtual, "encerrada"), "Chamada encerrada 🌻");
             apagarDocDepois(t, callId, 500);
           }
-        } else if (doc.restart) {
-          responderRestart(doc, id, t);
         }
       }, function () { /* erro de sinalização não derruba o áudio já aberto */ });
       if (typeof unsub === "function") unsubs.push(unsub);
@@ -1138,8 +1180,8 @@
         erroNaTela(msgRegras());
       } else if (e && (e.name === "NotAllowedError" || e.name === "NotFoundError"
           || e.name === "SecurityError" || e.message === "sem-microfone")) {
-        t.atualizar(callId, { estado: "recusada", atualizadaEm: Date.now() }).catch(function () {});
-        apagarDocDepois(t, callId, 3000);
+        apagarDocDepois(t, callId, 0);
+        
         erroNaTela(mensagemErroMidia(e));
       } else {
         erroNaTela("Não consegui atender agora. Peça para ligarem de novo.");
@@ -1152,8 +1194,8 @@
     const t = transporte();
     const callId = chamada.id;
     if (t) {
-      t.atualizar(callId, { estado: "recusada", atualizadaEm: Date.now() }).catch(function () {});
-      apagarDocDepois(t, callId, 4000); // tempo do outro lado ver "recusada"
+      apagarDocDepois(t, callId, 0);
+       // tempo do outro lado ver "recusada"
     }
     encerrarLocal(transicao(estadoAtual, "recusar"), "");
   }
@@ -1173,8 +1215,8 @@
     const callId = chamada ? chamada.id : null;
     const eraChamando = estadoAtual === "chamando";
     if (t && callId) {
-      t.atualizar(callId, { estado: "encerrada", atualizadaEm: Date.now() }).catch(function () {});
-      apagarDocDepois(t, callId, 2000);
+      apagarDocDepois(t, callId, 0);
+      
     }
     encerrarLocal(eraChamando ? transicao(estadoAtual, "cancelar") : transicao(estadoAtual, "encerrada"),
       eraChamando ? "" : "Chamada encerrada 🌻");
@@ -1255,7 +1297,7 @@
   window.addEventListener("pagehide", function () {
     if (chamada && (estadoAtual === "chamando" || estadoAtual === "conectando" || estadoAtual === "em-chamada")) {
       const t = transporte();
-      if (t) t.atualizar(chamada.id, { estado: "encerrada", atualizadaEm: Date.now() }).catch(function () {});
+      if (t) apagarDocDepois(t, chamada.id, 0);
     }
     pararToque();
     pararStreamSolto();
