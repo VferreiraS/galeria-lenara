@@ -191,6 +191,9 @@ const snackFila = [];
 function snackbar(msg, ms) {
   const el = $("snackbar");
   if (!el) return;
+  /* v102: mesma mensagem visível/enfileirada não renova o timer (toast preso) */
+  if (!el.hidden && el.textContent === msg) return;
+  if (snackFila.some(([m]) => m === msg)) return;
   /* v97: fila FIFO (máx. 3) — um toast não sobrescreve o anterior */
   if (!el.hidden && el.textContent && el.textContent !== msg) {
     if (snackFila.length < 3) snackFila.push([msg, ms]);
@@ -436,7 +439,7 @@ function bindCaptionLimit(id) {
 /* v61: erro por item da fila, visível onde o item aparece (feed, chat,
    comentário). Tocar limpa o bloqueio e tenta enviar de novo. */
 function syncBlocked(item) {
-  return !!(item && item.pendingSync && (item.syncState === "blocked" || item.syncLastErrorCode));
+  return !!(item && item.pendingSync && item.syncState === "blocked"); /* v102: erro temporário retenta sozinho, sem selo */
 }
 async function retrySyncItems(list) {
   const ids = new Set((list || []).map((i) => i && i.id).filter(Boolean));
@@ -1033,7 +1036,7 @@ async function toggleLike(post, onlyAdd) {
   if (existing) return;
   const likeId = /^[A-Za-z0-9_-]{1,80}$/.test(post.id) ? "like-" + post.id + "-" + profile.role : uid();
   const revive = items.find((i) => i.id === likeId);
-  if (revive) { revive.deleted = false; revive.targetId = post.id; revive.author = profile.role; await touchItem(revive); notifyPartnerEmail("like"); return; }
+  if (revive && revive.author === profile.role && revive.targetId === post.id) { revive.deleted = false; await touchItem(revive); /* v102: não reescrever autoria (regra 703 nega) */ notifyPartnerEmail("like"); return; }
   const item = { ...baseItem("like"), id: likeId, targetId: post.id, author: profile.role };
   items.push(item); await idbPut(item); render();
   if (window.GaleriaSync) GaleriaSync.flush();
@@ -1337,7 +1340,7 @@ function commentRow(p, c, rootId, isReply, reacts) {
   const t = document.createElement("small"); t.textContent = " · " + timeAgo(c.createdAt, c.date);
   text.appendChild(t);
   li.appendChild(text);
-  const seloComentario = syncRetryBadge([c]);
+  const seloComentario = c.author === profile.role ? syncRetryBadge([c]) : null; /* v102 */
   if (seloComentario) li.appendChild(seloComentario);
   const meta = document.createElement("div"); meta.className = "comment-meta";
   if (profile.role) {
@@ -1774,7 +1777,7 @@ function feedIndex() {
     if (!post) continue; // comentário apagado/ausente: reação não desenha
     for (const r of byAuthor.values()) {
       if (r.deleted) continue;
-      push(reactions, post, cid + ":" + r.author + ":" + normEmoji(r.emoji) + ":" + (r.updatedAt || 0));
+      push(reactions, post, cid + ":" + r.author + ":" + normEmoji(r.emoji) + ":" + (r.updatedAt || 0) + (syncBlocked(r) ? ":!" : "")); /* v102 */
     }
   }
   return { likes, comments, photos, reactions, postOf };
@@ -2719,6 +2722,7 @@ async function publish() {
 }
 async function touchItem(item) {
   item.updatedAt = Date.now(); item.pendingSync = true;
+  item.syncState = ""; item.syncLastErrorCode = ""; item.syncNextRetryAt = 0; delete item.syncBlockedVer; /* v102: edição nova não herda selo velho */
   await idbPut(item); render();
   if (window.GaleriaSync) GaleriaSync.flush();
 }
@@ -4675,11 +4679,23 @@ async function applyRemoteCore(remote) {
   /* v57: mesmo item, mesma versão e nada novo → não regrava no IndexedDB
      (cada abertura do app recebia TODAS as fotos de novo do snapshot inicial). */
   if (local && !local.pendingSync && remote.updatedAt && local.updatedAt === remote.updatedAt &&
-      (!remote.dataUrl || local.dataUrl) && !!local.deleted === !!remote.deleted) return false;
+      (!remote.dataUrl || local.dataUrl) && !!local.deleted === !!remote.deleted) {
+    /* v102: estado de erro velho não fica gravado p/ ressuscitar depois */
+    if (local.syncState || local.syncLastErrorCode) {
+      local.syncState = ""; local.syncLastErrorCode = ""; local.syncAttempts = 0;
+      local.syncNextRetryAt = 0; delete local.syncBlockedVer;
+      await idbPut(local); return true;
+    }
+    return false;
+  }
   /* v57: eco da própria gravação (mesma versão) não tira o item da fila;
      quem limpa pendingSync é o flush, depois que a nuvem confirma. */
   const keepPending = !!(local && local.pendingSync && (local.updatedAt || 0) >= (remote.updatedAt || 0));
   const merged = { ...(local || {}), ...remote, pendingSync: keepPending };
+  if (!keepPending) { /* v102: confirmado/remoto novo limpa erro velho */
+    merged.syncState = ""; merged.syncLastErrorCode = ""; merged.syncAttempts = 0;
+    merged.syncNextRetryAt = 0; delete merged.syncBlockedVer;
+  }
   if (local && local.dataUrl && !merged.dataUrl) merged.dataUrl = local.dataUrl;
   if (local && local.blob && !merged.blob) merged.blob = local.blob;
   /* v70: apagado na nuvem → o vídeo baixado sai deste aparelho também. */
@@ -5154,15 +5170,21 @@ function backupPayload(nivel) {
    só depois do envio (falha de rede tenta no próximo login), prazo de
    90 s e sem rodar offline. */
 let backupEmAndamento = false;
+let backupUltimaTentativa = 0; /* v102 fallback em memória */
 async function backupAutomatico(email) {
   if (!gateEntered) return; /* v78: backup automático só depois de Entrar */
   if (!galeriaPrefs().backupEmail) return; // v76: toggle nas configurações
   if (backupEmAndamento) return;
-  const chave = "galeria-backup-login-" + email;
+  const chave = "galeria-backup-email-ultimo-" + email;
   try {
     const url = (window.GALERIA_FIREBASE || {}).notifyEmailUrl || "";
     if (!url || !authorized || !window.GaleriaSync || !GaleriaSync.getIdToken) return;
-    try { if (sessionStorage.getItem(chave)) return; } catch (e) {}
+    /* v102: no máximo 1 backup automático/dia por aparelho (antes: toda abertura) */
+    let ultimo = backupUltimaTentativa;
+    try { ultimo = Math.max(ultimo, Number(localStorage.getItem(chave) || 0)); } catch (e) {}
+    if (Date.now() - ultimo < 24 * 60 * 60 * 1000) return;
+    backupUltimaTentativa = Date.now();
+    try { localStorage.setItem(chave, String(backupUltimaTentativa)); } catch (e) {}
     if (navigator.onLine === false) {
       snackbar("Backup por e-mail não enviado agora (sem internet) — tento de novo no próximo login.", 7000);
       return;
@@ -5188,7 +5210,6 @@ async function backupAutomatico(email) {
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify({ idToken, type: "backup", backup: json }),
     }, 90000);
-    try { sessionStorage.setItem(chave, "1"); } catch (e) {}
     snackbar(nivelUsado === 0
       ? "Backup por e-mail solicitado 🌻 confira o e-mail para confirmar se chegou."
       : "Backup por e-mail solicitado (reduzido por tamanho) 🌻 Cópia completa: Configurações → Exportar.", 6000);
@@ -7292,7 +7313,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=101",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=102",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();
