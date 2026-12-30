@@ -3895,3 +3895,127 @@ html[data-theme="dark"] #poesiaCard .poesia-arquivo article{border-top-color:rgb
 .post-view-body .post-card{margin:0 8px}
 .poesia-view-corpo{padding:16px 18px 4px}
 .poesia-view-corpo h2{margin:6px 0 2px;font-size:clamp(24px,6.5vw,32px);letter-spacing:-.02em;line-height:1.12}
+
+/* ===== v110: design system profissional, clean e robusto =====
+   Referências: Instagram (chrome monocromático, foto é a cor),
+   Apple Fotos/HIG (grade, safe-area, alvos), Linear (elevação tonal,
+   borda 1px), Material 3 (superfícies). Sem canvas animado, sem som
+   ambiente, sem girassol animado: girassol é assinatura, um acento. */
+:root{
+  --v110-bg:#000; --v110-s1:#0b0b0d; --v110-s2:#141417; --v110-s3:#1c1c20;
+  --v110-line:rgba(255,255,255,.08); --v110-line2:rgba(255,255,255,.14);
+  --v110-text:#f5f5f4; --v110-text2:#a8a8ad; --v110-text3:#8a8a91;
+  --v110-accent:#f2c230; --v110-on-accent:#1a1400;
+  --v110-r-sm:10px; --v110-r:14px; --v110-r-lg:20px;
+  --nav-h:60px;
+}
+html[data-theme="dark"] body{background:var(--v110-bg);color:var(--v110-text);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+/* fundos decorativos fora: tela parada e leve no iPhone */
+.sky,#starlightCanvas,.dynamic-island,.cursor-glow,.fx49-progress,.fx49-top{display:none!important}
+*,*::before,*::after{animation:none!important}
+button,a,input,textarea,select{transition:opacity .15s ease,background-color .15s ease,transform .12s ease}
+button:active{transform:scale(.97)}
+:focus-visible{outline:2px solid var(--v110-accent);outline-offset:2px}
+/* topo e navegação: preto opaco, hairline, sem vidro pesado */
+.topbar{background:rgba(0,0,0,.92)!important;backdrop-filter:none!important;
+  border-bottom:1px solid var(--v110-line)!important;padding:10px 16px!important}
+.brand-logo{font-weight:700;letter-spacing:-.02em}
+.bell-btn{background:var(--v110-s2)!important;border:1px solid var(--v110-line)!important;
+  border-radius:50%!important;width:44px;height:44px;box-shadow:none!important}
+.bottom-nav{background:rgba(0,0,0,.94)!important;backdrop-filter:none!important;
+  border-top:1px solid var(--v110-line)!important}
+.nav-item{color:var(--v110-text3)!important;font-size:11px!important;font-weight:600!important;min-width:64px}
+.nav-item .nav-icon{font-size:22px;filter:grayscale(1);opacity:.75}
+.nav-item.active{color:var(--v110-text)!important}
+.nav-item.active .nav-icon{filter:none;opacity:1}
+.nav-item.active::before{background:transparent!important}
+.nav-item.active::after{content:"";position:absolute;bottom:4px;width:4px;height:4px;
+  border-radius:50%;background:var(--v110-accent)}
+.fab{width:52px!important;height:52px!important;border-radius:16px!important;margin-top:-18px;
+  background:var(--v110-accent)!important;color:var(--v110-on-accent)!important;
+  box-shadow:0 6px 20px rgba(242,194,48,.28)!important;font-size:30px!important}
+/* conteúdo: coluna editorial, respiro de 16px */
+main{max-width:560px!important;padding:12px 0 8px!important}
+.search-row{margin:4px 16px 12px!important}
+.search-box{background:var(--v110-s2)!important;border:1px solid var(--v110-line);
+  border-radius:12px!important;box-shadow:none!important}
+.search-box input{color:var(--v110-text)!important;font-size:16px}
+.month-title{color:var(--v110-text)!important;font-size:15px!important;font-weight:700;
+  letter-spacing:-.01em;text-shadow:none!important;margin:24px 16px 10px!important}
+.month-title::after{content:""!important}
+/* feed: post sem cartão flutuante, foto é a cor */
+.post-card{background:transparent!important;border:0!important;border-radius:0!important;
+  box-shadow:none!important;padding:0 0 20px!important;margin:0 0 8px!important;
+  border-bottom:1px solid var(--v110-line)!important;transform:none!important}
+.post-head{padding:10px 16px!important;min-height:56px}
+.post-media,.post-card img{border-radius:0!important}
+.action-btn{min-width:48px;min-height:48px;font-variant-numeric:tabular-nums}
+.comment-list,.comment-form{padding-left:16px!important;padding-right:16px!important}
+.comment{font-size:14px;line-height:1.45}
+.comment-form input{background:var(--v110-s2)!important;border:1px solid var(--v110-line)!important;
+  color:var(--v110-text)!important;border-radius:999px!important;font-size:16px}
+.text-card{background:var(--v110-s1)!important;border:1px solid var(--v110-line)!important;
+  border-radius:var(--v110-r-lg)!important;box-shadow:none!important;margin:0 16px!important;
+  font-family:Georgia,"Times New Roman",serif}
+/* poesia: cartão editorial opaco, filete dourado, serifada só aqui */
+#poesiaCard{background:var(--v110-s1)!important;border:1px solid var(--v110-line)!important;
+  border-top:2px solid var(--v110-accent)!important;border-radius:var(--v110-r-lg)!important;
+  box-shadow:none!important;backdrop-filter:none!important;margin:0 16px 16px!important;
+  transform:none!important}
+#poesiaCard .poesia-texto{font-family:Georgia,"Times New Roman",serif;line-height:1.6}
+.poesia-kicker{letter-spacing:.14em;font-size:11px;color:var(--v110-accent)!important}
+/* grade/perfil: 3 colunas encostando, sem cartão azul */
+.grid{gap:2px!important}
+.photo-card{border-radius:0!important;padding:0!important;box-shadow:none!important;transform:none!important;background:var(--v110-s2)!important}
+.photo-card img{border-radius:0!important}
+.profile-head,.ig-top{background:transparent!important;box-shadow:none!important;border:0!important}
+.ig-btn,.chip-btn{background:var(--v110-s2)!important;border:1px solid var(--v110-line)!important;
+  color:var(--v110-text)!important;border-radius:10px!important;box-shadow:none!important;font-weight:600}
+.ig-avatar-wrap{box-shadow:0 0 0 2px var(--v110-bg),0 0 0 4px var(--v110-accent)!important}
+/* listas/config: linhas iOS com divisória */
+.cfg-row{background:transparent!important;border:0!important;border-bottom:1px solid var(--v110-line)!important;
+  border-radius:0!important;box-shadow:none!important;min-height:56px;padding:10px 16px!important}
+.cfg-ico{background:var(--v110-s2);border:1px solid var(--v110-line);border-radius:9px;
+  width:36px;height:36px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.cfg-label{font-size:15px;font-weight:500}
+.cfg-label small{color:var(--v110-text3)}
+.cfg-chev{color:var(--v110-text3)}
+.cfg-sec{color:var(--v110-text3);font-size:12px;letter-spacing:.08em;text-transform:uppercase;margin:24px 16px 4px}
+/* chat: preto sólido, bolhas opacas */
+.chat-panel,.chat-messages{background:var(--v110-bg)!important}
+.chat-msg{border-radius:18px!important;box-shadow:none!important;line-height:1.45}
+.chat-form{background:rgba(0,0,0,.94)!important;border-top:1px solid var(--v110-line)!important;
+  backdrop-filter:none!important;padding:8px 12px calc(8px + env(safe-area-inset-bottom))!important}
+.chat-form input,.chat-form textarea{background:var(--v110-s2)!important;
+  border:1px solid var(--v110-line)!important;color:var(--v110-text)!important;
+  border-radius:999px!important;font-size:16px}
+/* folhas/publicar: superfície tonal, raio consistente */
+.sheet,.pm-sheet,.map-sheet{background:var(--v110-s1)!important;border:1px solid var(--v110-line)!important;
+  border-radius:24px 24px 0 0!important;box-shadow:0 -12px 40px rgba(0,0,0,.6)!important}
+.choice-card{background:var(--v110-s2)!important;border:1px solid var(--v110-line)!important;
+  border-radius:var(--v110-r)!important;box-shadow:none!important;min-height:56px}
+.field input,.field textarea,.field select{background:var(--v110-s2)!important;
+  border:1px solid var(--v110-line)!important;color:var(--v110-text)!important;
+  border-radius:12px!important;font-size:16px;min-height:48px}
+html[data-theme="dark"] .ghost-btn{background:transparent!important;border:1px solid var(--v110-line2)!important;
+  color:var(--v110-text)!important;border-radius:12px!important;min-height:48px}
+/* entrada: arte estática + ações sobre preto, um visual só */
+.auth-gate{background:var(--v110-bg)!important}
+.gate-title{letter-spacing:-.02em;font-weight:700}
+.gate-sub{color:var(--v110-text2)!important}
+.google-btn,.gate-enter-btn{min-height:52px;border-radius:14px!important;font-weight:600}
+.gate-enter-btn{background:var(--v110-accent)!important;color:var(--v110-on-accent)!important;border:0!important}
+.gate-email-btn{background:var(--v110-s2)!important;border:1px solid var(--v110-line)!important;
+  color:var(--v110-text)!important;border-radius:14px!important;min-height:52px}
+/* estados vazios e avisos discretos */
+.empty{background:var(--v110-s1)!important;border:1px solid var(--v110-line)!important;
+  border-radius:var(--v110-r-lg)!important;margin:16px!important}
+.ambient-player,.ig-music,.ig-spotify{display:none!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (min-width:700px){
+  main{max-width:470px!important}
+  .topbar{padding-left:calc((100vw - 470px)/2)!important;padding-right:calc((100vw - 470px)/2)!important}
+}
+#poesiaCard{background-image:none!important}

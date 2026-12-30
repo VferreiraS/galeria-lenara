@@ -6524,13 +6524,7 @@ function setupPullRefresh() {
 
 /* v25: Ilha Dinâmica simulada + som ambiente + Início atualiza */
 let islandTimer=null;
-function island(icon,text,ms){
-  const el=$("dynamicIsland"); if(!el) return;
-  $("islandIcon").textContent=icon; $("islandText").textContent=text;
-  el.hidden=false; requestAnimationFrame(()=>el.classList.add("show")); vibrate(12);
-  clearTimeout(islandTimer);
-  islandTimer=setTimeout(()=>{el.classList.remove("show"); setTimeout(()=>el.hidden=true,350);},ms||3400);
-}
+function island(icon,text,ms){ /* v110: sem Ilha Dinâmica fake */ }
 const _syncStatus=syncStatus;
 syncStatus=function(text,seal){ _syncStatus(text,seal);
   if(!gateEntered) return; /* v78: ilha dinâmica não aparece atrás do gate */
@@ -6539,63 +6533,8 @@ syncStatus=function(text,seal){ _syncStatus(text,seal);
 };
 const _snackbar=snackbar;
 snackbar=function(msg,ms){ _snackbar(msg,ms); /* v97: toast é o aviso único; ilha não duplica a mesma mensagem */ };
-/* Som ambiente v31: faixas completas de bibliotecas públicas (CC BY), streaming, sem Spotify.
-   Licenças verificadas faixa a faixa: Matthew C. Wright e Purrple Cat CC BY 4.0 (Internet Archive),
-   Jason Shaw CC BY 3.0 US (Free Music Archive/Wikimedia Commons). Créditos visíveis no player. */
-const AMBIENT_TRACKS=[
- {t:"This Here House",a:"Matthew C. Wright",src:"https://archive.org/download/matthew-c-wright-1234-this-here-house/This%20Here%20House.mp3",fonte:"https://archive.org/details/matthew-c-wright-1234-this-here-house",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
- {t:"Brain Fog",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Brain%20Fog.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
- {t:"Apple Picking",a:"Matthew C. Wright",src:"https://archive.org/download/matthew-c-wright-1537-apple-picking/Apple%20Picking.mp3",fonte:"https://archive.org/details/matthew-c-wright-1537-apple-picking",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
- {t:"Entering The Dream World",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Entering%20The%20Dream%20World.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
- {t:"Solo Acoustic Guitar",a:"Jason Shaw",src:"https://files.freemusicarchive.org/storage-freemusicarchive-org/music/ccCommunity/Jason_Shaw/Audionautix_Acoustic/Jason_Shaw_-_SOLO_ACOUSTIC_GUITAR.mp3",fonte:"https://commons.wikimedia.org/wiki/File:Jason_Shaw_-_SOLO_ACOUSTIC_GUITAR.mp3",lic:"CC BY 3.0 US",licUrl:"https://creativecommons.org/licenses/by/3.0/us/"},
- {t:"Flickering Light In The Dark",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Flickering%20Light%20In%20The%20Dark.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
- {t:"Ber Months",a:"Matthew C. Wright",src:"https://archive.org/download/matthew-c-wright-1538-ber-months/Ber%20Months.mp3",fonte:"https://archive.org/details/matthew-c-wright-1538-ber-months",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
- {t:"Box Of Kittens",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Box%20Of%20Kittens.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
- {t:"Stale Cookies Still Taste Pretty Good",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Stale%20Cookies%20Still%20Taste%20Pretty%20Good.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
- {t:"Questioning The Universe",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Questioning%20The%20Universe.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
- {t:"Sometimes I Feel Like I'm Stuck In Limbo",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Sometimes%20I%20Feel%20Like%20I%27m%20Stuck%20In%20Limbo.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"}
-];
-let ambIdx=0,ambStarted=false;
-try{ ambIdx=Math.min(AMBIENT_TRACKS.length-1,Math.max(0,parseInt(localStorage.getItem("galeria-amb-idx")||"0",10)||0)); }catch(e){}
-function ambEl(id){ return document.getElementById(id); }
-function ambLoad(i,autoplay){
-  ambIdx=(i+AMBIENT_TRACKS.length)%AMBIENT_TRACKS.length;
-  const tr=AMBIENT_TRACKS[ambIdx],au=ambEl("ambAudio"); if(!au) return;
-  ambEl("ambTitle").textContent=tr.t; ambEl("ambArtist").textContent=tr.a+" · "+tr.lic;
-  if(au.dataset.src!==tr.src){ au.src=tr.src; au.dataset.src=tr.src; }
-  try{localStorage.setItem("galeria-amb-idx",String(ambIdx));}catch(e){}
-  if("mediaSession" in navigator){ try{navigator.mediaSession.metadata=new MediaMetadata({title:tr.t,artist:tr.a,album:"V&L · Som ambiente"});}catch(e){} }
-  if(autoplay) au.play().catch(()=>island("🎵","Toque ▶ para ouvir"));
-}
-function ambToggle(){
-  const au=ambEl("ambAudio"); if(!au) return;
-  /* Sem barra na tela: só o botão 🎵 toca/pausa. */
-  if(au.paused){ ambStarted=true; ambLoad(ambIdx,true); island("🎵","Som ambiente ligado"); }
-  else { au.pause(); island("🔇","Som ambiente pausado"); }
-}
-document.addEventListener("DOMContentLoaded",()=>{
-  const b=$("soundBtn"); if(b) b.addEventListener("click",ambToggle);
-  const au=ambEl("ambAudio"); if(!au) return;
-  try{ au.volume=(parseInt(localStorage.getItem("galeria-amb-vol")||"70",10)||70)/100; ambEl("ambVolume").value=au.volume*100; }catch(e){}
-  ambEl("ambCredits").innerHTML=AMBIENT_TRACKS.map(tr=>`<p>“${tr.t}” — ${tr.a} · <a href="${tr.fonte}" target="_blank" rel="noopener noreferrer">fonte</a> · <a href="${tr.licUrl}" target="_blank" rel="noopener">${tr.lic}</a></p>`).join("")+"<p>Músicas completas em streaming das bibliotecas públicas Internet Archive e Free Music Archive. Sem Spotify.</p>";
-  ambLoad(ambIdx,false);
-  ambEl("ambPlay").addEventListener("click",()=>{ ambStarted=true; if(au.paused) au.play().catch(()=>island("🎵","Toque ▶ para ouvir")); else au.pause(); });
-  ambEl("ambNext").addEventListener("click",()=>ambLoad(ambIdx+1,true));
-  ambEl("ambPrev").addEventListener("click",()=>ambLoad(ambIdx-1,true));
-  au.addEventListener("play",()=>{ ambEl("ambPlay").textContent="⏸"; const sb=$("soundBtn"); if(sb){sb.textContent="🎶";sb.setAttribute("aria-pressed","true");} });
-  au.addEventListener("pause",()=>{ ambEl("ambPlay").textContent="▶️"; const sb=$("soundBtn"); if(sb){sb.textContent="🎵";sb.setAttribute("aria-pressed","false");} });
-  au.addEventListener("ended",()=>ambLoad(ambIdx+1,true));
-  let ambErrs=0; au.addEventListener("error",()=>{ if(ambStarted && ambErrs<AMBIENT_TRACKS.length){ ambErrs++; ambIdx=(ambIdx+1)%AMBIENT_TRACKS.length; ambLoad(ambIdx,true); } else island("🎵","Sem conexão para a música"); }); au.addEventListener("playing",()=>{ambErrs=0;});
-  au.addEventListener("timeupdate",()=>{ if(au.duration) ambEl("ambSeek").value=(au.currentTime/au.duration)*100; });
-  ambEl("ambSeek").addEventListener("input",e=>{ if(au.duration) au.currentTime=(e.target.value/100)*au.duration; });
-  ambEl("ambVolume").addEventListener("input",e=>{ au.volume=e.target.value/100; try{localStorage.setItem("galeria-amb-vol",e.target.value);}catch(err){} });
-  if("mediaSession" in navigator){ try{
-    navigator.mediaSession.setActionHandler("play",()=>au.play());
-    navigator.mediaSession.setActionHandler("pause",()=>au.pause());
-    navigator.mediaSession.setActionHandler("nexttrack",()=>ambLoad(ambIdx+1,true));
-    navigator.mediaSession.setActionHandler("previoustrack",()=>ambLoad(ambIdx-1,true));
-  }catch(e){} }
-});
+/* v110: sem som ambiente (ordem Vitor 30/12). */
+function ambToggle(){}
 /* Início: volta ao topo e atualiza */
 const _tabHome=$("tabHome");
 if(_tabHome) _tabHome.addEventListener("click",async()=>{
@@ -7940,7 +7879,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=109",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=110",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();
