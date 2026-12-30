@@ -5,7 +5,7 @@
      configuração real, segue local e avisa que aguarda configuração.
    - Exportar/Importar cópia continua como caminho alternativo. */
 "use strict";
-const APP_VERSAO = 106; /* v106: fonte única do marcador + checagem versao.json */
+const APP_VERSAO = 107; /* v106: fonte única do marcador + checagem versao.json */
 
 /* ---------------- IndexedDB (store única: foto/texto/story) ---------------- */
 const DB_NAME = "galeria-lenara";
@@ -440,7 +440,7 @@ function bindCaptionLimit(id) {
 /* v61: erro por item da fila, visível onde o item aparece (feed, chat,
    comentário). Tocar limpa o bloqueio e tenta enviar de novo. */
 function syncBlocked(item) {
-  return !!(item && item.pendingSync && item.syncState === "blocked"); /* v102: erro temporário retenta sozinho, sem selo */
+  return !!(item && item.pendingSync && (item.syncState === "blocked" || item.syncState === "quarantine")); /* v107: quarentena também tem selo/toque */
 }
 async function retrySyncItems(list) {
   const ids = new Set((list || []).map((i) => i && i.id).filter(Boolean));
@@ -449,6 +449,7 @@ async function retrySyncItems(list) {
     if (!ids.has(item.id) || !item.pendingSync) continue;
     item.syncState = ""; item.syncLastErrorCode = "";
     item.syncNextRetryAt = 0; item.syncAttempts = 0; delete item.syncBlockedVer;
+    delete item.syncQuarantine; delete item.syncRepairHash; delete item.syncRepairVer; /* v107: toque manual sai da quarentena */
     /* item antigo bloqueado pelo mime com codecs: normaliza antes de reenviar */
     if (item.mime) item.mime = cleanMime(item.mime);
     if (item.dataUrl) item.dataUrl = cleanDataUrlMime(item.dataUrl);
@@ -4650,8 +4651,7 @@ window.addEventListener("scroll", () => {
 /* v61: offline/online ditos com clareza onde o app.js controla a tela */
 window.addEventListener("offline", () => {
   const msg = "Sem internet agora — o que você fizer fica guardado neste aparelho e envia sozinho ao reconectar.";
-  syncStatus("📴 " + msg, "📴 Sem internet"); /* v106: selo que aciona o banner */
-  if (authorized && gateEntered) snackbar(msg, 7000); /* v78: sem snackbar atrás do gate */
+  syncStatus("📴 " + msg, "📴 Sem internet", { kind: "leitura", code: "offline" }); /* v107: banner único, sem snackbar duplicado */
 });
 window.addEventListener("online", () => {
   if (authorized && gateEntered) snackbar("Internet de volta 🌻 sincronizando…");
@@ -4699,7 +4699,6 @@ function comSync(fn) {
 }
 let syncBadgeSig = null; /* v100: render só quando selo/fila mudam */
 let syncErroAtual = null; /* v106: {seal,text,code} do erro vigente */
-const syncSnackCodigos = new Set(); /* v106: snackbar 1x por código */
 /* v106: reconectar de verdade (firebase-sync exporta reconectar);
    sem ele, flush é o melhor disponível. */
 function reconectarSync() {
@@ -4713,63 +4712,126 @@ function reconectarSync() {
   } catch (e) { console.warn("reconectar", e); }
   return false;
 }
-function syncStatus(text, seal) {
-  const gateMsg = $("gateMsg");
-  /* v78: autorizado aguardando o Entrar mantém o "Bem-vindo(a)…" no gate;
-     status de sync nunca destrava nem sobrescreve essa mensagem. */
-  if (gateMsg && !authorized)
-    gateMsg.textContent = /^Entre com Google ou pelo link/.test(text || "") ? "" : text; /* v97: botões já dizem */
-  const info = $("syncInfo"); if (info) info.textContent = text;
-  const s = $("syncSeal"); if (s && seal) { s.textContent = seal; s.title = text; }
-  const note = $("syncNote");
-  if (note && window.GaleriaSync && GaleriaSync.configured)
-    note.textContent = "☁️ " + text;
-  /* v106: banner visível sob a topbar p/ erro (⚠️/📴/🔐); some só com
-     sucesso do servidor (☁️/sincronizado sem selo de erro). */
-  const ehErro = /⚠️|📴|🔐/.test(seal || "");
-  const ehSucesso = !ehErro && (/☁️/.test(seal || "") || /sincronizado/i.test(text || ""));
-  const banner = $("syncBanner");
-  if (ehErro) {
-    const m = /código:?\s*([A-Za-z0-9_\/.\-]+)/.exec(text || "");
-    const code = m ? m[1] : (seal || "sync");
-    syncErroAtual = { seal: seal || "⚠️ Sync", text: text || "", code };
-    if (banner) {
-      const d = new Date();
-      const hora = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
-      const bt = $("syncBannerText");
-      if (bt) bt.textContent = (seal || "⚠️") + " " + (text || "") +
-        (m ? "" : " (código: " + code + ")") + " · " + hora;
-      const bb = $("syncBannerBtn");
-      if (bb && !bb.dataset.bound) {
-        bb.dataset.bound = "1";
-        bb.addEventListener("click", () => { vibrate(); reconectarSync(); });
-      }
-      banner.hidden = false;
-    }
-    if (authorized && gateEntered && !syncSnackCodigos.has(code)) {
-      syncSnackCodigos.add(code);
-      snackbar((seal || "⚠️") + " " + (text || "Sincronização com problema."), 8000);
-    }
-  } else if (ehSucesso) {
-    syncErroAtual = null;
-    syncSnackCodigos.clear();
-    if (banner) banner.hidden = true;
+/* v107: leitura e fila são estados separados — sucesso de um nunca
+   apaga erro do outro, "Reconectando" é neutro e o banner é 1 linha
+   dispensável com detalhe sob toque (sem snackbar duplicado). */
+let syncErros = { fila: null, leitura: null };
+let syncBannerDispensado = "";
+try { syncBannerDispensado = sessionStorage.getItem("galeria-banner-dispensado") || ""; } catch (e) {}
+function syncResumoBanner() {
+  const partes = [];
+  if (syncErros.fila) {
+    const f = syncErros.fila;
+    partes.push(f.quarentena
+      ? "⚠️ " + f.quarentena + (f.quarentena === 1 ? " item não enviou" : " itens não enviaram")
+      : "⚠️ " + (f.fila || 1) + ((f.fila || 1) === 1 ? " item não enviou" : " itens não enviaram"));
   }
-  /* v106: chat reflete o estado real, nunca "sincronizado" fixo em erro */
+  if (syncErros.leitura) {
+    const l = syncErros.leitura;
+    partes.push(l.code === "offline" ? "📴 Sem internet · acervo local"
+      : "⚠️ Sem acesso às " + (l.alvo === "chat" ? "conversa" : l.alvo === "extras" ? "perfil e poesia" : "publicações"));
+  }
+  return partes.join(" · ");
+}
+function syncAssinaturaBanner() {
+  const f = syncErros.fila, l = syncErros.leitura;
+  return [f ? "fila|" + f.code + "|" + f.fila + "|" + f.quarentena : "",
+          l ? "leitura|" + l.code + "|" + (l.alvo || "") : ""].join(";");
+}
+function atualizarBannerSync() {
+  const banner = $("syncBanner"); if (!banner) return;
+  syncErroAtual = syncErros.fila || syncErros.leitura;
+  const assinatura = syncAssinaturaBanner();
+  const mostrar = !!syncErroAtual && assinatura !== syncBannerDispensado;
+  banner.hidden = !mostrar;
+  if (mostrar) {
+    const bt = $("syncBannerText");
+    if (bt) bt.textContent = syncResumoBanner();
+    const det = $("syncBannerDetail");
+    if (det && !det.hidden) det.textContent = [syncErros.fila, syncErros.leitura]
+      .filter(Boolean).map((e) => e.text).join("\n");
+  }
+  /* desconta a altura do banner ao rolar até âncoras/posts */
+  const h = mostrar ? banner.getBoundingClientRect().height : 0;
+  document.documentElement.style.setProperty("--sync-banner-h", h + "px");
+  document.documentElement.style.scrollPaddingTop =
+    "calc(54px + env(safe-area-inset-top, 0px) + " + h + "px)";
   const cs = $("chatStatus");
-  if (cs) cs.textContent = syncErroAtual ? syncErroAtual.seal
-    : ehSucesso ? "sincronizado entre vocês"
-    : window.GaleriaSync && GaleriaSync.configured ? (seal || "sincronizando entre vocês")
+  if (cs) cs.textContent = syncErroAtual ? syncResumoBanner()
+    : window.GaleriaSync && GaleriaSync.configured ? "sincronizado entre vocês"
     : "aguardando configuração";
-  /* v61: fila mudou (erro/sucesso) → selo "não enviou" aparece/some já.
-     v78: só depois de Entrar — sync atrás do gate não renderiza nada.
-     v100 crash iPhone: status repetido sem mudança de fila/selo não
-     renderiza o app todo (boot tinha 4-6 renders completos). */
+}
+function ligarBannerSync() {
+  const bt = $("syncBannerText"), bb = $("syncBannerBtn"), bc = $("syncBannerClose");
+  if (bt && !bt.dataset.bound) {
+    bt.dataset.bound = "1";
+    bt.addEventListener("click", () => {
+      const det = $("syncBannerDetail"); if (!det) return;
+      det.hidden = !det.hidden;
+      bt.setAttribute("aria-expanded", String(!det.hidden));
+      if (!det.hidden) det.textContent = [syncErros.fila, syncErros.leitura]
+        .filter(Boolean).map((e) => e.text).join("\n");
+      atualizarBannerSync();
+    });
+  }
+  if (bb && !bb.dataset.bound) {
+    bb.dataset.bound = "1";
+    bb.addEventListener("click", () => { vibrate(); reconectarSync(); });
+  }
+  if (bc && !bc.dataset.bound) {
+    bc.dataset.bound = "1";
+    bc.addEventListener("click", () => {
+      syncBannerDispensado = syncAssinaturaBanner();
+      try { sessionStorage.setItem("galeria-banner-dispensado", syncBannerDispensado); } catch (e) {}
+      const det = $("syncBannerDetail"); if (det) det.hidden = true;
+      atualizarBannerSync();
+    });
+  }
+}
+function syncStatus(text, seal, meta) {
+  meta = meta || {};
+  const gateMsg = $("gateMsg");
+  if (gateMsg && !authorized)
+    gateMsg.textContent = /^Entre com Google ou pelo link/.test(text || "") ? "" : text;
+  const info = $("syncInfo"); if (info) info.textContent = text;
+  const selo = $("syncSeal"); if (selo && seal) { selo.textContent = seal; selo.title = text; }
+  const note = $("syncNote");
+  if (note && window.GaleriaSync && GaleriaSync.configured) note.textContent = "☁️ " + text;
+  ligarBannerSync();
+  const ehErro = /⚠️|📴|🔐/.test(seal || "");
+  const m = /código:?\s*([A-Za-z0-9_\/.\-]+)/.exec(text || "");
+  const code = meta.code || (m ? m[1] : (seal || "sync"));
+  if (meta.kind === "neutro") {
+    /* Reconectando/Sincronizando não limpa erro nenhum */
+  } else if (meta.kind === "fila") {
+    syncErros.fila = meta.ok ? null
+      : { seal: seal || "⚠️ Sync", text: text || "", code,
+          fila: meta.fila || 0, bloqueados: meta.bloqueados || 0,
+          quarentena: meta.quarentena || 0 };
+    if (meta.ok && !syncErros.leitura) {
+      syncBannerDispensado = "";
+      try { sessionStorage.removeItem("galeria-banner-dispensado"); } catch (e) {}
+    }
+  } else if (meta.kind === "leitura") {
+    syncErros.leitura = meta.ok ? null
+      : { seal: seal || "⚠️ Sync", text: text || "", code, alvo: meta.alvo || "photos" };
+    if (meta.ok && !syncErros.fila) {
+      syncBannerDispensado = "";
+      try { sessionStorage.removeItem("galeria-banner-dispensado"); } catch (e) {}
+    }
+  } else if (ehErro && authorized) {
+    /* status sem meta (login etc.): entra como leitura, sem duplicar */
+    syncErros.leitura = { seal: seal || "⚠️ Sync", text: text || "", code, alvo: "photos" };
+  } else if (!ehErro && /☁️/.test(seal || "") && !/Reconectando|Sincronizando/.test(seal || "")) {
+    syncErros.leitura = null;
+  }
+  atualizarBannerSync();
   const sig = items.filter(syncBlocked).map((i) => i.id).join(",") + "|" +
     items.reduce((n, i) => n + (i.pendingSync ? 1 : 0), 0);
   if (sig !== syncBadgeSig) {
     syncBadgeSig = sig;
     if (authorized && gateEntered) { render(); renderChat(); }
+    if (typeof renderQuarantine === "function") renderQuarantine();
   }
 }
 async function applyRemoteCore(remote) {
@@ -6760,8 +6822,7 @@ function setupPullRefresh() {
       items = await idbAll();
       purgeExpiredStories();
       render(); renderChat();
-      if (syncErroAtual) snackbar("⚠️ Ainda sem sincronizar: " + syncErroAtual.seal + " — toque em Reconectar agora no aviso acima.", 8000);
-      else snackbar("Atualizado 🌻");
+      if (!syncErroAtual) snackbar("Atualizado 🌻"); /* v107: erro já está no banner, sem duplicar */
     } catch (e) { snackbar("Não consegui atualizar. Confira a internet."); }
     setTimeout(() => { refreshing = false; box.classList.remove("refreshing"); reset(); }, 650);
   }, { passive: true });
@@ -6835,12 +6896,12 @@ function island(icon,text,ms){
   islandTimer=setTimeout(()=>{el.classList.remove("show"); el.hidden=true;},ms||3400);
 }
 const _syncStatus=syncStatus;
-syncStatus=function(text,seal){ _syncStatus(text,seal);
+syncStatus=function(text,seal,meta){ _syncStatus(text,seal,meta); /* v107: meta leitura×fila atravessa o wrapper */
   if(!gateEntered) return; /* v78: ilha dinâmica não aparece atrás do gate */
   /* v106: erro fica no banner (não é descartado nem vira "sincronizado");
      sem banner no DOM, a ilha mostra o erro. */
   if(/⚠️|📴|🔐/.test(seal||"")) { if(!$("syncBanner")) island("⚠️",seal||text,5000); return; }
-  if(/sincronizado/i.test(text||"")) island("☁️","Sincronizado entre vocês");
+  if(/sincronizado/i.test(text||"") && !syncErroAtual) island("☁️","Sincronizado entre vocês");
   else if(/enviando|publicando/i.test(text||"")) island("⬆️",text);
 };
 const _snackbar=snackbar;
@@ -7121,6 +7182,8 @@ function openCfg() {
   if ($("cfgSearch")) $("cfgSearch").value = "";
   if ($("cfgPoesiasFile")) $("cfgPoesiasFile").value = "";
   if ($("cfgPoesiasStatus")) $("cfgPoesiasStatus").textContent = "";
+  renderQuarantine();
+  if (typeof atualizarMarcadorVersao === "function") atualizarMarcadorVersao();
   const impDetails = $("cfgImportPoesiasDetails");
   if (impDetails) { impDetails.hidden = profile.role !== "Vitor"; impDetails.open = false; }
   $("cfgPanel").hidden = false;
@@ -7129,6 +7192,56 @@ function openCfg() {
 function closeCfg(fromPop) {
   $("cfgPanel").hidden = true;
   if (!fromPop && history.state && history.state.cfg) { overlayPopSkip++; history.back(); }
+}
+/* v107: quarentena — só metadados, descarte só local com confirmação */
+const QUARENTENA_MOTIVOS = {
+  "recusado-apos-reparo": "a nuvem recusou mesmo depois do reparo automático",
+  "video-sem-bytes": "vídeo sem o arquivo neste aparelho",
+  "midia-ilegivel": "mídia ilegível neste aparelho",
+  "texto-grande": "texto acima do limite da nuvem",
+};
+function itensQuarentena() {
+  return items.filter((i) => i.pendingSync &&
+    (i.syncState === "quarantine" || i.syncState === "blocked") &&
+    i.author === profile.role)
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+function renderQuarantine() {
+  const box = $("cfgQuarantine"); if (!box) return;
+  const lista = itensQuarentena();
+  const cont = $("cfgQuarantineCount");
+  if (cont) cont.textContent = lista.length
+    ? lista.length + (lista.length === 1 ? " item travado neste aparelho" : " itens travados neste aparelho")
+    : "nenhum item travado";
+  box.innerHTML = "";
+  if (!lista.length) { box.textContent = "Nenhum item travado 🌻 Tudo que você publicou já subiu ou está a caminho."; return; }
+  const labels = { photo: "📷 foto", text: "✍️ texto", story: "⭕ story", like: "🌻 curtida",
+    comment: "💬 comentário", chat: "💬 mensagem", reaction: "💛 reação", profile: "👤 perfil" };
+  lista.forEach((i) => {
+    const row = document.createElement("div"); row.className = "cfg-act cfg-quarantine-row";
+    const t = document.createElement("span");
+    const motivo = i.syncState === "quarantine"
+      ? (QUARENTENA_MOTIVOS[(i.syncQuarantine || {}).motivo] || "aguardando correção")
+      : "recusado pela nuvem (" + (i.syncLastErrorCode || "erro") + ")";
+    t.textContent = (i.deleted ? "🗑️ exclusão" : (labels[i.type] || i.type)) + " — " + motivo;
+    const when = document.createElement("small");
+    when.textContent = timeAgo(i.updatedAt || i.createdAt, i.date) +
+      " · tentativas: " + (i.syncAttempts || 0);
+    const retry = document.createElement("button");
+    retry.type = "button"; retry.className = "google-btn"; retry.textContent = "Tentar de novo";
+    retry.addEventListener("click", async () => { await retrySyncItems([i]); renderQuarantine(); });
+    const discard = document.createElement("button");
+    discard.type = "button"; discard.className = "google-btn cfg-danger-btn";
+    discard.textContent = "Descartar deste aparelho";
+    discard.addEventListener("click", async () => {
+      if (!confirm("Descartar este item deste aparelho? Ele não chegou à nuvem nesta versão e não dá para desfazer. Se existia uma versão anterior na nuvem, ela pode voltar no próximo sync.")) return;
+      items = items.filter((x) => x.id !== i.id);
+      try { await idbDelete(i.id); } catch (e) {}
+      render(); renderChat(); renderQuarantine();
+      snackbar("Item descartado deste aparelho.");
+    });
+    row.append(t, when, retry, discard); box.appendChild(row);
+  });
 }
 function renderActivity() {
   const box = $("cfgActivity"); box.innerHTML = "";
@@ -7272,6 +7385,7 @@ function cfgAction(action) {
   else if (action === "saved") { closeCfg(); profileWho = profile.role; profileTab = "favs"; setView("profile"); }
   else if (action === "archived") { closeCfg(); profileWho = profile.role; profileTab = "archived"; setView("profile"); }
   else if (action === "activity") { const el = expand("cfgActivity"); if (!el.hidden) renderActivity(); }
+  else if (action === "quarantine") { const el = expand("cfgQuarantine"); if (!el.hidden) renderQuarantine(); }
   else if (action === "notif") expand("cfgNotif");
   else if (action === "poesia") { closeCfg(); setView("home"); window.scrollTo({ top: 0, behavior: "auto" }); }
   else if (action === "importPoesias") { if (profile.role === "Vitor") expand("cfgImportPoesias"); }
@@ -7620,7 +7734,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=106",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=107",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

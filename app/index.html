@@ -65,16 +65,16 @@
 <script>try{var _p=JSON.parse(localStorage.getItem("galeria-prefs")||"{}");_p.dark=true;localStorage.setItem("galeria-prefs",JSON.stringify(_p));document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#000000";}catch(e){document.documentElement.dataset.theme="dark";}</script>
 <meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
 <title>Vitor &amp; Lenara — Galeria 🌻</title>
-<link rel="manifest" href="../manifest.webmanifest?v=106">
-<link rel="icon" href="../icons/favicon-32.png?v=106" type="image/png" sizes="32x32">
-<link rel="icon" href="../icons/favicon.ico?v=106" sizes="any">
-<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=106">
-<link rel="stylesheet" href="../styles.css?v=106">
-<link rel="stylesheet" href="../datas.css?v=106">
-<link rel="stylesheet" href="../gifs.css?v=106">
-<link rel="stylesheet" href="../sentidos.css?v=106">
-<link rel="stylesheet" href="../chamada.css?v=106">
-<link rel="stylesheet" href="../ia.css?v=106">
+<link rel="manifest" href="../manifest.webmanifest?v=107">
+<link rel="icon" href="../icons/favicon-32.png?v=107" type="image/png" sizes="32x32">
+<link rel="icon" href="../icons/favicon.ico?v=107" sizes="any">
+<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=107">
+<link rel="stylesheet" href="../styles.css?v=107">
+<link rel="stylesheet" href="../datas.css?v=107">
+<link rel="stylesheet" href="../gifs.css?v=107">
+<link rel="stylesheet" href="../sentidos.css?v=107">
+<link rel="stylesheet" href="../chamada.css?v=107">
+<link rel="stylesheet" href="../ia.css?v=107">
 </head>
 <body class="locked">
 
@@ -86,7 +86,7 @@
       <div class="gate-frame">
         <img class="auth-gate-art" src="../art/conta-girassois.jpg" alt="Girassóis, pintura de Vincent van Gogh" loading="eager" decoding="async">
       </div>
-      <p class="gate-medal" aria-hidden="true"><img src="../icons/icon-192.png?v=106" alt="" width="56" height="56"></p>
+      <p class="gate-medal" aria-hidden="true"><img src="../icons/icon-192.png?v=107" alt="" width="56" height="56"></p>
       <h1 id="gateTitle" class="gate-title">Vitor &amp; Lenara</h1>
       <p class="gate-sub">A galeria só de vocês dois 🌻</p>
     </div>
@@ -137,7 +137,7 @@
         <span aria-hidden="true">·</span>
         <button id="gateTermsBtn" class="gate-legal-btn" type="button" aria-expanded="false" aria-controls="gateLegal">Termos de uso</button>
         <span aria-hidden="true">·</span>
-        <p class="app-version" id="gateVersion">versão v106 🌻</p>
+        <p class="app-version" id="gateVersion">versão v107 🌻</p>
       </footer>
     </div>
   </div>
@@ -165,13 +165,13 @@
 </div>
 
 <header class="topbar glass">
-  <span class="brand-logo"><img src="../icons/icon-192.png?v=106" alt="Vitor e Lenara" width="38" height="38"><span aria-hidden="true">V&amp;L</span></span>
+  <span class="brand-logo"><img src="../icons/icon-192.png?v=107" alt="Vitor e Lenara" width="38" height="38"><span aria-hidden="true">V&amp;L</span></span>
   <span class="local-seal sr-only" id="syncSeal" title="Estado da sincronização"></span>
   <div class="top-actions">
     <button id="notifBtn" class="bell-btn" type="button" aria-label="Notificações">🔔<span id="notifBadge" class="fav-count" hidden>0</span></button>
   </div>
 </header>
-<div id="syncBanner" class="sync-banner" role="alert" hidden><span id="syncBannerText"></span><button id="syncBannerBtn" type="button">Reconectar agora</button></div>
+<div id="syncBanner" class="sync-banner" role="status" hidden><button id="syncBannerText" type="button" aria-expanded="false"></button><button id="syncBannerBtn" type="button">Reconectar</button><button id="syncBannerClose" type="button" aria-label="Fechar aviso">×</button><div id="syncBannerDetail" hidden></div></div>
 <div id="dynamicIsland" class="dynamic-island" role="status" aria-live="polite" hidden><span id="islandIcon">🌻</span><span id="islandText"></span></div>
 
 
@@ -368,12 +368,15 @@
     <h3 class="cfg-sec">Quem pode ver seu conteúdo</h3>
     <button class="cfg-row" type="button" data-cfg="privacy" data-search="privacidade conta privado casal"><span class="cfg-ico" aria-hidden="true">🔒</span><span class="cfg-label">Privacidade da conta</span><span class="cfg-value">Só vocês dois</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <div id="cfgPrivacy" class="cfg-expand" hidden><p>🔒 Esta galeria só abre para os e-mails autorizados de Vitor e Lenara. Fotos, textos, stories, chat e localização (quando você adiciona) só vocês dois veem. E-mails ficam escondidos fora das configurações.</p></div>
+    <h3 class="cfg-sec">Sincronização</h3>
+    <button class="cfg-row" type="button" data-cfg="quarantine" data-search="quarentena nao enviou bloqueado sincronizacao descartar fila travado"><span class="cfg-ico" aria-hidden="true">⚠️</span><span class="cfg-label">Itens que não enviaram<small id="cfgQuarantineCount">nenhum item travado</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
+    <div id="cfgQuarantine" class="cfg-expand" hidden></div>
     <h3 class="cfg-sec">Conta</h3>
     <button class="cfg-row" type="button" data-cfg="switch" data-search="trocar conta outro email"><span class="cfg-ico" aria-hidden="true">⇄</span><span class="cfg-label">Trocar de conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico" aria-hidden="true">↻</span><span class="cfg-label">Atualizar app<small id="cfgUpdateState">toque para conferir</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico" aria-hidden="true">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logoutErase" data-search="sair apagar aparelho limpar dados"><span class="cfg-ico" aria-hidden="true">🧹</span><span class="cfg-label">Sair e apagar deste aparelho<small>remove cópia local, preferências e notificações deste celular</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
-    <p class="cfg-version" id="cfgVersion">V&amp;L · versão v106 🌻</p>
+    <p class="cfg-version" id="cfgVersion">V&amp;L · versão v107 🌻</p>
   </div>
 </section>
 
@@ -637,18 +640,18 @@
 
 <div id="snackbar" class="snackbar" role="status" aria-live="polite" hidden></div>
 
-<script src="../vendor/firebase-app-compat.js?v=106" defer></script>
-<script src="../vendor/firebase-auth-compat.js?v=106" defer></script>
-<script src="../vendor/firebase-firestore-compat.js?v=106" defer></script>
-<script src="../firebase-config.js?v=106" defer></script>
-<script src="../firebase-sync.js?v=106" defer></script>
-<script src="../camera-fx.js?v=106" defer></script>
-<script src="../camera.js?v=106" defer></script>
-<script src="../app.js?v=106" defer></script>
-<script src="../datas.js?v=106" defer></script>
-<script src="../gifs.js?v=106" defer></script>
-<script src="../sentidos.js?v=106" defer></script>
-<script src="../chamada.js?v=106" defer></script>
-<script src="../ia.js?v=106" defer></script>
+<script src="../vendor/firebase-app-compat.js?v=107" defer></script>
+<script src="../vendor/firebase-auth-compat.js?v=107" defer></script>
+<script src="../vendor/firebase-firestore-compat.js?v=107" defer></script>
+<script src="../firebase-config.js?v=107" defer></script>
+<script src="../firebase-sync.js?v=107" defer></script>
+<script src="../camera-fx.js?v=107" defer></script>
+<script src="../camera.js?v=107" defer></script>
+<script src="../app.js?v=107" defer></script>
+<script src="../datas.js?v=107" defer></script>
+<script src="../gifs.js?v=107" defer></script>
+<script src="../sentidos.js?v=107" defer></script>
+<script src="../chamada.js?v=107" defer></script>
+<script src="../ia.js?v=107" defer></script>
 </body>
 </html>
