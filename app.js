@@ -445,6 +445,7 @@ async function retrySyncItems(list) {
     if (!ids.has(item.id) || !item.pendingSync) continue;
     item.syncState = ""; item.syncLastErrorCode = "";
     item.syncNextRetryAt = 0; item.syncAttempts = 0; delete item.syncBlockedVer;
+    delete item.syncQuarantine; /* v109: resíduo da quarentena v107 */
     /* item antigo bloqueado pelo mime com codecs: normaliza antes de reenviar */
     if (item.mime) item.mime = cleanMime(item.mime);
     if (item.dataUrl) item.dataUrl = cleanDataUrlMime(item.dataUrl);
@@ -1034,7 +1035,7 @@ async function toggleLike(post, onlyAdd) {
   if (existing) return;
   const likeId = /^[A-Za-z0-9_-]{1,80}$/.test(post.id) ? "like-" + post.id + "-" + profile.role : uid();
   const revive = items.find((i) => i.id === likeId);
-  if (revive) { revive.deleted = false; revive.targetId = post.id; revive.author = profile.role; await touchItem(revive); notifyPartnerEmail("like"); return; }
+  if (revive) { revive.deleted = false; revive.targetId = post.id; if (!revive.author) revive.author = profile.role; await touchItem(revive); notifyPartnerEmail("like"); return; }
   const item = { ...baseItem("like"), id: likeId, targetId: post.id, author: profile.role };
   items.push(item); await idbPut(item); render();
   if (window.GaleriaSync) GaleriaSync.flush();
@@ -4673,7 +4674,16 @@ async function applyRemoteCore(remote) {
      e tombstone remoto sempre vence edição local não deletada. */
   if (remote.updatedAt && remote.updatedAt > Date.now() + 86400000) remote = { ...remote, updatedAt: Date.now() };
   if (local && remote.deleted && !local.deleted) { /* exclusão vence */ }
-  else if (local && (local.updatedAt || 0) > (remote.updatedAt || 0)) return false;
+  else if (local && (local.updatedAt || 0) > (remote.updatedAt || 0)) {
+    /* v109: imutável remoto não entra no last-write-wins — adota
+       author/type/authorEmail da nuvem mesmo com local mais novo,
+       senão o flush reenvia divergente e a regra recusa para sempre. */
+    let mudouImutavel = false;
+    for (const c of ["author", "type", "authorEmail"])
+      if (remote[c] && local[c] !== remote[c]) { local[c] = remote[c]; mudouImutavel = true; }
+    if (mudouImutavel) await idbPut(local);
+    return false;
+  }
   /* v57: mesmo item, mesma versão e nada novo → não regrava no IndexedDB
      (cada abertura do app recebia TODAS as fotos de novo do snapshot inicial). */
   if (local && !local.pendingSync && remote.updatedAt && local.updatedAt === remote.updatedAt &&
@@ -5138,7 +5148,7 @@ function backupPayload(nivel) {
     delete o.blob; delete o._objUrl; delete o.srcUrl; delete o.localOnly; delete o.syncAttempts;
     delete o.videoUploaded;
     if (o.mediaType === "video") o.dataUrl = "";
-    delete o.pendingSync; delete o.syncState; delete o.syncBlockedVer;
+    delete o.pendingSync; delete o.syncState; delete o.syncBlockedVer; delete o.syncQuarantine;
     delete o.syncNextRetryAt; delete o.syncLastErrorCode; delete o.mediaSynced;
     if (o.mime) o.mime = cleanMime(o.mime);
     if (o.dataUrl) o.dataUrl = cleanDataUrlMime(o.dataUrl);
@@ -6461,9 +6471,20 @@ function setupPullRefresh() {
   try { items = await idbAll(); } catch (e) { items = []; }
   // migração sem perder nada: limpa marcas da era com servidor
   for (const i of items) {
-    if (!i.type) i.type = "photo";
+    if (!i.type) i.type = /^poesia-/.test(i.id || "") ? "text"
+      : /^like-/.test(i.id || "") ? "like"
+      : /^reaction-/.test(i.id || "") ? "reaction"
+      : /^profile-/.test(i.id || "") ? "profile" : "photo";
     if (i.remoteUrl && !i.dataUrl && !i.thumb) i.srcUrl = i.remoteUrl;
     let dirty = false;
+    /* v109: limpa resíduo da quarentena v107 e rearma a fila — o
+       reparo silencioso do flush destrava na primeira rodada. */
+    if (i.syncQuarantine || i.syncState === "quarantine") {
+      delete i.syncQuarantine;
+      if (i.syncState === "quarantine") i.syncState = "";
+      i.syncLastErrorCode = ""; i.syncAttempts = 0; i.syncNextRetryAt = 0;
+      delete i.syncBlockedVer; dirty = true;
+    }
     for (const k of ["pending", "localOnly", "authorName"]) {
       if (k in i) { delete i[k]; dirty = true; }
     }
@@ -7919,7 +7940,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=108",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=109",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

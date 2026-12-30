@@ -127,14 +127,14 @@
     });
   }
   /* v61: contrato com a frente do HTML/SW — SDK compat 10.12.2 vendor
-     local em ../vendor/ primeiro (mesmo ?v=108 do precache), CDN gstatic
+     local em ../vendor/ primeiro (mesmo ?v=109 do precache), CDN gstatic
      só como reserva se o arquivo local faltar/falhar. ATENÇÃO: se a CSP
      da página não listar www.gstatic.com em script-src, o navegador
      bloqueia a reserva CDN e só o vendor funciona (ver relatório). */
   async function loadSdkPart(file, pronto) {
     if (pronto()) return;
     try {
-      await loadScript("../vendor/" + file + "?v=108");
+      await loadScript("../vendor/" + file + "?v=109");
       if (pronto()) return;
       throw { code: "local/sdk-missing" };
     } catch (eVendor) {
@@ -510,7 +510,11 @@
       data.dataUrl = "";
       if (!item.videoReady) { delete data.videoReady; delete data.videoChunks; }
     } else if (data.dataUrl && item.kind !== "audio" && item.mediaType !== "file") {
+      var antesCompressao = data.dataUrl;
       data.dataUrl = await compressDataUrl(data.dataUrl);
+      /* v109: recompressão sai JPEG — mime acompanha, senão a regra
+         recusa o par mime x cabeça descasado criado no envio. */
+      if (data.dataUrl !== antesCompressao) data.mime = "image/jpeg";
     }
     /* thumb pequena já cabe; se estourar junto, a foto principal basta */
     if (data.thumb && data.dataUrl &&
@@ -674,6 +678,291 @@
     if (onProgress) { try { onProgress(total, total); } catch (e) {} }
     return montarVideo(docs, total, item.fileSize, item.mime);
   }
+  /* ===== v109: reparo-703 inicio =====
+     Destravar fila presa (itens v105-v107 recusados no cliente v108)
+     sem mudar visual/funções v99: reparo determinístico silencioso do
+     payload no flush + validador-espelho da regra 703 publicada (que
+     NÃO muda nem afrouxa). Sem banner novo, sem irreparavel: item que
+     mesmo reparado não subir fica blocked com o selo curto existente
+     e não trava os demais. Conteúdo nunca truncado, foto nunca
+     recomprimida pelo reparo, autoria remota nunca reescrita. */
+  var CAMPOS_FOTOS = ["id","type","caption","text","place","date","author","favorite","deleted","mediaType","lat","lng","expiresAt","createdAt","updatedAt","thumb","targetId","readBy","seenAt","dataUrl","mime","favBy","bio","spotifyUrl","spotifyTitle","musicIdx","archived","hideLikes","commentsOff","pinned","pinnedAt","carouselId","carouselIndex","replyTo","replyText","replyAuthor","kind","durationMs","fileName","fileSize","parentId","emoji","videoChunks","videoReady"];
+  var CAMPOS_CHAT = CAMPOS_FOTOS.concat(["authorEmail"]);
+  var TIPOS_FOTOS = ["","photo","text","story","comment","like","reaction","profile"];
+  var TIPOS_CHAT = ["","chat"];
+  var MIME_RE = /^(image\/(jpeg|jpg|png|webp|gif)|audio\/(mp4|aac|webm|ogg|mpeg|x-m4a)|video\/(mp4|webm)|application\/(pdf|msword|vnd\.openxmlformats-officedocument\.wordprocessingml\.document|vnd\.ms-excel|vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet|vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.presentationml\.presentation|zip|x-zip-compressed|octet-stream|json)|text\/(plain|markdown|csv))(; ?[A-Za-z0-9-]+=[A-Za-z0-9._+-]+)*$/;
+  function igual703(d, remoto, campo) {
+    return !!remoto && campo in remoto && d[campo] === remoto[campo];
+  }
+  function tamStr703(d, campo) {
+    return (d && typeof d[campo] === "string") ? d[campo].length : 0;
+  }
+  function cabeca703(u, m) {
+    var partes = String(u).split(","), cab = partes[0];
+    var base = (typeof m === "string" && m !== "") ? m.split(";")[0] : "";
+    if (partes.length < 2 || cab.length > 160) return false;
+    var padrao = /^data:(image\/(jpeg|jpg|png|webp|gif)|audio\/(mp4|aac|webm|ogg|mpeg|x-m4a)|video\/(mp4|webm)|application\/(pdf|msword|vnd\.openxmlformats-officedocument\.wordprocessingml\.document|vnd\.ms-excel|vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet|vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.presentationml\.presentation|zip|x-zip-compressed|octet-stream|json)|text\/(plain|markdown|csv))(; ?[A-Za-z0-9-]+=[A-Za-z0-9._+-]+)*;base64$/;
+    if (!padrao.test(cab) && cab !== "data:;base64") return false;
+    if (base === "") return cab !== "data:;base64";
+    if (cab === "data:" + base + ";base64") return true;
+    if (cab === "data:;base64") return base === "application/octet-stream";
+    var esc = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp("^data:" + esc + "(; ?[A-Za-z0-9-]+=[A-Za-z0-9._+-]+)*;base64$").test(cab);
+  }
+  /* Espelho puro: {colecao, docId, payload, remoto|null, agora} */
+  function validarPayload703(entrada) {
+    var colecao = entrada.colecao, docId = entrada.docId;
+    var remoto = entrada.remoto || null;
+    var agora = entrada.agora || Date.now();
+    var d = {};
+    if (remoto) Object.keys(remoto).forEach(function (k) { d[k] = remoto[k]; });
+    Object.keys(entrada.payload || {}).forEach(function (k) { d[k] = entrada.payload[k]; });
+    var campos = colecao === "chat" ? CAMPOS_CHAT : CAMPOS_FOTOS;
+    var tipos = colecao === "chat" ? TIPOS_CHAT : TIPOS_FOTOS;
+    var v = [];
+    function falha(campo, regra) { v.push({ campo: campo, regra: regra }); }
+    /* allowlist: create só campos; update só chave nova da lista */
+    Object.keys(entrada.payload || {}).forEach(function (k) {
+      if (campos.indexOf(k) === -1 && (!remoto || !(k in remoto))) falha(k, "allowlist");
+    });
+    function strTipo(c) { if (c in d && !igual703(d, remoto, c) && typeof d[c] !== "string") falha(c, "tiposOk"); }
+    ["caption","text","place","bio","replyText","fileName","spotifyUrl","spotifyTitle","dataUrl","thumb","mime"].forEach(strTipo);
+    function strMax(c, max) { if (c in d && !igual703(d, remoto, c) && (typeof d[c] !== "string" || d[c].length > max)) falha(c, "tiposOk"); }
+    strMax("targetId",128); strMax("parentId",128); strMax("replyTo",128);
+    strMax("carouselId",128); strMax("emoji",16); strMax("id",256);
+    if (!igual703(d, remoto, "date") && d.date !== undefined && d.date !== "" &&
+        !(typeof d.date === "string" && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(d.date))) falha("date","tiposOk");
+    function enumOk(c, vals) { if (c in d && !igual703(d, remoto, c) && vals.indexOf(d[c]) === -1) falha(c, "tiposOk"); }
+    enumOk("mediaType", ["","image","audio","file","video"]);
+    enumOk("kind", ["","audio"]);
+    enumOk("replyAuthor", ["","Vitor","Lenara"]);
+    enumOk("author", ["","Vitor","Lenara"]);
+    enumOk("authorEmail", ["","vitorhugoferreirasilva820@gmail.com","santoslenara71@gmail.com"]);
+    enumOk("type", tipos);
+    ["favorite","deleted","archived","hideLikes","commentsOff","pinned","videoReady"].forEach(function (c) {
+      if (c in d && !igual703(d, remoto, c) && typeof d[c] !== "boolean") falha(c, "tiposOk");
+    });
+    if (!igual703(d, remoto, "favBy") && d.favBy !== undefined && d.favBy !== "" &&
+        !(typeof d.favBy === "string" && /^(Vitor|Lenara)(,(Vitor|Lenara))?$/.test(d.favBy))) falha("favBy","tiposOk");
+    function coord(c, max) { if (c in d && !igual703(d, remoto, c) && d[c] !== null &&
+      !(typeof d[c] === "number" && d[c] >= -max && d[c] <= max)) falha(c, "tiposOk"); }
+    coord("lat",90); coord("lng",180);
+    var teto = agora + 366 * 86400000;
+    function num(c, min, max) { if (c in d && !igual703(d, remoto, c) &&
+      !(typeof d[c] === "number" && d[c] >= min && d[c] <= max)) falha(c, "tiposOk"); }
+    num("createdAt",0,teto); num("updatedAt",0,teto); num("expiresAt",0,teto);
+    num("pinnedAt",0,teto); num("seenAt",0,teto); num("carouselIndex",0,10000);
+    num("musicIdx",0,1000000); num("durationMs",0,86400000); num("fileSize",0,1000000000);
+    if ("videoChunks" in d && !igual703(d, remoto, "videoChunks") &&
+        !(Number.isInteger(d.videoChunks) && d.videoChunks >= 0 && d.videoChunks <= 20)) falha("videoChunks","tiposOk");
+    if ("readBy" in d && !igual703(d, remoto, "readBy") &&
+        !(Array.isArray(d.readBy) && d.readBy.length <= 2 &&
+          d.readBy.every(function (r) { return r === "Vitor" || r === "Lenara"; }))) falha("readBy","readByOk");
+    /* mídia/textos com grandfather de total */
+    var midiaNova = tamStr703(d,"dataUrl") + tamStr703(d,"thumb");
+    var midiaAntiga = remoto ? tamStr703(remoto,"dataUrl") + tamStr703(remoto,"thumb") : 0;
+    if (!(midiaNova <= 950*1024 || midiaNova <= midiaAntiga)) falha("dataUrl","midiaOk");
+    function textoTotal(x) { return ["text","caption","replyText","bio","place","fileName","spotifyUrl","spotifyTitle"]
+      .reduce(function (n,c) { return n + tamStr703(x,c); }, 0); }
+    var textosOk = tamStr703(d,"text")<=5000 && tamStr703(d,"caption")<=1000 &&
+      tamStr703(d,"replyText")<=1000 && tamStr703(d,"bio")<=500 && tamStr703(d,"place")<=500 &&
+      tamStr703(d,"fileName")<=255 && tamStr703(d,"spotifyUrl")<=500 && tamStr703(d,"spotifyTitle")<=200;
+    if (!(textosOk || (remoto && textoTotal(d) <= textoTotal(remoto)))) falha("text","textosOk");
+    if (!igual703(d, remoto, "spotifyUrl") && d.spotifyUrl !== undefined && d.spotifyUrl !== "" &&
+        !(typeof d.spotifyUrl === "string" && /^https:\/\/open\.spotify\.com\/.*/.test(d.spotifyUrl))) falha("spotifyUrl","spotifyOk");
+    if (!igual703(d, remoto, "mime") && d.mime !== undefined && d.mime !== "" &&
+        !(typeof d.mime === "string" && d.mime.length <= 128 && MIME_RE.test(d.mime))) falha("mime","mimeOk");
+    if (!igual703(d, remoto, "dataUrl") && d.dataUrl !== undefined && d.dataUrl !== "" &&
+        !(typeof d.dataUrl === "string" && cabeca703(d.dataUrl, d.mime))) falha("dataUrl","dataUrlOk");
+    if (!igual703(d, remoto, "thumb") && d.thumb !== undefined && d.thumb !== "" &&
+        !(typeof d.thumb === "string" && d.thumb.split(",").length >= 2 &&
+          d.thumb.split(",")[0].length <= 64 &&
+          /^data:image\/(jpeg|jpg|png|webp|gif);base64$/.test(d.thumb.split(",")[0]))) falha("thumb","thumbOk");
+    /* autoria imutável */
+    if ("id" in d && !igual703(d, remoto, "id") && d.id !== docId) falha("id","autoriaOk");
+    ["author","authorEmail","type"].forEach(function (c) {
+      if (remoto && remoto[c] && d[c] !== remoto[c]) falha(c, "autoriaOk");
+    });
+    if (d.type === "profile" && (d.author === "Vitor" || d.author === "Lenara") &&
+        docId !== "profile-" + d.author) falha("author","autoriaOk");
+    /* tombstone */
+    var tombVideo = d.mediaType === "video" || "videoChunks" in d ||
+      (remoto && remoto.mediaType === "video");
+    if (d.deleted === true && !(remoto && remoto.deleted === true)) {
+      ["dataUrl","thumb","caption","text","place","bio","replyText","emoji","parentId","replyAuthor"]
+        .forEach(function (c) { if ((d[c] || "") !== "") falha(c, "tombstoneOk"); });
+      if (d.lat !== null && d.lat !== undefined) falha("lat","tombstoneOk");
+      if (d.lng !== null && d.lng !== undefined) falha("lng","tombstoneOk");
+      if (d.videoReady === true) falha("videoReady","tombstoneOk");
+      if (tombVideo) {
+        if ((d.mime || "") !== "") falha("mime","tombstoneOk");
+        if ((d.fileSize || 0) !== 0) falha("fileSize","tombstoneOk");
+        if ((d.durationMs || 0) !== 0) falha("durationMs","tombstoneOk");
+      }
+    }
+    /* vídeo */
+    if (d.mediaType === "video") {
+      if (d.deleted !== true) {
+        var n = d.videoChunks, t = d.fileSize;
+        var manifesto = (d.dataUrl || "") === "" && typeof d.mime === "string" &&
+          /^video\/(mp4|webm)(; ?[A-Za-z0-9-]+=[A-Za-z0-9._+-]+)*$/.test(d.mime) &&
+          Number.isInteger(n) && n >= 1 && n <= 20 &&
+          typeof t === "number" && t >= 1 && t <= 12000000 &&
+          (d.videoReady !== true || (t <= n*600000 && t > (n-1)*600000));
+        if (!manifesto) falha("videoChunks","videoOk");
+      }
+    } else {
+      if (typeof d.mime === "string" && /^video\//.test(d.mime)) falha("mime","videoOk");
+      if (typeof d.dataUrl === "string" && /^data:video\//.test(d.dataUrl.split(",")[0])) falha("dataUrl","videoOk");
+      if (d.videoReady === true) falha("videoReady","videoOk");
+    }
+    return { ok: v.length === 0, violacoes: v };
+  }
+  function papelDeValor(x) {
+    var t = String(x || "").trim().toLowerCase();
+    if (t === "vitor" || t === "vitorhugoferreirasilva820@gmail.com") return "Vitor";
+    if (t === "lenara" || t === "santoslenara71@gmail.com") return "Lenara";
+    return "";
+  }
+  function saneiaPapeis(x) {
+    var lista = Array.isArray(x) ? x : (typeof x === "string" && x ? x.split(",") : []);
+    var out = [];
+    lista.forEach(function (r) { var p = papelDeValor(r); if (p && out.indexOf(p) === -1) out.push(p); });
+    return ["Vitor", "Lenara"].filter(function (p) { return out.indexOf(p) !== -1; });
+  }
+  /* Reparo determinístico do payload (não inventa conteúdo/autoria/
+     manifesto). Devolve {payload, reparos:[codigos], irreparavel?:motivo} */
+  function repararPayload703(item, entrada) {
+    var data = {}, reparos = [];
+    Object.keys(entrada.payload || {}).forEach(function (k) { data[k] = entrada.payload[k]; });
+    var remoto = entrada.remoto || null, agora = entrada.agora || Date.now();
+    function marca(c) { if (reparos.indexOf(c) === -1) reparos.push(c); }
+    /* textos/tipos legados */
+    ["caption","text","place","bio","replyText","fileName","spotifyUrl","spotifyTitle"].forEach(function (c) {
+      if (data[c] !== undefined && typeof data[c] !== "string") { data[c] = data[c] == null ? "" : String(data[c]); marca("tipo-texto"); }
+    });
+    if (data.readBy !== undefined) { var rb = saneiaPapeis(data.readBy);
+      if (JSON.stringify(rb) !== JSON.stringify(data.readBy)) { data.readBy = rb; marca("readBy"); } }
+    if (typeof data.favBy === "string" && data.favBy) { var fb = saneiaPapeis(data.favBy).join(",");
+      if (fb !== data.favBy) { data.favBy = fb; marca("favBy"); } }
+    if (data.replyAuthor !== undefined && ["","Vitor","Lenara"].indexOf(data.replyAuthor) === -1) {
+      data.replyAuthor = papelDeValor(data.replyAuthor); marca("replyAuthor"); }
+    ["targetId","parentId","replyTo","carouselId"].forEach(function (c) {
+      if (typeof data[c] === "string" && data[c].length > 128) { data[c] = ""; marca("id-longo"); } });
+    if (typeof data.emoji === "string" && data.emoji.length > 16) { data.emoji = ""; marca("emoji"); }
+    if (data.date !== undefined && data.date !== "" &&
+        !(typeof data.date === "string" && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(data.date))) {
+      var ts = typeof data.createdAt === "number" && data.createdAt > 0 ? data.createdAt : 0;
+      data.date = ts ? new Date(ts).toISOString().slice(0,10) : ""; marca("date"); }
+    var latOk = data.lat === null || data.lat === undefined ||
+      (typeof data.lat === "number" && data.lat >= -90 && data.lat <= 90);
+    var lngOk = data.lng === null || data.lng === undefined ||
+      (typeof data.lng === "number" && data.lng >= -180 && data.lng <= 180);
+    if (!latOk || !lngOk) { data.lat = null; data.lng = null; marca("coords"); }
+    var teto = agora + 366 * 86400000;
+    ["createdAt","updatedAt","expiresAt","pinnedAt","seenAt"].forEach(function (c) {
+      if (data[c] !== undefined && !(typeof data[c] === "number" && data[c] >= 0 && data[c] <= teto)) {
+        data[c] = typeof data[c] === "number" && data[c] > teto ? teto : 0; marca("tempo"); } });
+    if (data.mediaType !== undefined && ["","image","audio","file","video"].indexOf(data.mediaType) === -1) {
+      data.mediaType = ""; marca("mediaType"); }
+    if (data.kind !== undefined && ["","audio"].indexOf(data.kind) === -1) { data.kind = ""; marca("kind"); }
+    if (data.spotifyUrl && !/^https:\/\/open\.spotify\.com\/.*/.test(data.spotifyUrl)) {
+      data.spotifyUrl = ""; marca("spotify"); }
+    ["favorite","deleted","archived","hideLikes","commentsOff","pinned","videoReady"].forEach(function (c) {
+      if (data[c] !== undefined && typeof data[c] !== "boolean") { data[c] = !!data[c]; marca("bool"); } });
+    /* autoria: remoto manda (omitir imutável divergente); perfil pelo id */
+    if (item && item.type === "profile" && /^profile-(Vitor|Lenara)$/.test(item.id || "")) {
+      var dono = item.id.slice(8);
+      if (data.author !== dono) { data.author = dono; marca("perfil-autor"); }
+    } else if (data.author !== undefined && ["","Vitor","Lenara"].indexOf(data.author) === -1) {
+      data.author = papelDeValor(data.author) || (remoto ? "" : (entrada.papel || ""));
+      marca("autor");
+    }
+    if (remoto) ["author","type","authorEmail"].forEach(function (c) {
+      if (remoto[c] && data[c] !== undefined && data[c] !== remoto[c]) { delete data[c]; marca("imutavel-omitido"); }
+    });
+    /* mime × dataUrl: cabeça válida manda; sinônimo canônico dos 2 lados */
+    if (data.dataUrl && typeof data.dataUrl === "string" && data.mediaType !== "video") {
+      var virgula = data.dataUrl.indexOf(",");
+      var cab = virgula >= 0 ? data.dataUrl.slice(0, virgula) : "";
+      var corpo = virgula >= 0 ? data.dataUrl.slice(virgula + 1) : "";
+      var mCab = /^data:([^;,]+)(;[^,]*)?;base64$/.exec(cab);
+      var mimeCab = mCab ? normalizeMime(mCab[1]) : "";
+      var mimeCampo = normalizeMime(data.mime || "");
+      if (cab === "data:;base64") {
+        if (data.mime !== "application/octet-stream") { data.mime = "application/octet-stream"; marca("mime-dataurl"); }
+      } else if (mimeCab && MIME_RE.test(mimeCab)) {
+        if (data.mime !== mimeCab || cab !== "data:" + mimeCab + ";base64") marca("mime-dataurl");
+        data.mime = mimeCab; data.dataUrl = "data:" + mimeCab + ";base64," + corpo;
+      } else if (mimeCampo && MIME_RE.test(mimeCampo) && corpo && /^[A-Za-z0-9+/=\s]+$/.test(corpo.slice(0,200))) {
+        data.mime = mimeCampo; data.dataUrl = "data:" + mimeCampo + ";base64," + corpo; marca("mime-dataurl");
+      } else if (corpo && /^[A-Za-z0-9+/=]+$/.test(corpo.slice(0,200))) {
+        data.mime = "application/octet-stream";
+        data.dataUrl = "data:application/octet-stream;base64," + corpo; marca("mime-dataurl");
+      } else {
+        return { payload: data, reparos: reparos, irreparavel: "midia-ilegivel" };
+      }
+    } else if (data.mime !== undefined) {
+      var mn = normalizeMime(data.mime);
+      if (mn !== data.mime) { data.mime = mn; marca("mime"); }
+      if (data.mime && !MIME_RE.test(data.mime) && !data.dataUrl) { data.mime = ""; marca("mime"); }
+    }
+    /* thumb inválida: normaliza ou descarta (miniatura, nunca o item) */
+    if (data.thumb && typeof data.thumb === "string" &&
+        !/^data:image\/(jpeg|jpg|png|webp|gif);base64,/.test(data.thumb)) {
+      data.thumb = ""; marca("thumb");
+    }
+    /* vídeo */
+    if (data.mediaType === "video" && data.deleted !== true) {
+      data.dataUrl = "";
+      var blob = item && item.blob;
+      if (blob && blob.size) {
+        data.videoChunks = videoChunkCount(blob.size); data.fileSize = blob.size;
+        var vm = normalizeMime(blob.type || data.mime);
+        if (VIDEO_MIMES.indexOf(vm) !== -1) data.mime = vm;
+        if (!item.videoReady) delete data.videoReady; else data.videoReady = true;
+        marca("video-manifesto");
+      } else if (remoto && remoto.mediaType === "video" && remoto.videoChunks) {
+        ["mime","videoChunks","videoReady","fileSize"].forEach(function (c) { delete data[c]; });
+        marca("video-remoto");
+      } else {
+        return { payload: data, reparos: reparos, irreparavel: "video-sem-bytes" };
+      }
+    } else if (data.mediaType !== "video") {
+      if (data.videoReady === true) { data.videoReady = false; marca("video-solto"); }
+      if (typeof data.mime === "string" && /^video\//.test(data.mime) && !data.dataUrl) {
+        data.mime = ""; marca("video-solto"); }
+    }
+    /* tombstone explícito e limpo (merge exige mandar os vazios) */
+    if (data.deleted === true) {
+      ["dataUrl","thumb","caption","text","place","bio","replyText","emoji","parentId","replyAuthor","spotifyUrl","spotifyTitle","favBy"]
+        .forEach(function (c) { if (data[c] !== "") { data[c] = ""; marca("tombstone"); } });
+      data.lat = null; data.lng = null; data.videoReady = false;
+      var ehVideo = data.mediaType === "video" || (remoto && remoto.mediaType === "video") ||
+        (item && (item.mediaType === "video" || item.videoChunks));
+      if (ehVideo) {
+        data.mediaType = "video"; data.mime = ""; data.fileSize = 0; data.durationMs = 0;
+        var nChunks = (remoto && remoto.videoChunks) || data.videoChunks ||
+          (item && (item.videoChunks || item.videoUploaded)) || 0;
+        data.videoChunks = Math.max(0, Math.min(20, Math.floor(Number(nChunks) || 0)));
+        marca("tombstone-video");
+      } else if (data.mime && !MIME_RE.test(data.mime)) { data.mime = ""; marca("tombstone"); }
+    }
+    /* texto acima do teto nunca é truncado calado */
+    var tetos = { text:5000, caption:1000, replyText:1000, bio:500, place:500, fileName:255, spotifyUrl:500, spotifyTitle:200 };
+    for (var campo in tetos) {
+      if (tamStr703(data, campo) > tetos[campo]) {
+        var totalNovo = ["text","caption","replyText","bio","place","fileName","spotifyUrl","spotifyTitle"]
+          .reduce(function (n,c) { return n + tamStr703(data,c); }, 0);
+        var totalRemoto = remoto ? ["text","caption","replyText","bio","place","fileName","spotifyUrl","spotifyTitle"]
+          .reduce(function (n,c) { return n + tamStr703(remoto,c); }, 0) : 0;
+        if (!remoto || totalNovo > totalRemoto)
+          return { payload: data, reparos: reparos, irreparavel: "texto-grande" };
+      }
+    }
+    return { payload: data, reparos: reparos };
+  }
+  /* ===== v109: reparo-703 fim ===== */
   var retryTimer = null, blockedRetried = false;
   function ehTemporario(code) {
     return ["unavailable","deadline-exceeded","aborted","internal","resource-exhausted","cancelled"].indexOf(code) !== -1;
@@ -719,6 +1008,11 @@
   function precisaConferirRemoto(item) {
     if (item.type === "profile") return true;
     if (item.mediaSynced || item.syncAttempts || item.syncState === "blocked" || item.syncBlockedVer) return true;
+    /* v109: item preso da era v105-v107 (quarentena/erro gravado) e id
+       determinístico sempre conferem o remoto antes de gravar — o
+       reparo 703 precisa dele p/ omitir imutável divergente. */
+    if (item.syncState === "quarantine" || item.syncQuarantine || item.syncLastErrorCode) return true;
+    if (/^(poesia-|like-|reaction-|profile-)/.test(item.id || "")) return true;
     var criado = item.createdAt || 0, atualizado = item.updatedAt || 0;
     if (!criado || !atualizado) return true;
     var idade = Date.now() - criado;
@@ -812,12 +1106,59 @@
           }
           var data = await prepareForRemote(item);
           if (!sessaoAtual()) { sessaoTrocou = true; break; }
-          /* Regra 703: authorEmail é imutável na nuvem — só carimba
-             se o autor do item é quem está gravando; item do outro
-             (importado/favoritado) nunca ganha nem troca o carimbo. */
-          if (item.type === "chat" && !item.authorEmail && item.author &&
-              item.author === coupleRole(user.email)) data.authorEmail = normEmail(user.email);
           var ref = db.collection(col).doc(item.id);
+          /* v109: reparo silencioso 703 antes de gravar (visual v99
+             intacto, sem banner/quarentena). Item com histórico, preso,
+             determinístico, vídeo ou tombstone lê o remoto: imutável
+             divergente é omitido (remoto manda) e adotado localmente;
+             type divergente só manda campos leves (fav/visto), nunca
+             sobrescreve conteúdo remoto de outra natureza. */
+          var remoto109 = null;
+          if (precisaConferirRemoto(item) || item.mediaType === "video" || item.deleted) {
+            try {
+              var snap109 = await ref.get();
+              if (!sessaoAtual()) { sessaoTrocou = true; break; }
+              if (snap109 && snap109.exists) remoto109 = snap109.data() || null;
+            } catch (eGet) {
+              if (ehTemporario(String((eGet && eGet.code) || ""))) throw eGet;
+            }
+          }
+          var tipoDivergente = !!(remoto109 && remoto109.type && item.type &&
+            remoto109.type !== item.type && !item.deleted);
+          var reparo109 = repararPayload703(item, { payload: data, remoto: remoto109,
+            papel: coupleRole(user.email), agora: Date.now() });
+          data = reparo109.payload;
+          if (tipoDivergente) {
+            var leves = {};
+            ["id","favBy","favorite","readBy","seenAt","deleted","updatedAt"].forEach(function (k) {
+              if (data[k] !== undefined) leves[k] = data[k];
+            });
+            data = leves;
+          }
+          if (remoto109) ["author","type","authorEmail"].forEach(function (c) {
+            if (remoto109[c]) item[c] = remoto109[c];
+          });
+          /* Regra 703: authorEmail é imutável — carimbo só depois da
+             leitura remota, se remoto vazio/ausente e autor é quem grava. */
+          if (item.type === "chat" && !(remoto109 && remoto109.authorEmail) &&
+              !item.authorEmail && item.author &&
+              item.author === coupleRole(user.email)) data.authorEmail = normEmail(user.email);
+          /* Item irreparável sem truncar/recomprimir (texto acima do
+             teto, mídia ilegível, vídeo sem bytes): fica blocked com o
+             selo curto existente, sem gastar tentativa e sem travar
+             os demais da fila. */
+          var valid109 = reparo109.irreparavel
+            ? { ok: false }
+            : validarPayload703({ colecao: col, docId: item.id, payload: data,
+                remoto: remoto109, agora: Date.now() });
+          if (reparo109.irreparavel && !valid109.ok) {
+            item.syncState = "blocked"; item.syncBlockedVer = item.updatedAt || 0;
+            item.syncLastErrorCode = "permission-denied"; item.syncNextRetryAt = 0;
+            delete item.syncQuarantine;
+            primeiroErro = primeiroErro || "permission-denied";
+            await hooks.saveItem(item);
+            continue;
+          }
           if (item.deleted) {
             /* v61: tombstone vence mesmo se o remoto foi editado depois:
                grava deleted=true (prepareForRemote já limpa o conteúdo) e
@@ -846,7 +1187,7 @@
               item.place = ""; item.lat = null; item.lng = null; item.replyText = ""; item.bio = "";
               item.emoji = ""; item.parentId = ""; item.replyAuthor = "";
               item.syncAttempts = 0; item.syncLastErrorCode = ""; item.syncNextRetryAt = 0;
-              item.syncState = ""; item.syncBlockedVer = 0;
+              item.syncState = ""; item.syncBlockedVer = 0; delete item.syncQuarantine;
               if (item.mediaType === "video") {
                 /* v70: pedaços que este aparelho subiu não ficam órfãos */
                 try { await apagarChunksVideo(col, item.id, item.videoChunks || item.videoUploaded || 0); } catch (e) {}
@@ -862,7 +1203,7 @@
           if (!sessaoAtual()) { sessaoTrocou = true; break; }
           enviados++;
           if (item.type === "chat" && item.dataUrl && data.dataUrl) item.mediaSynced = true;
-          item.syncAttempts = 0; item.syncLastErrorCode = ""; item.syncNextRetryAt = 0; item.syncState = ""; item.syncBlockedVer = 0;
+          item.syncAttempts = 0; item.syncLastErrorCode = ""; item.syncNextRetryAt = 0; item.syncState = ""; item.syncBlockedVer = 0; delete item.syncQuarantine;
           /* v57: editado enquanto enviava (ex.: curtir durante o upload da foto)?
              continua na fila para mandar a versão nova, em vez de perder a edição.
              v61: tombstone carimbado agora também conta como "sem edição". */
