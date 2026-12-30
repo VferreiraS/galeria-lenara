@@ -5,6 +5,7 @@
      configuração real, segue local e avisa que aguarda configuração.
    - Exportar/Importar cópia continua como caminho alternativo. */
 "use strict";
+const APP_VERSAO = 106; /* v106: fonte única do marcador + checagem versao.json */
 
 /* ---------------- IndexedDB (store única: foto/texto/story) ---------------- */
 const DB_NAME = "galeria-lenara";
@@ -877,6 +878,18 @@ function semAcento(t) {
   t = String(t || "").toLowerCase();
   try { return t.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); } catch (e) { return t; }
 }
+/* v106: data efetiva do feed = max(date, data do createdAt), teto hoje+1.
+   Post recém-criado com date antiga não enterra no fim; date futura
+   (relógio adiantado) não domina o topo para sempre. */
+function dataEfetivaFeed(i) {
+  const d = new Date(Number(i && i.createdAt) || 0);
+  const criada = d.getTime() > 0
+    ? d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0") : "";
+  const efetiva = (i && i.date || "") > criada ? i.date : criada;
+  const teto = new Date(); teto.setDate(teto.getDate() + 1);
+  const tetoStr = teto.getFullYear() + "-" + String(teto.getMonth() + 1).padStart(2, "0") + "-" + String(teto.getDate()).padStart(2, "0");
+  return efetiva > tetoStr ? tetoStr : efetiva;
+}
 function timelineItems() {
   return items
     /* v97: poesia do dia mora no cartão + arquivo; fora do feed/busca
@@ -891,7 +904,7 @@ function timelineItems() {
       return semAcento(search).split(/\s+/).filter(Boolean).every((tok) => hay.includes(tok));
     })
     .sort((a, b) => (!!b.pinned - !!a.pinned) || (b.pinnedAt || 0) - (a.pinnedAt || 0) ||
-      (b.date || "").localeCompare(a.date || "") || (b.createdAt || 0) - (a.createdAt || 0));
+      dataEfetivaFeed(b).localeCompare(dataEfetivaFeed(a)) || (b.createdAt || 0) - (a.createdAt || 0));
 }
 function activeStories() {
   return items.filter(storyAlive).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
@@ -2050,7 +2063,10 @@ function renderNow() {
     if (gallery.children[i] !== el) gallery.insertBefore(el, gallery.children[i] || null);
   });
   [...gallery.children].forEach((el) => { if (!keep.has(el.dataset.key)) { el.remove(); memForget(el); pararVideoEm(el); } }); // v67: unobserve; v70: solta vídeo
-  if (anchorKey) {
+  /* v106: âncora só em leitura profunda (card bem acima da tela).
+     Perto do topo, publicação nova empurra o feed e aparece — antes o
+     scrollBy compensava e a novidade nascia escondida acima. */
+  if (anchorKey && anchorTop < -200) {
     const a = [...gallery.children].find((el) => el.dataset.key === anchorKey);
     const dy = a ? a.getBoundingClientRect().top - anchorTop : 0;
     if (Math.abs(dy) > 1) { window.scrollBy(0, dy); flipOk = false; }
@@ -2406,12 +2422,37 @@ async function prepararComProgresso(f, info, idx, total) {
     }, videoCtrl);
   } finally { videoCtrl = null; }
 }
+/* v106: rola até um elemento descontando a topbar fixa. */
+function rolarParaEl(el) {
+  if (!el) return;
+  const bar = document.querySelector(".topbar");
+  const y = el.getBoundingClientRect().top + window.scrollY - ((bar && bar.offsetHeight) || 54) - 8;
+  window.scrollTo({ top: Math.max(0, y), behavior: "auto" });
+}
+function marcarVitrineVista() {
+  try { localStorage.setItem("galeria-showcase-dia", todayLocal()); } catch (e) {}
+}
+/* v106: depois de publicar, leva direto à publicação (feed/stories). */
+function irParaPublicacaoNova(type) {
+  search = ""; const si = $("searchInput"); if (si) si.value = "";
+  profileTab = "grid";
+  marcarVitrineVista();
+  setView("home"); renderNow();
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (type === "story") { rolarParaEl(document.querySelector(".stories-wrap")); return; }
+    const g = $("gallery");
+    rolarParaEl((g && g.firstElementChild) || g);
+  }));
+}
 function openSheet(type) {
   pausarVideos(); // v70
   if (type) setPublishType(type);
   const jaAberta = !$("publishSheet").hidden;
   $("sheetBackdrop").hidden = false;
   $("publishSheet").hidden = false;
+  /* v106: data futura nem é oferecida (clamp no publish é a 2ª trava) */
+  $("dateInput").max = todayLocal();
+  $("textDateInput").max = todayLocal();
   $("dateInput").value = todayLocal();
   $("textDateInput").value = todayLocal();
   $("publishAuthor").textContent = profile.role ? "Publicando como " + profile.role + " 🌻" : "";
@@ -2608,6 +2649,7 @@ async function publish() {
     : type === "story" ? $("storyCaptionInput").value.trim() : "";
   if (!captionOk(legendaAtual)) return; // folha fica aberta com o texto
   let saved = 0;
+  let dataPublicacao = todayLocal(); /* v106 */
   const falhas = [];
   const gen = sheetGen; // se a folha for fechada no meio, não reabre estado antigo
   publishing = true;
@@ -2619,7 +2661,10 @@ async function publish() {
       const caption = $("captionInput").value.trim();
       const place = $("placeInput").value.trim();
       const geo = pendingLocation;
-      const date = $("dateInput").value || todayLocal();
+      const hojePub = todayLocal();
+      const dateBruta = $("dateInput").value || hojePub;
+      const date = dateBruta > hojePub ? hojePub : dateBruta; /* v106 clamp futuro */
+      dataPublicacao = date;
       const files = pendingFiles.slice().slice(0, 10);
       if (!files.length) return;
       /* Mesmo carrossel no retry: as que faltaram entram no grupo certo. */
@@ -2674,7 +2719,8 @@ async function publish() {
       const item = { ...baseItem("text"), text,
         place: $("textPlaceInput").value.trim(),
         lat: geo ? geo.lat : null, lng: geo ? geo.lng : null,
-        date: $("textDateInput").value || todayLocal(), author };
+        date: (() => { const h = todayLocal(); const v = $("textDateInput").value || h;
+          dataPublicacao = v > h ? h : v; return dataPublicacao; })(), author };
       try { await idbPut(item); items.push(item); saved++; }
       catch (e) { falhas.push({ idx: 0, e }); }
     } else {
@@ -2706,7 +2752,10 @@ async function publish() {
     document.querySelectorAll(".preview-remove").forEach((b) => { b.disabled = false; });
   }
   render(); vibrate(25);
-  if (saved && !falhas.length && gen === sheetGen) closeSheet();
+  if (saved && !falhas.length && gen === sheetGen) {
+    closeSheet();
+    irParaPublicacaoNova(type); /* v106: cai na publicação, não na vitrine */
+  }
   if (window.GaleriaSync) GaleriaSync.flush();
   if (falhas.length) {
     const total = saved + falhas.length;
@@ -2714,7 +2763,9 @@ async function publish() {
       mensagemErroPublicar(falhas[0].e, falhas[0].idx, total, falhas[0].file) +
       (type === "photo" ? " As que faltaram ficaram aqui — toque em Publicar para tentar de novo." : ""), 10000);
   } else if (saved) {
-    snackbar(navigator.onLine === false
+    if (type !== "story" && dataPublicacao < todayLocal())
+      snackbar("Publicado com a data " + fmtDate(dataPublicacao) + " — aparece nessa posição do feed 🌻", 7000);
+    else snackbar(navigator.onLine === false
       ? "Guardado neste aparelho 🌻 Sem internet agora — envia sozinho ao reconectar."
       : (window.GaleriaSync && GaleriaSync.configured ? "Publicado 🌻 sincronizando…" : "Guardado neste aparelho 🌻"));
   }
@@ -4556,30 +4607,50 @@ function onAuth(email, ok) {
 /* v61: ao rolar o feed até perto do fim, pede fotos mais antigas
    (contrato frente 1: GaleriaSync.loadOlderPhotos() → Promise<boolean>,
    false = acabou ou erro; sem a função, nada acontece). */
-let olderPhotosBusy = false, olderPhotosWaitUntil = 0, olderPhotosAuto = 0; /* v105 */
+let olderPhotosBusy = false, olderPhotosWaitUntil = 0, olderPhotosAuto = 0;
+let olderPhotosVisiveis = -1, olderPhotosRetryTimer = null; /* v106 */
 async function maybeLoadOlderPhotos() {
   if (!authorized || !gateEntered || view !== "home" || olderPhotosBusy || Date.now() < olderPhotosWaitUntil) return;
   if (!window.GaleriaSync || typeof GaleriaSync.loadOlderPhotos !== "function") return;
+  /* v106: visíveis cresceram (página chegou/snapshot) → teto zera */
+  const visiveis = timelineItems().length;
+  if (visiveis > olderPhotosVisiveis) olderPhotosAuto = 0;
+  olderPhotosVisiveis = visiveis;
   const altura = document.documentElement.scrollHeight;
-  /* v105: feed com poucas publicações visíveis (janela entupida de
+  /* feed com poucas publicações visíveis (janela entupida de
      poesia/curtida/comentário) pagina sozinho, sem esperar rolagem
-     até o fim — teto de tentativas por sessão evita laço. */
-  const poucasVisiveis = timelineItems().length < 20 && olderPhotosAuto < 6;
+     até o fim — teto de páginas por sessão evita laço. */
+  const poucasVisiveis = visiveis < 20 && olderPhotosAuto < 6;
   if (!poucasVisiveis && window.innerHeight + (window.scrollY || 0) < altura - 1200) return;
-  if (poucasVisiveis) olderPhotosAuto++;
   olderPhotosBusy = true;
-  const antes = items.length;
   try {
-    const ok = await GaleriaSync.loadOlderPhotos();
-    if (ok === false || items.length === antes) olderPhotosWaitUntil = Date.now() + 30000;
-  } catch (e) { olderPhotosWaitUntil = Date.now() + 30000; }
+    /* v106 contrato: "pagina"|"fim"|"sem-cursor"|"erro" (bool legado mapeado) */
+    const bruto = await GaleriaSync.loadOlderPhotos();
+    const r = bruto === true ? "pagina" : bruto === false ? "erro" : bruto;
+    if (r === "pagina") olderPhotosAuto++; /* só página de verdade queima teto */
+    else if (r === "erro") {
+      olderPhotosWaitUntil = Date.now() + 30000;
+      clearTimeout(olderPhotosRetryTimer);
+      olderPhotosRetryTimer = setTimeout(() => { maybeLoadOlderPhotos(); }, 30500);
+    }
+    /* "fim"/"sem-cursor": sem backoff e sem queimar teto */
+  } catch (e) {
+    olderPhotosWaitUntil = Date.now() + 30000;
+    clearTimeout(olderPhotosRetryTimer);
+    olderPhotosRetryTimer = setTimeout(() => { maybeLoadOlderPhotos(); }, 30500);
+  }
   finally { olderPhotosBusy = false; }
 }
-window.addEventListener("scroll", () => { maybeLoadOlderPhotos(); }, { passive: true });
+window.addEventListener("scroll", () => {
+  maybeLoadOlderPhotos();
+  /* v106: rolou além da vitrine = vista hoje (grava sem esconder na hora) */
+  const sc = $("showcase");
+  if (sc && !sc.hidden && view === "home" && sc.getBoundingClientRect().bottom <= 80) marcarVitrineVista();
+}, { passive: true });
 /* v61: offline/online ditos com clareza onde o app.js controla a tela */
 window.addEventListener("offline", () => {
   const msg = "Sem internet agora — o que você fizer fica guardado neste aparelho e envia sozinho ao reconectar.";
-  syncStatus("⏳ " + msg, "⏳ Sem internet");
+  syncStatus("📴 " + msg, "📴 Sem internet"); /* v106: selo que aciona o banner */
   if (authorized && gateEntered) snackbar(msg, 7000); /* v78: sem snackbar atrás do gate */
 });
 window.addEventListener("online", () => {
@@ -4627,6 +4698,21 @@ function comSync(fn) {
   return false;
 }
 let syncBadgeSig = null; /* v100: render só quando selo/fila mudam */
+let syncErroAtual = null; /* v106: {seal,text,code} do erro vigente */
+const syncSnackCodigos = new Set(); /* v106: snackbar 1x por código */
+/* v106: reconectar de verdade (firebase-sync exporta reconectar);
+   sem ele, flush é o melhor disponível. */
+function reconectarSync() {
+  try {
+    if (window.GaleriaSync && typeof GaleriaSync.reconectar === "function") {
+      const r = GaleriaSync.reconectar();
+      if (r && typeof r.catch === "function") r.catch((e) => console.warn("reconectar", e));
+      return true;
+    }
+    if (window.GaleriaSync) GaleriaSync.flush();
+  } catch (e) { console.warn("reconectar", e); }
+  return false;
+}
 function syncStatus(text, seal) {
   const gateMsg = $("gateMsg");
   /* v78: autorizado aguardando o Entrar mantém o "Bem-vindo(a)…" no gate;
@@ -4638,9 +4724,43 @@ function syncStatus(text, seal) {
   const note = $("syncNote");
   if (note && window.GaleriaSync && GaleriaSync.configured)
     note.textContent = "☁️ " + text;
+  /* v106: banner visível sob a topbar p/ erro (⚠️/📴/🔐); some só com
+     sucesso do servidor (☁️/sincronizado sem selo de erro). */
+  const ehErro = /⚠️|📴|🔐/.test(seal || "");
+  const ehSucesso = !ehErro && (/☁️/.test(seal || "") || /sincronizado/i.test(text || ""));
+  const banner = $("syncBanner");
+  if (ehErro) {
+    const m = /código:?\s*([A-Za-z0-9_\/.\-]+)/.exec(text || "");
+    const code = m ? m[1] : (seal || "sync");
+    syncErroAtual = { seal: seal || "⚠️ Sync", text: text || "", code };
+    if (banner) {
+      const d = new Date();
+      const hora = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+      const bt = $("syncBannerText");
+      if (bt) bt.textContent = (seal || "⚠️") + " " + (text || "") +
+        (m ? "" : " (código: " + code + ")") + " · " + hora;
+      const bb = $("syncBannerBtn");
+      if (bb && !bb.dataset.bound) {
+        bb.dataset.bound = "1";
+        bb.addEventListener("click", () => { vibrate(); reconectarSync(); });
+      }
+      banner.hidden = false;
+    }
+    if (authorized && gateEntered && !syncSnackCodigos.has(code)) {
+      syncSnackCodigos.add(code);
+      snackbar((seal || "⚠️") + " " + (text || "Sincronização com problema."), 8000);
+    }
+  } else if (ehSucesso) {
+    syncErroAtual = null;
+    syncSnackCodigos.clear();
+    if (banner) banner.hidden = true;
+  }
+  /* v106: chat reflete o estado real, nunca "sincronizado" fixo em erro */
   const cs = $("chatStatus");
-  if (cs) cs.textContent = window.GaleriaSync && GaleriaSync.configured
-    ? "sincronizado entre vocês" : "aguardando configuração";
+  if (cs) cs.textContent = syncErroAtual ? syncErroAtual.seal
+    : ehSucesso ? "sincronizado entre vocês"
+    : window.GaleriaSync && GaleriaSync.configured ? (seal || "sincronizando entre vocês")
+    : "aguardando configuração";
   /* v61: fila mudou (erro/sucesso) → selo "não enviou" aparece/some já.
      v78: só depois de Entrar — sync atrás do gate não renderiza nada.
      v100 crash iPhone: status repetido sem mudança de fila/selo não
@@ -4728,7 +4848,7 @@ async function applyRemoteBatch(list) {
       } else changedOther = true;
     } catch (e) { firstErr = firstErr || e; }
   }
-  if (changedOther) { render(); renderChat(); }
+  if (changedOther) { olderPhotosAuto = 0; render(); renderChat(); } /* v106 snapshot novo zera teto */
   else if (changedChat) { renderChat(); updateChatBadge(); updateNotifBadge(); }
   /* chat aberto e na tela: mensagem nova já conta como vista (✓✓ do outro lado) */
   if (incomingChat && !document.hidden) {
@@ -5778,7 +5898,7 @@ function bind() {
 
   $("tabHome").addEventListener("click", () => setView("home"));
   $("tabSearch").addEventListener("click", () => { setView("search"); setTimeout(() => $("searchInput").focus(), 60); });
-  $("tabProfile").addEventListener("click", () => { profileWho = profile.role; setView("profile"); });
+  $("tabProfile").addEventListener("click", () => { profileWho = profile.role; profileTab = "grid"; setView("profile"); }); /* v106 */
   $("settingsBtn").addEventListener("click", () => openCfg());
   $("notifBtn").addEventListener("click", () => { vibrate(); openNotif(); });
   $("notifClose").addEventListener("click", () => closeNotif());
@@ -6331,55 +6451,222 @@ function swUserBusy() {
   } catch (e) {}
   return false;
 }
+/* ===== v106: atualização forçada segura (versao.json) =====
+   O aparelho pode ficar dias com HTML/JS velho (PWA iPhone): a página
+   confere ../versao.json (no-store) e, se o servidor está à frente,
+   pede update ao SW, espera ativar e recarrega respeitando quem está
+   digitando/publicando (swUserBusy). Anti-loop por versão-alvo em
+   localStorage; sem SW novo, apaga caches antigos e recarrega 1x. */
+let versaoRemota = null, versaoChecadaEm = 0, versaoChecando = false;
+let versaoRetryTimer = null, versaoAplicando = 0, versaoFalhasAplicar = 0;
+let swRegAtual = null, reloadEmCurso = false, reloadRetryTimer = null, reloadAvisado = false;
+let versaoEstadoSW = ""; /* updatefound/statechange alimentam o marcador */
+function horaCurta(ts) {
+  const d = new Date(ts);
+  return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+}
+function atualizarMarcadorVersao() {
+  let checagem = null;
+  try { checagem = JSON.parse(localStorage.getItem("galeria-versao-checagem") || "null"); } catch (e) {}
+  const remota = versaoRemota || (checagem && Number(checagem.remota)) || null;
+  let texto, estado;
+  if (remota && remota > APP_VERSAO) {
+    texto = "rodando v" + APP_VERSAO + " · servidor v" + remota + " — toque em Atualizar app";
+    estado = "nova versão v" + remota + " disponível" + (versaoEstadoSW ? " · " + versaoEstadoSW : "");
+  } else if (checagem && checagem.ts) {
+    texto = "versão v" + APP_VERSAO + " 🌻 · conferida " + horaCurta(checagem.ts) + " · em dia";
+    estado = "em dia · conferida " + horaCurta(checagem.ts) + (versaoEstadoSW ? " · " + versaoEstadoSW : "");
+  } else {
+    texto = "versão v" + APP_VERSAO + " 🌻";
+    estado = versaoEstadoSW || "toque para conferir";
+  }
+  const g = $("gateVersion"); if (g) g.textContent = texto;
+  const c = $("cfgVersion"); if (c) c.textContent = "V&L · " + texto;
+  const u = $("cfgUpdateState"); if (u) u.textContent = estado;
+}
+function lerTravaRecarga() {
+  try { return JSON.parse(localStorage.getItem("galeria-versao-recarga") || "null"); } catch (e) { return null; }
+}
+/* Recarga unificada: ocupado ou trava anti-loop NÃO descartam o reload —
+   reagendam retry até liberar (máx. 3 tentativas/versão-alvo, mín. 60s). */
+function queueReload(alvo) {
+  const versaoAlvo = Number(alvo) || versaoRemota || APP_VERSAO;
+  if (reloadEmCurso) return false;
+  const tentar = () => {
+    if (reloadEmCurso) return;
+    if (!document.hidden && swUserBusy()) {
+      if (!reloadAvisado) { reloadAvisado = true;
+        try { snackbar("Nova versão do app pronta 🌻 Atualiza assim que você terminar.", 5000); } catch (e) {} }
+      clearTimeout(reloadRetryTimer);
+      reloadRetryTimer = setTimeout(tentar, 3000);
+      return;
+    }
+    const trava = lerTravaRecarga();
+    const agora = Date.now();
+    if (trava && trava.versao === versaoAlvo) {
+      if ((trava.tentativas || 0) >= 3) {
+        console.warn("atualização v" + versaoAlvo + ": teto de recargas atingido; use Atualizar app");
+        atualizarMarcadorVersao();
+        return;
+      }
+      const falta = 60000 - (agora - (trava.ultima || 0));
+      if (falta > 0) {
+        clearTimeout(reloadRetryTimer);
+        reloadRetryTimer = setTimeout(tentar, falta + 250);
+        return;
+      }
+    }
+    const tentativas = trava && trava.versao === versaoAlvo ? (trava.tentativas || 0) + 1 : 1;
+    try {
+      localStorage.setItem("galeria-versao-recarga",
+        JSON.stringify({ versao: versaoAlvo, tentativas, ultima: agora }));
+      localStorage.setItem("galeria-sw-reloaded-at", String(agora)); /* trava da landing */
+    } catch (e) {}
+    reloadEmCurso = true;
+    location.reload();
+  };
+  tentar();
+  return true;
+}
+/* Espera o SW novo ativar (controllerchange ou statechange=activated). */
+function esperarSWNovo(reg, timeoutMs) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (ok) => { if (!done) { done = true; clearTimeout(t); resolve(ok); } };
+    const t = setTimeout(() => finish(false), timeoutMs);
+    if ("serviceWorker" in navigator)
+      navigator.serviceWorker.addEventListener("controllerchange", () => finish(true), { once: true });
+    const vigiar = (w) => {
+      if (!w) return;
+      w.addEventListener("statechange", () => {
+        versaoEstadoSW = "service worker " + w.state;
+        atualizarMarcadorVersao();
+        if (w.state === "activated") finish(true);
+      });
+    };
+    if (reg) {
+      vigiar(reg.installing); vigiar(reg.waiting);
+      reg.addEventListener("updatefound", () => vigiar(reg.installing));
+      if (reg.waiting) { try { reg.waiting.postMessage({ type: "SKIP_WAITING" }); } catch (e) {} }
+    }
+  });
+}
+async function aplicarVersaoNova(remota) {
+  if (versaoAplicando === remota || reloadRetryTimer) return; /* reload já agendado */
+  versaoAplicando = remota;
+  try {
+    let reg = swRegAtual;
+    if (!reg && "serviceWorker" in navigator)
+      reg = await navigator.serviceWorker.getRegistration().catch(() => null);
+    let ativou = false;
+    if (reg && reg.update) {
+      const espera = esperarSWNovo(reg, 15000);
+      await reg.update();
+      if (reg.waiting) { try { reg.waiting.postMessage({ type: "SKIP_WAITING" }); } catch (e) {} }
+      ativou = await espera;
+    }
+    if (!ativou) {
+      /* Fallback: SW não trocou — apaga caches antigos (IndexedDB intacto)
+         e recarrega sob a mesma trava anti-loop. */
+      console.warn("atualização v" + remota + ": SW não ativou em 15s; limpando caches antigos");
+      if ("caches" in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys
+          .filter((k) => k.startsWith("galeria-lenara-") && k !== "galeria-lenara-v" + remota)
+          .map((k) => caches.delete(k)));
+      }
+    }
+    versaoFalhasAplicar = 0;
+    queueReload(remota);
+  } catch (e) {
+    console.warn("aplicar versão v" + remota + " falhou", e); /* sem engolir */
+    if (versaoFalhasAplicar < 1) {
+      versaoFalhasAplicar++;
+      clearTimeout(versaoRetryTimer);
+      versaoRetryTimer = setTimeout(() => { versaoAplicando = 0; checarVersaoNova(true, true); }, 30000);
+    } else {
+      try { snackbar("⚠️ Nova versão v" + remota + " disponível, mas não consegui aplicar. Toque em Atualizar app nas configurações.", 9000); } catch (err) {}
+    }
+  } finally {
+    if (versaoAplicando === remota && !reloadEmCurso) versaoAplicando = 0;
+  }
+}
+async function checarVersaoNova(forcar, ehRetry) {
+  const agora = Date.now();
+  if (versaoChecando) return;
+  if (!forcar && agora - versaoChecadaEm < 300000) return; /* throttle 5min */
+  if (navigator.onLine === false) return; /* online dispara de novo */
+  versaoChecando = true;
+  versaoChecadaEm = agora;
+  try {
+    const ctrl = "AbortController" in window ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
+    let res;
+    try {
+      res = await fetch("../versao.json", { cache: "no-store", signal: ctrl ? ctrl.signal : undefined });
+    } finally { if (timer) clearTimeout(timer); }
+    if (!res.ok) throw new Error("versao.json HTTP " + res.status);
+    const dados = await res.json();
+    const remota = Number(dados && dados.versao);
+    if (!Number.isFinite(remota) || remota <= 0) throw new Error("versao.json inválido");
+    versaoRemota = remota;
+    try {
+      localStorage.setItem("galeria-versao-checagem", JSON.stringify({ ts: Date.now(), remota }));
+    } catch (e) {}
+    atualizarMarcadorVersao();
+    if (remota > APP_VERSAO) aplicarVersaoNova(remota);
+    else {
+      try { localStorage.removeItem("galeria-versao-recarga"); } catch (e) {} /* em dia: zera trava */
+    }
+  } catch (e) {
+    console.warn("checar versão nova falhou", e); /* sem engolir */
+    if (!ehRetry) {
+      clearTimeout(versaoRetryTimer);
+      versaoRetryTimer = setTimeout(() => checarVersaoNova(true, true), 30000); /* retry 1x */
+    }
+  } finally { versaoChecando = false; }
+}
+let versaoChecagemIniciada = false;
+function iniciarChecagemVersao() {
+  if (versaoChecagemIniciada) return;
+  versaoChecagemIniciada = true;
+  atualizarMarcadorVersao();
+  /* abertura: atraso ~4s/idle p/ não competir com o boot */
+  setTimeout(() => {
+    if ("requestIdleCallback" in window) requestIdleCallback(() => checarVersaoNova(), { timeout: 4000 });
+    else checarVersaoNova();
+  }, 4000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checarVersaoNova(); });
+  window.addEventListener("pageshow", (e) => { if (e.persisted) checarVersaoNova(); });
+  window.addEventListener("online", () => checarVersaoNova(true));
+  setInterval(() => { if (!document.hidden) checarVersaoNova(); }, 900000); /* 15min só visível */
+}
 function registerServiceWorker(path) {
   if (!("serviceWorker" in navigator)) return;
   let hadController = !!navigator.serviceWorker.controller;
-  let waitTimer = null;
-  let reloading = false; /* v100: trava em memória, vale mesmo se storage falhar */
-  const reloadNow = () => {
-    if (reloading) return false;
-    try {
-      /* v100: localStorage (não sessionStorage) — trava vale entre
-         aberturas do PWA no iPhone e entre landing e app. */
-      const last = Number(localStorage.getItem("galeria-sw-reloaded-at") || 0);
-      if (Date.now() - last < 60000) return false; // proteção contra loop
-      localStorage.setItem("galeria-sw-reloaded-at", String(Date.now()));
-    } catch (e) {}
-    reloading = true;
-    location.reload();
-    return true;
-  };
-  const tryReload = () => {
-    if (document.hidden || !swUserBusy()) {
-      if (reloadNow()) {
-        clearInterval(waitTimer); waitTimer = null;
-        document.removeEventListener("visibilitychange", tryReload);
-      } /* trava barrou: intervalo tenta de novo, reload não se perde */
-    }
-  };
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (!hadController) { hadController = true; return; } // primeira instalação: sem recarga
-    if (waitTimer) return;
-    if (!swUserBusy()) { reloadNow(); return; }
-    try { snackbar("Nova versão do app pronta 🌻 Atualiza assim que você terminar.", 5000); } catch (e) {}
-    waitTimer = setInterval(tryReload, 3000);
-    document.addEventListener("visibilitychange", tryReload);
+    queueReload(versaoRemota); /* unificado: ocupado/trava reagendam, não perdem */
   });
   navigator.serviceWorker.register(path, { updateViaCache: "none" })
     .then((reg) => {
-      /* v100 crash iPhone: sem reg.update() a cada abertura (o register
-         já checa; forçar descobria SW novo e recarregava na abertura).
-         Ficam: volta ao app (30min), pull-to-refresh e botão manual. */
-      /* PWA do iPhone/Android fica dias aberto: procura versão nova ao
-         voltar para o app (no máximo a cada 30 min). */
-      let lastCheck = Date.now();
-      document.addEventListener("visibilitychange", () => {
-        if (document.hidden || Date.now() - lastCheck < 1800000) return;
-        lastCheck = Date.now();
-        if (navigator.onLine !== false && reg.update) reg.update().catch(() => {});
+      swRegAtual = reg;
+      reg.addEventListener("updatefound", () => {
+        versaoEstadoSW = "baixando nova versão…";
+        atualizarMarcadorVersao();
+        const w = reg.installing;
+        if (w) w.addEventListener("statechange", () => {
+          versaoEstadoSW = "service worker " + w.state;
+          atualizarMarcadorVersao();
+        });
       });
+      if (reg.waiting && navigator.serviceWorker.controller) {
+        versaoEstadoSW = "nova versão esperando";
+        atualizarMarcadorVersao();
+        try { reg.waiting.postMessage({ type: "SKIP_WAITING" }); } catch (e) {}
+      }
     })
-    .catch(() => {});
+    .catch((e) => console.warn("service worker não registrou", e));
 }
 /* Botão “Atualizar o app” (gate, em “Precisa de ajuda?”): limpa cache do service
    worker e a sessão velha, sem apagar fotos/textos locais
@@ -6410,7 +6697,10 @@ async function updateApp() {
       await Promise.all(regs.filter((r) => r.scope === swScope).map((r) => r.unregister()));
     }
   } catch (e) {}
-  try { localStorage.setItem("galeria-sw-reloaded-at", String(Date.now())); } catch (e) {}
+  try {
+    localStorage.setItem("galeria-sw-reloaded-at", String(Date.now()));
+    localStorage.removeItem("galeria-versao-recarga"); /* v106: manual não herda trava */
+  } catch (e) {}
   location.reload();
 }
 
@@ -6465,15 +6755,13 @@ function setupPullRefresh() {
     text.textContent = "Atualizando…";
     vibrate(20);
     try {
-      if ("serviceWorker" in navigator) {
-        const reg = await navigator.serviceWorker.getRegistration();
-        if (reg && reg.update && navigator.onLine !== false) reg.update().catch(() => {});
-      }
+      checarVersaoNova(true); /* v106 */
+      reconectarSync(); /* v106 */
       items = await idbAll();
       purgeExpiredStories();
       render(); renderChat();
-      if (window.GaleriaSync) GaleriaSync.flush();
-      snackbar("Atualizado 🌻");
+      if (syncErroAtual) snackbar("⚠️ Ainda sem sincronizar: " + syncErroAtual.seal + " — toque em Reconectar agora no aviso acima.", 8000);
+      else snackbar("Atualizado 🌻");
     } catch (e) { snackbar("Não consegui atualizar. Confira a internet."); }
     setTimeout(() => { refreshing = false; box.classList.remove("refreshing"); reset(); }, 650);
   }, { passive: true });
@@ -6532,6 +6820,7 @@ function setupPullRefresh() {
      30s, só visível e dentro do gate; patch por assinatura troca só
      cabeçalho/ações e preserva rascunho/teclado do comentário. */
   setInterval(() => { if (!document.hidden && gateEntered) render(); }, 30000);
+  iniciarChecagemVersao(); /* v106 */
   registerServiceWorker("../sw.js");
   /* sem perfil/login autorizado, a tela de entrada obrigatória fica */
 })();
@@ -6548,6 +6837,9 @@ function island(icon,text,ms){
 const _syncStatus=syncStatus;
 syncStatus=function(text,seal){ _syncStatus(text,seal);
   if(!gateEntered) return; /* v78: ilha dinâmica não aparece atrás do gate */
+  /* v106: erro fica no banner (não é descartado nem vira "sincronizado");
+     sem banner no DOM, a ilha mostra o erro. */
+  if(/⚠️|📴|🔐/.test(seal||"")) { if(!$("syncBanner")) island("⚠️",seal||text,5000); return; }
   if(/sincronizado/i.test(text||"")) island("☁️","Sincronizado entre vocês");
   else if(/enviando|publicando/i.test(text||"")) island("⬆️",text);
 };
@@ -6557,11 +6849,21 @@ snackbar=function(msg,ms){ _snackbar(msg,ms); /* v97: toast é o aviso único; i
 /* Início: volta ao topo e atualiza */
 const _tabHome=$("tabHome");
 if(_tabHome) _tabHome.addEventListener("click",async()=>{
-  window.scrollTo({top:0,behavior:"auto"}); /* v101 */
   island("🔄","Atualizando…",1800);
-  try{ items=await idbAll(); purgeExpiredStories(); render(); renderChat();
-    if(window.GaleriaSync) GaleriaSync.flush();
-  }catch(e){}
+  reconectarSync(); /* v106 */
+  checarVersaoNova(); /* v106, throttle 5min */
+  try{ items=await idbAll(); purgeExpiredStories(); renderNow(); renderChat(); }catch(e){}
+  /* v106: Início cai nos stories/feed (não no topo/vitrine);
+     já estando no feed, 2º toque vai ao topo. */
+  const alvo=document.querySelector(".stories-wrap");
+  const bar=document.querySelector(".topbar");
+  const alvoY=alvo?Math.max(0,alvo.getBoundingClientRect().top+window.scrollY-((bar&&bar.offsetHeight)||54)-8):0;
+  if(alvo && Math.abs(window.scrollY-alvoY)<60 && window.scrollY>120){
+    window.scrollTo({top:0,behavior:"auto"});
+  } else {
+    marcarVitrineVista();
+    rolarParaEl(alvo||$("gallery"));
+  }
 });
 
 
@@ -7318,7 +7620,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=105",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=106",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

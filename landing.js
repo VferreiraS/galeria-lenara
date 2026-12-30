@@ -43,16 +43,27 @@
 if ("serviceWorker" in navigator) {
   var hadController = !!navigator.serviceWorker.controller;
   var reloading = false; /* v100: trava em memória + localStorage */
-  navigator.serviceWorker.addEventListener("controllerchange", function () {
-    if (!hadController) { hadController = true; return; }
+  var reloadTimer = null;
+  /* v106: trava anti-loop não descarta o reload — reagenda até liberar */
+  function queueReload() {
     if (reloading) return;
+    var espera = 0;
     try {
       var last = Number(localStorage.getItem("galeria-sw-reloaded-at") || 0);
-      if (Date.now() - last < 60000) return; // proteção contra loop
-      localStorage.setItem("galeria-sw-reloaded-at", String(Date.now()));
+      espera = 60000 - (Date.now() - last);
     } catch (e) {}
+    if (espera > 0) {
+      clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(queueReload, espera + 250);
+      return;
+    }
+    try { localStorage.setItem("galeria-sw-reloaded-at", String(Date.now())); } catch (e) {}
     reloading = true;
     location.reload();
+  }
+  navigator.serviceWorker.addEventListener("controllerchange", function () {
+    if (!hadController) { hadController = true; return; }
+    queueReload();
   });
   /* v100 crash iPhone: sem reg.update() a cada abertura. */
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(function () {});

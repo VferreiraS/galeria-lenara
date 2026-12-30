@@ -13,7 +13,16 @@
    de sessão anterior (sair/trocar não reabre); token revogado/expirado
    religa o gate sem listen/flush; logout trava localmente mesmo se o
    signOut falhar na rede. Falta de rede com e-mail do casal verificado
-   continua abrindo o acervo local (comportamento v61 preservado). */
+   continua abrindo o acervo local (comportamento v61 preservado).
+   v106 (novas publicações): listener que morre não fica morto — retry
+   com backoff (5s→15s→45s→2min→5min, jitter, timer único, só visível
+   e online), saúde por coleção só com snapshot do SERVIDOR
+   (includeMetadataChanges; cache não diz "Sincronizado"), watchdog de
+   60s reabrindo a coleção sem snapshot do servidor há 3 min,
+   GaleriaSync.reconectar() para o banner, erros antes mudos viram
+   status ⚠️ com código e loadOlderPhotos devolve
+   "pagina"|"fim"|"sem-cursor"|"erro" buscando páginas até juntar
+   itens visíveis (a parede de poesias não esconde publicação). */
 "use strict";
 (function () {
   var cfg = window.GALERIA_FIREBASE || {};
@@ -41,6 +50,29 @@
      init registrando o listener no meio do logout) não reabre o gate.
      Entrar de novo (login/trocar/link) limpa a flag. */
   var saindo = false;
+  /* v106: saúde dos listeners por coleção. lastServerSnapAt SÓ anda com
+     snapshot vindo do servidor (!metadata.fromCache): snapshot de cache
+     prova que o aparelho tem acervo, não que a nuvem respondeu.
+     listenAbertoEm dá o prazo inicial do watchdog (sem snapshot do
+     servidor 3 min depois de abrir, reabre aquela coleção). */
+  var lastServerSnapAt = { photos: 0, chat: 0 };
+  var listenAbertoEm = { photos: 0, chat: 0 };
+  var colDead = { photos: false, chat: false, extras: false };
+  /* coleção parada de vez (permission-denied mesmo com token renovado
+     2×): watchdog/eventos não reabrem; só reconectar()/novo login. */
+  var colParada = { photos: false, chat: false, extras: false };
+  var permissaoTentativas = {};
+  var unsubCol = { photos: null, chat: null }, unsubExtra = [];
+  var genCol = { photos: 0, chat: 0, extras: 0 };
+  /* v106: retry de listener com backoff e timer ÚNICO. Pendentes são
+     alvos ("photos"|"chat"|"extras") aguardando o timer ou a volta de
+     visibilidade/conexão; listenRetryGen invalida timer de sessão ou
+     de uma reabertura manual que já resolveu. */
+  var LISTEN_BACKOFF_MS = [5000, 15000, 45000, 120000, 300000];
+  var SNAP_STALE_MS = 3 * 60 * 1000, WATCHDOG_MS = 60 * 1000;
+  var listenRetryTimer = null, listenRetryTentativas = {}, listenRetryGen = 0;
+  var listenRetryPendente = {};
+  var watchdogTimer = null, eventosSaude = false;
 
   function diag() {
     var u = auth && auth.currentUser;
@@ -48,7 +80,26 @@
       ", verificado: " + (u ? String(!!u.emailVerified) : "?") +
       ", projeto: " + (cfg.projectId || "?");
   }
+  /* v106: última sincronização COM O SERVIDOR (photos ou chat), em ms;
+     0 se nenhuma nesta sessão. O banner usa para não prometer o que o
+     cache local não prova. */
+  function ultimaSyncServidorMs() {
+    return Math.max(lastServerSnapAt.photos || 0, lastServerSnapAt.chat || 0);
+  }
+  function horaHHMM(ts) {
+    var d = new Date(ts);
+    return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
+  }
   function status(text, seal) {
+    /* v106: status de sucesso/erro de sync carrega a última
+       sincronização do servidor (HH:MM) quando houver — o syncInfo
+       mostra texto e selo, e "sincronizado às 09:41" é conferível.
+       Selo (2º argumento) não muda: banner decide pelo prefixo dele. */
+    var ultima = ultimaSyncServidorMs();
+    if (text && ultima &&
+        /sincroniz|acervo|sem acesso|nuvem|fila|bloqueado|mais antigas|conversa antiga|reconectar/i.test(text) &&
+        text.indexOf("Última sincronização do servidor") === -1)
+      text += " Última sincronização do servidor às " + horaHHMM(ultima) + ".";
     if (hooks && hooks.onStatus) hooks.onStatus(text, seal);
   }
   function erroLogin(e) {
@@ -127,14 +178,14 @@
     });
   }
   /* v61: contrato com a frente do HTML/SW — SDK compat 10.12.2 vendor
-     local em ../vendor/ primeiro (mesmo ?v=105 do precache), CDN gstatic
+     local em ../vendor/ primeiro (mesmo ?v=106 do precache), CDN gstatic
      só como reserva se o arquivo local faltar/falhar. ATENÇÃO: se a CSP
      da página não listar www.gstatic.com em script-src, o navegador
      bloqueia a reserva CDN e só o vendor funciona (ver relatório). */
   async function loadSdkPart(file, pronto) {
     if (pronto()) return;
     try {
-      await loadScript("../vendor/" + file + "?v=105");
+      await loadScript("../vendor/" + file + "?v=106");
       if (pronto()) return;
       throw { code: "local/sdk-missing" };
     } catch (eVendor) {
@@ -351,11 +402,32 @@
      acabou (listenGen novo faz callback atrasado cair no guard). Os
      cursores de paginação também zeram: página da conta anterior não
      pode ser aplicada na conta seguinte (F2-09). */
+  function atualizarListenDead() {
+    listenDead = !!(colDead.photos || colDead.chat || colDead.extras);
+  }
+  /* v106: cancela o retry pendente (timer + alvos) e invalida o
+     callback dele pela geração — sessão nova/reabertura manual nunca
+     é atropelada por um timer velho. Não zera o contador de backoff:
+     quem zera é snapshot do servidor, reconectar() ou sessão nova. */
+  function cancelarRetryListen() {
+    listenRetryGen++;
+    if (listenRetryTimer) { clearTimeout(listenRetryTimer); listenRetryTimer = null; }
+    listenRetryPendente = {};
+  }
   function pararListeners() {
     listenGen++;
-    listenDead = false;
+    genCol.photos++; genCol.chat++; genCol.extras++;
+    cancelarRetryListen();
+    listenRetryTentativas = {};
+    permissaoTentativas = {};
+    colDead = { photos: false, chat: false, extras: false };
+    colParada = { photos: false, chat: false, extras: false };
+    atualizarListenDead();
+    lastServerSnapAt = { photos: 0, chat: 0 };
+    listenAbertoEm = { photos: 0, chat: 0 };
     unsub.forEach(function (fn) { try { fn(); } catch (e) {} });
     unsub = [];
+    unsubCol = { photos: null, chat: null }; unsubExtra = [];
     chatCursor = null; chatHasMore = true;
     photosCursor = null; photosHasMore = true;
     retriedCol = {};
@@ -980,33 +1052,71 @@
         await job;
       }
       return geracaoAtual(gen, uid) && batch.length > 0;
-    } catch (e) { return false; } finally { chatLoadingOlder = false; }
+    } catch (e) {
+      /* v106: erro mudo aqui virava "conversa antiga sumiu" sem sinal */
+      if (geracaoAtual(gen, uid))
+        status("⚠️ Não consegui carregar a conversa antiga (código: " + ((e && e.code) || "desconhecido") + "). Confira a internet e role de novo.", "⚠️ Conversa antiga");
+      return false;
+    } finally { chatLoadingOlder = false; }
   }
-  /* v61: página seguinte de photos (posts/comentários/reações antigos),
-     mesmo padrão do chat. app.js chama ao rolar o feed até o fim;
-     devolve true se veio algo, false se acabou ou falhou (sem quebrar). */
+  /* v106: doc que aparece no feed. Poesia (id poesia-AAAA-MM-DD ou
+     type poesia), curtida, comentário, reação, chat, perfil e story
+     dividem a coleção photos mas não são publicação visível; excluído
+     também não conta. Sem type (legado) conta como visível. */
+  function docVisivelFoto(d) {
+    var data = (d && d.data && d.data()) || {};
+    if (data.deleted) return false;
+    if (/^poesia-\d{4}-\d{2}-\d{2}$/.test((d && d.id) || "")) return false;
+    return ["poesia", "like", "comment", "reaction", "chat", "profile", "story"]
+      .indexOf(data.type) === -1;
+  }
+  /* v61: página seguinte de photos (posts/comentários/reações antigos).
+     v106: retorno distinguível para o app.js decidir sem chute —
+       "pagina":     veio página (pode haver mais; pode pedir de novo)
+       "fim":        acabou (a última página, se veio, já foi aplicada)
+       "sem-cursor": listener ainda não entregou cursor; tentar depois
+       "erro":       falhou (status ⚠️ já avisou) ou já há carga em curso
+     Todos são truthy: quem tratava boolean precisa comparar o string.
+     Uma chamada busca páginas até juntar ≥10 docs visíveis no feed ou
+     acabar, teto de 10 páginas — página só de poesia/curtida/comentário
+     não faz o feed parecer vazio nem exige rolar de novo. */
   async function loadOlderPhotos() {
-    if (!db || !hooks || !photosCursor || !photosHasMore || photosLoadingOlder) return false;
-    if (!geracaoAtual(authGen, authUid)) return false;
+    if (!photosCursor) return "sem-cursor";
+    if (!photosHasMore) return "fim";
+    if (!db || !hooks || photosLoadingOlder) return "erro";
+    if (!geracaoAtual(authGen, authUid)) return "erro";
     var gen = authGen, uid = authUid;
     photosLoadingOlder = true;
     try {
-      /* v105: parede de poesias — as 365 pré-publicadas têm o mesmo
-         createdAt (18/12) e, com a janela de 100 da v100, entopem a
-         paginação: páginas inteiras invisíveis no feed escondiam as
-         publicações anteriores. Cursor em poesia pula o bloco inteiro
-         pelo valor de createdAt (startAfter por valor), direto para
-         os itens reais mais antigos, sem baixar as 365. */
-      var cursorPoesia = /^poesia-\d{4}-\d{2}-\d{2}$/.test(photosCursor.id || "");
-      var qOlder = db.collection("photos").orderBy("createdAt", "desc");
-      qOlder = cursorPoesia
-        ? qOlder.startAfter(photosCursor.data().createdAt || 0)
-        : qOlder.startAfter(photosCursor);
-      var snap = await qOlder.limit(PHOTOS_PAGE).get();
-      if (!geracaoAtual(gen, uid)) return false;
-      if (snap.docs.length) photosCursor = snap.docs[snap.docs.length - 1];
-      photosHasMore = snap.docs.length === PHOTOS_PAGE;
-      var batch = snap.docs.map(function (d) { return d.data(); });
+      var batch = [], visiveis = 0;
+      for (var pagina = 0; pagina < 10 && visiveis < 10 && photosHasMore; pagina++) {
+        if (!photosCursor) break;
+        /* v105: parede de poesias — as 365 pré-publicadas têm o mesmo
+           createdAt (18/12) e, com a janela de 100 da v100, entopem a
+           paginação: páginas inteiras invisíveis no feed escondiam as
+           publicações anteriores. Cursor em poesia pula o bloco inteiro
+           pelo valor de createdAt (startAfter por valor), direto para
+           os itens reais mais antigos, sem baixar as 365.
+           v106: poesia sem createdAt válido NÃO pula para startAfter(0)
+           (isso varria a coleção do fim e perdia o lugar): usa o
+           snapshot do cursor, que o Firestore sabe posicionar. */
+        var cursorPoesia = /^poesia-\d{4}-\d{2}-\d{2}$/.test(photosCursor.id || "");
+        var criadoCursor = cursorPoesia ? (photosCursor.data() || {}).createdAt : null;
+        var qOlder = db.collection("photos").orderBy("createdAt", "desc");
+        qOlder = (cursorPoesia && typeof criadoCursor === "number" &&
+                  isFinite(criadoCursor) && criadoCursor > 0)
+          ? qOlder.startAfter(criadoCursor)
+          : qOlder.startAfter(photosCursor);
+        var snap = await qOlder.limit(PHOTOS_PAGE).get();
+        if (!geracaoAtual(gen, uid)) return "erro";
+        if (!snap.docs.length) { photosHasMore = false; break; }
+        photosCursor = snap.docs[snap.docs.length - 1];
+        photosHasMore = snap.docs.length === PHOTOS_PAGE;
+        snap.docs.forEach(function (d) {
+          batch.push(d.data());
+          if (docVisivelFoto(d)) visiveis++;
+        });
+      }
       if (batch.length && hooks.applyRemoteBatch) {
         var job = applyChain.then(function () {
           if (!geracaoAtual(gen, uid)) return;
@@ -1015,108 +1125,235 @@
         applyChain = job.catch(function () {});
         await job;
       }
-      return geracaoAtual(gen, uid) && batch.length > 0;
-    } catch (e) { return false; } finally { photosLoadingOlder = false; }
+      if (!geracaoAtual(gen, uid)) return "erro";
+      return photosHasMore ? "pagina" : "fim";
+    } catch (e) {
+      /* v106: erro mudo aqui virava "publicação antiga sumiu" sem sinal */
+      if (geracaoAtual(gen, uid))
+        status("⚠️ Não consegui carregar publicações mais antigas (código: " + ((e && e.code) || "desconhecido") + "). Confira a internet e role de novo.", "⚠️ Publicações antigas");
+      return "erro";
+    } finally { photosLoadingOlder = false; }
   }
-  function listen() {
-    unsub.forEach(function (u) { try { u(); } catch (e) {} }); unsub = [];
-    /* v57: sem conta autorizada não escuta (evita reabrir listeners depois de
-       sair/trocar quando um getIdToken atrasado chama listen()).
-       v62: idem para geração velha/forjada (fora do casal, não
-       verificado ou uid que não é mais o corrente). */
-    if (!db || !hooks || !geracaoAtual(authGen, authUid)) return;
-    var gen = ++listenGen;
-    var aGen = authGen, aUid = authUid;
-    listenDead = false;
-    ["photos", "chat"].forEach(function (col) {
-      /* v61: photos com limit(300) como o chat tem limit(100) — ver
-         comentário de PHOTOS_LIMIT. Documento antigo sem createdAt não
-         entra em query orderBy; itens do app sempre gravam createdAt. */
-      var query = col === "chat"
-        ? db.collection(col).orderBy("createdAt", "desc").limit(100)
-        : db.collection(col).orderBy("createdAt", "desc").limit(PHOTOS_LIMIT);
-      unsub.push(query.onSnapshot(function (snap) {
-        /* v62: snapshot atrasado de listener/sessão anterior não
-           renderiza, não move cursor e não diz "sincronizado". */
-        if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
-        lastSnapAt = Date.now(); /* v105 watchdog */
-        retriedCol[col] = false;
-        if (col === "chat" && snap.docs.length) {
-          var last = snap.docs[snap.docs.length - 1];
-          if (!chatCursor || (last.data().createdAt || 0) < (chatCursor.data().createdAt || 0)) chatCursor = last;
-          if (snap.docs.length < 100) chatHasMore = false;
-        }
-        if (col === "photos" && !snap.docs.length) photosHasMore = false;
-        if (col === "photos" && snap.docs.length) {
-          var lastPhoto = snap.docs[snap.docs.length - 1];
-          if (!photosCursor || (lastPhoto.data().createdAt || 0) < (photosCursor.data().createdAt || 0)) photosCursor = lastPhoto;
-          /* Janela cheia = pode haver mais antigo fora dela (inclusive
-             importado depois com data velha), então reabre a paginação;
-             no pior caso loadOlderPhotos faz uma consulta a mais e
-             confirma o fim. Janela parcial com cursor ainda dentro dela
-             = coleção inteira já veio, acabou. Se o cursor já passou da
-             janela (páginas antigas carregadas), quem manda no fim é
-             loadOlderPhotos, não este snapshot. */
-          if (snap.docs.length >= PHOTOS_LIMIT) photosHasMore = true;
-          else if ((photosCursor.data().createdAt || 0) >= (lastPhoto.data().createdAt || 0)) photosHasMore = false;
-        }
-        if (!hooks.getItems().some(function (i) { return i.pendingSync; }))
-          status("☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado");
-        deliverBatch(snap, aGen, aUid);
-      }, function (e) {
-        if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
-        /* v62 (F2-02): erro de listener com sessão morta religa o gate.
-           unauthenticated já é prova suficiente; nos demais, força o
-           refresh do token uma vez por coleção (v57): se o refresh
-           confirmar revogação/expiração, trava sem reabrir listener;
-           se for só rede, mantém o acervo local e reabre ao voltar/
-           reconectar; se o token renovar, reabre listen/flush.
-           permission-denied COM token válido renovado não trava: pode
-           ser regra do servidor, não sessão morta. */
-        if (e && e.code === "unauthenticated") {
+  /* v106: fecha um unsubscribe tirando-o da lista geral (pararListeners
+     continua dono de fechar tudo de uma vez). */
+  function fecharUnsub(fn) {
+    if (!fn) return;
+    var i = unsub.indexOf(fn);
+    if (i !== -1) unsub.splice(i, 1);
+    try { fn(); } catch (e) {}
+  }
+  function rotuloAlvo(alvo) {
+    return alvo === "chat" ? "conversa" : alvo === "extras" ? "perfil e poesia" : "publicações";
+  }
+  /* v106: agenda a reabertura de um alvo (photos|chat|extras) com
+     backoff 5s→15s→45s→2min→5min (teto) e jitter de ±20%. Timer
+     ÚNICO: alvo novo entra no pendente e espera o mesmo timer.
+     Só dispara visível e online — escondido/offline, o pendente fica
+     guardado e visibilitychange/online/pageshow/focus disparam. */
+  function agendarRetryListen(alvo) {
+    if (colParada[alvo]) return;
+    listenRetryPendente[alvo] = true;
+    if (listenRetryTimer) return;
+    if (document.hidden || navigator.onLine === false) return;
+    var tentativas = listenRetryTentativas[alvo] || 0;
+    var base = LISTEN_BACKOFF_MS[Math.min(tentativas, LISTEN_BACKOFF_MS.length - 1)];
+    listenRetryTentativas[alvo] = tentativas + 1;
+    var delay = Math.round(base * (0.8 + Math.random() * 0.4));
+    var rGen = listenRetryGen, aGen = authGen, aUid = authUid;
+    listenRetryTimer = setTimeout(function () {
+      listenRetryTimer = null;
+      if (rGen !== listenRetryGen || !geracaoAtual(aGen, aUid)) return;
+      if (document.hidden || navigator.onLine === false) return; // pendente espera o evento
+      dispararRetryListen();
+    }, delay);
+  }
+  function dispararRetryListen() {
+    var alvos = Object.keys(listenRetryPendente);
+    listenRetryPendente = {};
+    if (listenRetryTimer) { clearTimeout(listenRetryTimer); listenRetryTimer = null; }
+    var reabriu = false;
+    alvos.forEach(function (alvo) {
+      if (colParada[alvo]) return;
+      if (alvo === "extras") { abrirExtras(); reabriu = true; }
+      else if (abrirColecao(alvo)) reabriu = true;
+    });
+    if (reabriu) flush();
+  }
+  /* v106: erro de listener nunca fica mudo nem morto sem timer.
+     unauthenticated trava o gate (v62). permission-denied renova o
+     token e tenta no máximo 2×; depois para (colParada) com status
+     ⚠️ e código — só reconectar()/novo login reabre. Demais erros:
+     refresh de token 1× por alvo (denuncia sessão revogada, v62) e,
+     persistindo, backoff agendarRetryListen em vez do listenDead
+     sem timer que só visibility/online salvava. */
+  function erroListener(alvo, e, aindaAtual) {
+    var code = (e && e.code) || "desconhecido";
+    if (code === "unauthenticated") {
+      travarGate(MSG_SESSAO_EXPIRADA, "🔐 Sessão expirada");
+      return;
+    }
+    colDead[alvo] = true; atualizarListenDead();
+    function reabrirAlvo() {
+      if (alvo === "extras") abrirExtras(); else abrirColecao(alvo);
+      flush();
+    }
+    function renovarToken(depois) {
+      if (!auth || !auth.currentUser) { depois(false); return; }
+      auth.currentUser.getIdToken(true).then(function () {
+        if (aindaAtual()) depois(true);
+      }, function (erroToken) {
+        if (!aindaAtual()) return;
+        if (decisaoErroToken(erroToken, navigator.onLine) === "travar") {
           travarGate(MSG_SESSAO_EXPIRADA, "🔐 Sessão expirada");
           return;
         }
-        if (!retriedCol[col] && auth && auth.currentUser) {
-          retriedCol[col] = true;
-          var dono = auth.currentUser;
-          dono.getIdToken(true).then(function () {
-            if (gen === listenGen && geracaoAtual(aGen, aUid)) { listen(); flush(); }
-          }, function (erroToken) {
-            if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
-            if (decisaoErroToken(erroToken, navigator.onLine) === "travar") {
-              travarGate(MSG_SESSAO_EXPIRADA, "🔐 Sessão expirada");
-              return;
-            }
-            listenDead = true; // sem rede: reabre ao voltar/reconectar
-            status(MSG_SEM_REDE_LOCAL, "📴 Sem internet · acervo local");
-          });
-          return;
+        status(MSG_SEM_REDE_LOCAL, "📴 Sem internet · acervo local");
+        agendarRetryListen(alvo);
+      });
+    }
+    if (code === "permission-denied") {
+      if ((permissaoTentativas[alvo] || 0) >= 2) {
+        colParada[alvo] = true;
+        status("⚠️ Sem acesso à sincronização de " + rotuloAlvo(alvo) +
+          " (código: permission-denied; " + diag() + "). Tentei renovar o acesso 2 vezes e parei de tentar sozinho: toque em Reconectar ou entre de novo com a conta autorizada.",
+          "⚠️ Sync: permission-denied");
+        return;
+      }
+      permissaoTentativas[alvo] = (permissaoTentativas[alvo] || 0) + 1;
+      status("⚠️ Sem acesso à sincronização de " + rotuloAlvo(alvo) +
+        " (código: permission-denied). Renovando o acesso e tentando de novo (" +
+        permissaoTentativas[alvo] + " de 2)…", "⚠️ Sync: permission-denied");
+      renovarToken(function (renovou) {
+        if (renovou) reabrirAlvo(); else agendarRetryListen(alvo);
+      });
+      return;
+    }
+    if (!retriedCol[alvo] && auth && auth.currentUser) {
+      retriedCol[alvo] = true;
+      renovarToken(function (renovou) {
+        if (renovou) reabrirAlvo(); else agendarRetryListen(alvo);
+      });
+      return;
+    }
+    status("⚠️ Sem acesso à sincronização de " + rotuloAlvo(alvo) +
+      " (código: " + code + "; " + diag() + "). Tentando de novo sozinho em instantes…",
+      "⚠️ Sync: " + code);
+    agendarRetryListen(alvo);
+  }
+  /* v106: abre (ou reabre) UMA coleção, sem derrubar a outra.
+     Cursor/hasMore resetam a cada reabertura: paginação recomeça da
+     janela atual em vez de ficar presa num cursor velho/poesia. */
+  function abrirColecao(col) {
+    if (!db || !hooks || !geracaoAtual(authGen, authUid)) return false;
+    fecharUnsub(unsubCol[col]); unsubCol[col] = null;
+    var gen = ++genCol[col];
+    var aGen = authGen, aUid = authUid;
+    colDead[col] = false; atualizarListenDead();
+    listenAbertoEm[col] = Date.now();
+    if (col === "chat") { chatCursor = null; chatHasMore = true; }
+    else { photosCursor = null; photosHasMore = true; }
+    /* v61: photos paginado como o chat — ver PHOTOS_LIMIT. Documento
+       antigo sem createdAt não entra em query orderBy; itens do app
+       sempre gravam createdAt.
+       v106: includeMetadataChanges separa cache de servidor. */
+    var query = col === "chat"
+      ? db.collection(col).orderBy("createdAt", "desc").limit(100)
+      : db.collection(col).orderBy("createdAt", "desc").limit(PHOTOS_LIMIT);
+    var fn = query.onSnapshot({ includeMetadataChanges: true }, function (snap) {
+      /* v62: snapshot atrasado de listener/sessão anterior não
+         renderiza, não move cursor e não diz "sincronizado". */
+      if (gen !== genCol[col] || !geracaoAtual(aGen, aUid)) return;
+      var meta = snap.metadata || {};
+      var doServidor = !meta.fromCache;
+      if (doServidor) {
+        /* v106: saúde e contadores só zeram com snapshot do servidor */
+        lastServerSnapAt[col] = Date.now();
+        lastSnapAt = lastServerSnapAt[col]; /* v105: compat do watchdog */
+        retriedCol[col] = false;
+        permissaoTentativas[col] = 0;
+        listenRetryTentativas[col] = 0;
+        colParada[col] = false;
+        colDead[col] = false; atualizarListenDead();
+      }
+      if (col === "chat" && snap.docs.length) {
+        var last = snap.docs[snap.docs.length - 1];
+        if (!chatCursor || (last.data().createdAt || 0) < (chatCursor.data().createdAt || 0)) chatCursor = last;
+        if (doServidor) chatHasMore = snap.docs.length >= 100;
+      }
+      if (col === "photos" && doServidor && !snap.docs.length) photosHasMore = false;
+      if (col === "photos" && snap.docs.length) {
+        var lastPhoto = snap.docs[snap.docs.length - 1];
+        if (!photosCursor || (lastPhoto.data().createdAt || 0) < (photosCursor.data().createdAt || 0)) photosCursor = lastPhoto;
+        /* Janela cheia = pode haver mais antigo fora dela, reabre a
+           paginação; janela parcial com cursor dentro dela = coleção
+           inteira já veio. Só snapshot do servidor decide o fim:
+           cache parcial não encerra a paginação. */
+        if (doServidor) {
+          if (snap.docs.length >= PHOTOS_LIMIT) photosHasMore = true;
+          else if ((photosCursor.data().createdAt || 0) >= (lastPhoto.data().createdAt || 0)) photosHasMore = false;
         }
-        listenDead = true; // reabre ao voltar para o app (visibilitychange)
-        status("⚠️ Sem acesso à sincronização em " + col + " (código: " + ((e && e.code) || "desconhecido") + "; " + diag() + "). Toque em “Atualizar o app” e entre de novo.", "⚠️ Sync: " + ((e && e.code) || "sem acesso"));
-      }));
+      }
+      if (doServidor) {
+        if (!hooks.getItems().some(function (i) { return i.pendingSync; }))
+          status("☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado");
+      } else if (!meta.hasPendingWrites) {
+        /* v106: cache NÃO é sincronizado — é o acervo deste aparelho
+           enquanto a nuvem não confirma. Sem selo de sucesso. Escrita
+           local pendente (hasPendingWrites) não vira 📴: quem avisa
+           dela é o flush. */
+        status("📴 Mostrando o acervo deste aparelho, reconectando…", "📴 Acervo deste aparelho");
+      }
+      deliverBatch(snap, aGen, aUid);
+    }, function (e) {
+      if (gen !== genCol[col] || !geracaoAtual(aGen, aUid)) return;
+      erroListener(col, e, function () {
+        return gen === genCol[col] && geracaoAtual(aGen, aUid);
+      });
     });
-    /* v76: perfis com listener próprio, fora da janela de 300. */
+    unsubCol[col] = fn; unsub.push(fn);
+    return true;
+  }
+  /* v76/v82: perfis e poesias com listener próprio, fora da janela.
+     v106: erro de perfil/setup de poesias não é mais mudo. */
+  function abrirExtras() {
+    if (!db || !hooks || !geracaoAtual(authGen, authUid)) return false;
+    unsubExtra.forEach(fecharUnsub); unsubExtra = [];
+    var gen = ++genCol.extras;
+    var aGen = authGen, aUid = authUid;
+    colDead.extras = false; atualizarListenDead();
+    function aindaAtual() { return gen === genCol.extras && geracaoAtual(aGen, aUid); }
+    function snapExtrasDoServidor(snap) {
+      if (snap && snap.metadata && !snap.metadata.fromCache) {
+        retriedCol.extras = false;
+        permissaoTentativas.extras = 0;
+        listenRetryTentativas.extras = 0;
+        colParada.extras = false;
+        colDead.extras = false; atualizarListenDead();
+      }
+    }
     ["profile-Vitor", "profile-Lenara"].forEach(function (pid) {
-      var ref = db.collection("photos").doc(pid); if (!ref || typeof ref.onSnapshot !== "function") return; unsub.push(ref.onSnapshot(function (snap) {
-        if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
-        if (snap.exists && hooks.applyRemote) hooks.applyRemote(snap.data());
-      }, function () {}));
+      var ref = db.collection("photos").doc(pid);
+      if (!ref || typeof ref.onSnapshot !== "function") return;
+      var fn = ref.onSnapshot(function (snap) {
+        if (!aindaAtual()) return;
+        snapExtrasDoServidor(snap);
+        if (snap.exists && hooks.applyRemote) {
+          var r = hooks.applyRemote(snap.data());
+          if (r && typeof r.catch === "function") r.catch(function (e) {
+            if (aindaAtual())
+              status("⚠️ Não consegui guardar o perfil que chegou da nuvem (código: " +
+                ((e && (e.code || e.name)) || "desconhecido") + "). Reabra o app.", "⚠️ Perfil sem guardar");
+          });
+        }
+      }, function (e) {
+        if (aindaAtual()) erroListener("extras", e, aindaAtual);
+      });
+      unsubExtra.push(fn); unsub.push(fn);
     });
-    /* v82: poesias com listener próprio por id (poesia-AAAA-MM-DD),
-       fora da janela de 300. As 365 são pré-publicadas uma única vez
-       (createdAt fixo no passado: não entopem a janela nem geram
-       notificação) e o cartão só mostra as vencidas — assim a
-       poesia do dia atualiza sozinha, sem depender de sessão manual
-       da rotina diária (22–23/12 o cartão ficou em 21/12 por isso).
-       Só o casal lê (regras); futura nunca aparece na tela. */
+    /* v82: poesias por id (poesia-AAAA-MM-DD), só vencidas + 7 dias
+       (v100): futura nunca aparece e as 365 não baixam em todo boot. */
     try {
       var docId = window.firebase.firestore.FieldPath.documentId();
-      /* v100 crash iPhone: só poesias vencidas + 7 dias de folga
-         (antes as 365 baixavam em todo boot novo; futura nunca é
-         exibida e a regra de leitura do casal não restringe data).
-         poesiaBuscarHoje cobre virada com app aberto por dias. */
       var tetoPoesia = (function () {
         try {
           var hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Cuiaba" }).format(new Date());
@@ -1128,20 +1365,130 @@
       var qPoesias = db.collection("photos")
         .where(docId, ">=", "poesia-")
         .where(docId, "<=", "poesia-" + tetoPoesia);
-      unsub.push(qPoesias.onSnapshot(function (snap) {
-        if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
+      var fnPoesias = qPoesias.onSnapshot(function (snap) {
+        if (!aindaAtual()) return;
+        snapExtrasDoServidor(snap);
         deliverBatch(snap, aGen, aUid);
       }, function (e) {
-        /* 29/12: erro aqui era engolido e a poesia do dia sumia da
-           prévia sem sinal. Avisa e reabre os listeners 1x. */
-        if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
+        if (!aindaAtual()) return;
         status("⚠️ A poesia do dia não sincronizou (código: " + ((e && e.code) || "desconhecido") + "). Reabrindo a sincronização…", "⚠️ Poesia sem sincronizar");
-        if (!retriedCol.poesias && auth && auth.currentUser) {
-          retriedCol.poesias = true;
-          setTimeout(function () { if (gen === listenGen && geracaoAtual(aGen, aUid)) listen(); }, 3000);
-        }
-      }));
-    } catch (e) {}
+        erroListener("extras", e, aindaAtual);
+      });
+      unsubExtra.push(fnPoesias); unsub.push(fnPoesias);
+    } catch (e) {
+      /* v106: setup das poesias falhando em silêncio escondia a poesia
+         do dia. Avisa com código; watchdog/eventos reabrem os extras
+         (colDead sem pendente), sem laço apertado de retry. */
+      colDead.extras = true; atualizarListenDead();
+      status("⚠️ A poesia do dia não sincronizou (código: " +
+        ((e && (e.code || e.name)) || "desconhecido") + ").", "⚠️ Poesia sem sincronizar");
+    }
+    return true;
+  }
+  /* v106: revalidação com prazo de 8s e SEM bloquear a reabertura:
+     corre em paralelo; se confirmar sessão revogada, travarGate
+     derruba o que tiver sido reaberto. getIdToken pendurado não
+     segura mais o watchdog/eventos. */
+  function revalidarSessaoComPrazo() {
+    var p;
+    try { p = Promise.resolve(revalidarSessao()); }
+    catch (e) { p = Promise.resolve(true); }
+    return Promise.race([p, new Promise(function (resolve) {
+      setTimeout(function () { resolve(true); }, 8000);
+    })]);
+  }
+  /* v106: watchdog + eventos. Coleção morta sem retry pendente, ou
+     sem snapshot do servidor há SNAP_STALE_MS (3 min, stream
+     congelado sem erro), reabre SÓ aquela coleção. acelerar=true nos
+     eventos de volta (visibility/online/pageshow/focus): retry
+     pendente dispara já, em vez de esperar o resto do backoff; o
+     watchdog de 60s não acelera (não derrota o backoff). */
+  function verificarSaude(motivo, acelerar) {
+    if (framed() || document.hidden || navigator.onLine === false) return;
+    if (!user || !geracaoAtual(authGen, authUid)) return;
+    revalidarSessaoComPrazo();
+    var reabriu = false;
+    if (Object.keys(listenRetryPendente).length && (acelerar || !listenRetryTimer)) {
+      dispararRetryListen();
+      reabriu = true;
+    }
+    ["photos", "chat"].forEach(function (col) {
+      if (colParada[col] || listenRetryPendente[col]) return;
+      var base = lastServerSnapAt[col] || listenAbertoEm[col];
+      if (colDead[col] || (base && Date.now() - base > SNAP_STALE_MS)) {
+        if (abrirColecao(col)) reabriu = true;
+      }
+    });
+    if (colDead.extras && !colParada.extras && !listenRetryPendente.extras) {
+      abrirExtras(); reabriu = true;
+    }
+    if (reabriu || acelerar) flush();
+  }
+  function garantirWatchdog() {
+    if (watchdogTimer) return;
+    watchdogTimer = setInterval(function () {
+      if (document.hidden) return; /* só visível */
+      verificarSaude("watchdog", false);
+    }, WATCHDOG_MS);
+  }
+  function garantirEventosSaude() {
+    if (eventosSaude) return;
+    eventosSaude = true;
+    window.addEventListener("online", function () {
+      blockedRetried = false; // v61: reconectou, bloqueados tentam uma vez
+      verificarSaude("online", true);
+    });
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) return;
+      blockedRetried = false; /* v102: voltar ao app retenta bloqueados 1x */
+      verificarSaude("visibilitychange", true);
+    });
+    window.addEventListener("pageshow", function () {
+      blockedRetried = false;
+      verificarSaude("pageshow", true);
+    });
+    window.addEventListener("focus", function () {
+      verificarSaude("focus", true);
+    });
+  }
+  function listen() {
+    /* v57: sem conta autorizada não escuta (evita reabrir listeners
+       depois de sair/trocar quando um getIdToken atrasado chama
+       listen()). v62: idem para geração velha/forjada. */
+    if (!db || !hooks || !geracaoAtual(authGen, authUid)) {
+      unsub.forEach(function (u) { try { u(); } catch (e) {} }); unsub = [];
+      unsubCol = { photos: null, chat: null }; unsubExtra = [];
+      genCol.photos++; genCol.chat++; genCol.extras++;
+      return;
+    }
+    cancelarRetryListen(); /* reabertura completa supera retry pendente */
+    listenGen++;
+    garantirEventosSaude();
+    garantirWatchdog();
+    abrirColecao("photos");
+    abrirColecao("chat");
+    abrirExtras();
+  }
+  /* v106: botão Reconectar do banner. Zera retriedCol, backoff e o
+     teto de permission-denied, reabre tudo e drena a fila. Devolve
+     true se reabriu; false (com status ⚠️) sem sessão autorizada. */
+  function reconectar() {
+    if (framed()) return false;
+    if (!db || !hooks || !geracaoAtual(authGen, authUid)) {
+      status("⚠️ Não consegui reconectar agora: entre com a conta autorizada do casal para sincronizar.", "⚠️ Reconectar");
+      return false;
+    }
+    cancelarRetryListen();
+    retriedCol = {};
+    permissaoTentativas = {};
+    listenRetryTentativas = {};
+    colParada = { photos: false, chat: false, extras: false };
+    blockedRetried = false;
+    status("☁️ Reconectando com a nuvem…", "☁️ Reconectando");
+    revalidarSessaoComPrazo();
+    listen();
+    flush();
+    return true;
   }
   /* v62 (F2-02): revalida a sessão ao voltar para o app / reconectar.
      App PWA aberto por dias só descobria revogação por erro de sync e
@@ -1300,25 +1647,14 @@
       try { await Promise.race([Promise.all([persAuth, pers]), new Promise(function (r) { setTimeout(r, 6000); })]); } catch (e) {}
       handleRedirectReturn();
       tryCompleteEmailLinkOnLoad();
-      window.addEventListener("online", function () {
-        blockedRetried = false; // v61: reconectou, bloqueados tentam uma vez
-        /* v62: reconectar revalida antes de sincronizar — sessão que
-           morreu enquanto estava offline religa o gate aqui. */
-        revalidarSessao().then(function (pode) {
-          if (!pode || !user) return;
-          if (listenDead || Date.now() - lastSnapAt > 5 * 60 * 1000) { retriedCol = {}; listen(); } /* v105: stream congelado sem erro também reabre */
-          flush();
-        });
-      });
-      document.addEventListener("visibilitychange", function () {
-        if (document.hidden) return;
-        blockedRetried = false; /* v102: voltar ao app retenta bloqueados 1x */
-        revalidarSessao().then(function (pode) {
-          if (!pode || !user) return;
-          if (listenDead || Date.now() - lastSnapAt > 5 * 60 * 1000) { retriedCol = {}; listen(); } /* v105: stream congelado sem erro também reabre */
-          flush();
-        });
-      });
+      /* v106: online/visibilitychange/pageshow/focus + watchdog de
+         60s num lugar só (verificarSaude): revalida a sessão com
+         prazo de 8s em paralelo (revogada religa o gate, v62),
+         dispara retry pendente e reabre a coleção morta ou sem
+         snapshot do servidor há 3 min — antes era listenDead ou
+         5 min sem snapshot qualquer, só nestes dois eventos. */
+      garantirEventosSaude();
+      garantirWatchdog();
     } catch (e) {
       /* v57: abriu sem internet e o SDK não carregou? tenta de novo ao reconectar
          (antes ficava sem sync até recarregar a página). */
@@ -1607,8 +1943,15 @@
     emailLink: emailLink, clearOldSession: clearOldSession,
     loadOlderChat: loadOlderChat, chatHasMore: function () { return chatHasMore; },
     /* v61: app.js chama loadOlderPhotos() ao rolar o feed até o fim
-       (e pode usar photosHasMore() para mostrar/esconder "carregar mais") */
+       (e pode usar photosHasMore() para mostrar/esconder "carregar mais").
+       v106: resolve "pagina"|"fim"|"sem-cursor"|"erro" (não boolean). */
     loadOlderPhotos: loadOlderPhotos, photosHasMore: function () { return photosHasMore; },
+    /* v106: botão Reconectar do banner (zera retriedCol/backoff/teto
+       de permissão, listen()+flush(), devolve boolean) e a última
+       sincronização com o servidor em ms (0 = nenhuma nesta sessão),
+       para o banner mostrar "sincronizado às HH:MM" sem chute. */
+    reconectar: reconectar,
+    ultimaSincronizacaoServidor: ultimaSyncServidorMs,
     /* v62 (F2-09): e-mail/token só da sessão autorizada corrente —
        conta de fora mantida em sessão não vaza e-mail nem token. */
     userEmail: function () {
