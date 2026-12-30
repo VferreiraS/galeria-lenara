@@ -3961,3 +3961,13 @@ html{scroll-behavior:auto!important}
 html.fx49-compact .bottom-nav,
 html.fx49-compact .topbar .brand-logo,
 html.fx49-compact .topbar .top-actions{transform:none!important}
+
+/* v103: girassóis do Vitor na entrada — recorte sobre preto AMOLED,
+   sem corte do vaso e sem animação (robusto e clean). */
+body.locked .auth-gate .gate-frame{aspect-ratio:4/3;background:#000}
+body.locked .auth-gate .auth-gate-art{object-fit:contain;background:#000}
+body.locked .auth-gate[data-gate-style="cheia"] .gate-frame{background:#000}
+body.locked .auth-gate[data-gate-style="cheia"] .auth-gate-art{object-fit:contain;object-position:center 6%;filter:none}
+html[data-theme="dark"] body.locked .auth-gate[data-gate-style="cheia"] .auth-gate-art{filter:none}
+html[data-theme="dark"] body.locked .auth-gate[data-gate-style="cheia"] .gate-frame::after{background:linear-gradient(180deg,rgba(0,0,0,0) 0%,rgba(0,0,0,0) 42%,rgba(0,0,0,.88) 74%,#000 100%)}
+@media (max-height:760px){body.locked .auth-gate .gate-frame{aspect-ratio:16/10}body.locked .auth-gate[data-gate-style="cheia"] .gate-frame{aspect-ratio:auto}}
