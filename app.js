@@ -4556,12 +4556,17 @@ function onAuth(email, ok) {
 /* v61: ao rolar o feed até perto do fim, pede fotos mais antigas
    (contrato frente 1: GaleriaSync.loadOlderPhotos() → Promise<boolean>,
    false = acabou ou erro; sem a função, nada acontece). */
-let olderPhotosBusy = false, olderPhotosWaitUntil = 0;
+let olderPhotosBusy = false, olderPhotosWaitUntil = 0, olderPhotosAuto = 0; /* v105 */
 async function maybeLoadOlderPhotos() {
   if (!authorized || !gateEntered || view !== "home" || olderPhotosBusy || Date.now() < olderPhotosWaitUntil) return;
   if (!window.GaleriaSync || typeof GaleriaSync.loadOlderPhotos !== "function") return;
   const altura = document.documentElement.scrollHeight;
-  if (window.innerHeight + (window.scrollY || 0) < altura - 1200) return;
+  /* v105: feed com poucas publicações visíveis (janela entupida de
+     poesia/curtida/comentário) pagina sozinho, sem esperar rolagem
+     até o fim — teto de tentativas por sessão evita laço. */
+  const poucasVisiveis = timelineItems().length < 20 && olderPhotosAuto < 6;
+  if (!poucasVisiveis && window.innerHeight + (window.scrollY || 0) < altura - 1200) return;
+  if (poucasVisiveis) olderPhotosAuto++;
   olderPhotosBusy = true;
   const antes = items.length;
   try {
@@ -7313,7 +7318,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=104",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=105",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

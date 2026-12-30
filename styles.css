@@ -1852,9 +1852,9 @@ body{overscroll-behavior-y:none}
 .dynamic-island{backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .auth-card{backdrop-filter:blur(12px) saturate(150%);-webkit-backdrop-filter:blur(12px) saturate(150%)}
 .post-card{content-visibility:auto;contain-intrinsic-size:auto 640px}
-.showcase{height:340vh}
+.showcase{height:100vh} /* v105: vitrine estática sem animação não pode segurar 3,4 telas antes do feed */
 .showcase-stage{height:100vh}
-@supports (height:100svh){.showcase{height:340svh}.showcase-stage{height:100svh}}
+@supports (height:100svh){.showcase{height:100svh}.showcase-stage{height:100svh}}
 .showcase:not(.sc-live) *{animation-play-state:paused!important}
 .sky-art,.auth-gate-art,.hero-art img{will-change:auto}
 .topbar,.bottom-nav,.sheet,.chat-head,.chat-form{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}

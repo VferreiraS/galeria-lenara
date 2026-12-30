@@ -127,14 +127,14 @@
     });
   }
   /* v61: contrato com a frente do HTML/SW — SDK compat 10.12.2 vendor
-     local em ../vendor/ primeiro (mesmo ?v=104 do precache), CDN gstatic
+     local em ../vendor/ primeiro (mesmo ?v=105 do precache), CDN gstatic
      só como reserva se o arquivo local faltar/falhar. ATENÇÃO: se a CSP
      da página não listar www.gstatic.com em script-src, o navegador
      bloqueia a reserva CDN e só o vendor funciona (ver relatório). */
   async function loadSdkPart(file, pronto) {
     if (pronto()) return;
     try {
-      await loadScript("../vendor/" + file + "?v=104");
+      await loadScript("../vendor/" + file + "?v=105");
       if (pronto()) return;
       throw { code: "local/sdk-missing" };
     } catch (eVendor) {
@@ -918,6 +918,7 @@
     if (esperas.length) agendarRetry(Math.min.apply(null, esperas));
   }
   var chatCursor = null, chatHasMore = true, chatLoadingOlder = false;
+  var lastSnapAt = 0; /* v105 watchdog: último snapshot recebido */
   /* v61: photos também paginado (antes listener sem limit lia a coleção
      inteira a cada abertura — cota do Spark). Janela inicial de 300, bem
      maior que a do chat (100), porque feed/comentários/reações/stories/
@@ -990,8 +991,18 @@
     var gen = authGen, uid = authUid;
     photosLoadingOlder = true;
     try {
-      var snap = await db.collection("photos").orderBy("createdAt", "desc")
-        .startAfter(photosCursor).limit(PHOTOS_PAGE).get();
+      /* v105: parede de poesias — as 365 pré-publicadas têm o mesmo
+         createdAt (18/12) e, com a janela de 100 da v100, entopem a
+         paginação: páginas inteiras invisíveis no feed escondiam as
+         publicações anteriores. Cursor em poesia pula o bloco inteiro
+         pelo valor de createdAt (startAfter por valor), direto para
+         os itens reais mais antigos, sem baixar as 365. */
+      var cursorPoesia = /^poesia-\d{4}-\d{2}-\d{2}$/.test(photosCursor.id || "");
+      var qOlder = db.collection("photos").orderBy("createdAt", "desc");
+      qOlder = cursorPoesia
+        ? qOlder.startAfter(photosCursor.data().createdAt || 0)
+        : qOlder.startAfter(photosCursor);
+      var snap = await qOlder.limit(PHOTOS_PAGE).get();
       if (!geracaoAtual(gen, uid)) return false;
       if (snap.docs.length) photosCursor = snap.docs[snap.docs.length - 1];
       photosHasMore = snap.docs.length === PHOTOS_PAGE;
@@ -1028,6 +1039,7 @@
         /* v62: snapshot atrasado de listener/sessão anterior não
            renderiza, não move cursor e não diz "sincronizado". */
         if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
+        lastSnapAt = Date.now(); /* v105 watchdog */
         retriedCol[col] = false;
         if (col === "chat" && snap.docs.length) {
           var last = snap.docs[snap.docs.length - 1];
@@ -1294,7 +1306,7 @@
            morreu enquanto estava offline religa o gate aqui. */
         revalidarSessao().then(function (pode) {
           if (!pode || !user) return;
-          if (listenDead) { retriedCol = {}; listen(); }
+          if (listenDead || Date.now() - lastSnapAt > 5 * 60 * 1000) { retriedCol = {}; listen(); } /* v105: stream congelado sem erro também reabre */
           flush();
         });
       });
@@ -1303,7 +1315,7 @@
         blockedRetried = false; /* v102: voltar ao app retenta bloqueados 1x */
         revalidarSessao().then(function (pode) {
           if (!pode || !user) return;
-          if (listenDead) { retriedCol = {}; listen(); }
+          if (listenDead || Date.now() - lastSnapAt > 5 * 60 * 1000) { retriedCol = {}; listen(); } /* v105: stream congelado sem erro também reabre */
           flush();
         });
       });
