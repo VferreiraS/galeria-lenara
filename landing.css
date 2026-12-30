@@ -6,7 +6,6 @@
   --radius:20px;
 }
 *{box-sizing:border-box}
-html{scroll-behavior:smooth}
 body{
   margin:0; background:var(--noite); color:var(--creme);
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
@@ -23,11 +22,7 @@ a{color:var(--petala)}
   background:radial-gradient(120% 90% at 50% 0%, #2e5aa8 0%, #14264c 55%, #0b1730 100%)}
 .sky-art{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:.34}
 .spirals{position:absolute; inset:0; width:100%; height:100%}
-.spiral{stroke-width:10; opacity:.35; transform-origin:center;
-  animation:spin 90s linear infinite}
-.spiral.s2{animation-duration:130s; animation-direction:reverse}
-.spiral.s3{animation-duration:70s}
-@keyframes spin{to{transform:rotate(360deg)}}
+.spiral{stroke-width:10; opacity:.35}
 
 /* Barra fina translúcida */
 .nav{
@@ -47,10 +42,8 @@ a{color:var(--petala)}
 
 /* Botões */
 .btn{display:inline-flex; align-items:center; justify-content:center; min-height:48px;
-  padding:12px 28px; border-radius:999px; font-weight:700; text-decoration:none;
-  transition:transform .35s ease, background .35s ease}
+  padding:12px 28px; border-radius:999px; font-weight:700; text-decoration:none}
 .btn-primary{background:linear-gradient(180deg,var(--petala),var(--sol)); color:var(--ink)}
-.btn-primary:hover{transform:translateY(-2px)}
 .btn-ghost{border:1px solid var(--line); color:var(--creme); background:rgba(255,248,230,.06)}
 .btn-small{min-height:36px; padding:7px 16px; font-size:14px;
   background:linear-gradient(180deg,var(--petala),var(--sol)); color:var(--ink); margin-left:auto}
@@ -73,8 +66,7 @@ h2{font-size:clamp(38px,7.5vw,84px)}
 .hero-cta{display:flex; gap:14px; justify-content:center; flex-wrap:wrap; margin-top:34px}
 .hero-art{margin:56px auto 0; max-width:860px}
 .hero-art img{width:100%; border-radius:28px; border:1px solid var(--line);
-  box-shadow:0 40px 90px rgba(0,0,0,.5); animation:heroZoom 2.4s ease both}
-@keyframes heroZoom{from{transform:scale(.96)}to{transform:scale(1)}}
+  box-shadow:0 40px 90px rgba(0,0,0,.5)}
 .hero-art figcaption{margin-top:14px; color:var(--muted); font-size:14px}
 
 .tile h3,.steps h3{margin:10px 0 8px; font-size:24px; letter-spacing:-.02em}
@@ -86,7 +78,7 @@ h2{font-size:clamp(38px,7.5vw,84px)}
 .demo-pills{display:flex; gap:10px; justify-content:center; margin:36px 0 30px; flex-wrap:wrap}
 .pill{min-height:44px; padding:10px 24px; border-radius:999px; cursor:pointer;
   border:1px solid var(--line); background:rgba(255,248,230,.06); color:var(--creme);
-  font:inherit; font-weight:700; transition:background .35s ease,color .35s ease}
+  font:inherit; font-weight:700}
 .pill[aria-pressed="true"]{background:linear-gradient(180deg,var(--petala),var(--sol)); color:var(--ink); border-color:transparent}
 .phone{position:relative; width:min(380px,92vw); margin:0 auto; text-align:left;
   background:#0e1e40; border:1px solid var(--line); border-radius:44px; padding:16px 16px 12px;
@@ -98,8 +90,7 @@ h2{font-size:clamp(38px,7.5vw,84px)}
 .phone-head small{display:block; color:var(--muted); font-size:11px}
 .phone-seal{margin-left:auto; font-size:10px; font-weight:700; color:var(--ink);
   background:var(--petala); border-radius:999px; padding:4px 8px; white-space:nowrap}
-.phone-screen{padding:16px 2px 8px; min-height:430px; animation:fade .7s ease both}
-@keyframes fade{from{opacity:0}to{opacity:1}}
+.phone-screen{padding:16px 2px 8px; min-height:430px}
 .mock-stories{display:flex; gap:14px; margin-bottom:16px}
 .ring{width:58px; height:58px; border-radius:50%; padding:3px; flex:none;
   background:conic-gradient(var(--sol),var(--petala),var(--ceu),var(--sol))}
@@ -159,11 +150,8 @@ h2{font-size:clamp(38px,7.5vw,84px)}
 .foot nav a{color:var(--muted); text-decoration:none; padding:10px 2px}
 .foot nav a:hover{color:var(--creme)}
 
-/* Entrada suave — conteúdo visível mesmo sem JS */
-.reveal{opacity:1; transform:none}
-.js .reveal{opacity:0; transform:translateY(26px);
-  transition:opacity .7s ease, transform .7s ease}
-.js .reveal.in{opacity:1; transform:none}
+/* v101: layout estático — conteúdo sempre visível, sem reveal/parallax */
+.reveal,.parallax{opacity:1; transform:none}
 
 @media (max-width:820px){
   .nav-links{display:none}
@@ -180,41 +168,11 @@ h2{font-size:clamp(38px,7.5vw,84px)}
   .btn-small{width:auto}
   .hero-cta{flex-direction:column}
 }
-@media (prefers-reduced-motion:reduce){
-  html{scroll-behavior:auto}
-  .spiral,.hero-art img,.phone-screen{animation:none}
-  .js .reveal{opacity:1; transform:none; transition:none}
-  .btn{transition:none}
-}
-
-/* Animação premium (Claude CEO): só transform/opacity */
-.sky-glow{position:absolute;inset:-35%;pointer-events:none;will-change:transform;
+/* v101: halo Van Gogh estático (sem rotação/parallax) */
+.sky-glow{position:absolute;inset:-35%;pointer-events:none;
  background:radial-gradient(38% 30% at 22% 28%,rgba(245,185,33,.34),transparent 70%),
  radial-gradient(42% 34% at 78% 22%,rgba(127,178,229,.36),transparent 72%),
- radial-gradient(30% 26% at 58% 72%,rgba(245,185,33,.16),transparent 70%);
- animation:skySpin 60s linear infinite}
-@keyframes skySpin{to{transform:rotate(360deg)}}
-body.paused .sky-glow,body.paused .spiral{animation-play-state:paused}
-.spiral{stroke-dasharray:1200;stroke-dashoffset:1200;animation:drawSpiral 1.2s ease forwards,spin 90s linear 1.2s infinite}
-.spiral.s2{animation:drawSpiral 1.2s ease .15s forwards,spinRev 130s linear 1.35s infinite}
-.spiral.s3{animation:drawSpiral 1.2s ease .3s forwards,spin 70s linear 1.5s infinite}
-@keyframes drawSpiral{to{stroke-dashoffset:0}}
-@keyframes spinRev{to{transform:rotate(-360deg)}}
-.hero-art img{animation:heroIn .8s ease both}
-@keyframes heroIn{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
-.js .reveal{transform:translateY(16px);transition:opacity .6s ease,transform .6s ease;transition-delay:var(--d,0ms)}
-.parallax{will-change:transform}
-@media (prefers-reduced-motion:reduce){
- .sky-glow,.spiral,.hero-art img{animation:none!important}
- .spiral{stroke-dashoffset:0}
- .js .reveal{opacity:1;transform:none;transition:none}
-}
-
-/* Movimento reduzido (pedido do usuário) */
-@media (prefers-reduced-motion: reduce){
-  *{animation:none!important;transition:none!important}
-  .reveal{opacity:1!important;transform:none!important}
-}
+ radial-gradient(30% 26% at 58% 72%,rgba(245,185,33,.16),transparent 70%)}
 
 @media (hover:none) and (pointer:coarse){.nav{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}
 

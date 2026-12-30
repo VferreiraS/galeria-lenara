@@ -129,7 +129,7 @@ function springKeyframes(fromY, fromScale, fromOpacity) {
 }
 let vtAtiva = null;
 function transicao(update, tipo) {
-  const reduzido = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduzido = true; /* v101 sem animações: troca de tela instantânea, sem View Transition */
   if (reduzido || document.hidden || !document.startViewTransition) { update(); return Promise.resolve(); }
   try { if (vtAtiva) vtAtiva.skipTransition(); } catch (e) {}
   document.documentElement.dataset.vt = tipo || "view";
@@ -857,7 +857,6 @@ async function toggleBoxVideo(box, p) {
     if (vidIO) vidIO.observe(box);
     st.hidden = true; st.textContent = "";
     pausarVideos(v); videoAtual = v;
-    const amb = $("ambAudio"); if (amb && !amb.paused) amb.pause();
     await v.play().catch(() => { v.muted = true; return v.play().catch(() => {}); });
   } catch (e) {
     st.hidden = false; st.textContent = "⚠️ " + mensagemErroVideo(e) + " Toque para tentar de novo.";
@@ -1049,10 +1048,8 @@ function likeBurstEl() {
   return burst;
 }
 function showLikeBurst(burst) {
-  if (!burst) return;
-  burst.classList.remove("show"); void burst.offsetWidth; burst.classList.add("show");
-  clearTimeout(burst._likeTimer);
-  burst._likeTimer = setTimeout(() => burst.classList.remove("show"), 750);
+  /* v101 sem animações: sem coração animado; o duplo toque só curte */
+  if (burst) { burst.classList.remove("show"); clearTimeout(burst._likeTimer); }
 }
 function doubleTapLike(post, burst) {
   if (!post) return;
@@ -1889,22 +1886,12 @@ function aplicarFotoBoasVindas() {
   const a = $("showcaseBgA"), b = $("showcaseBgB"), credito = $("showcaseCredit");
   if (!a || !showcaseFotos.length) return;
   const scEl = $("showcase"); if (scEl && scEl.hidden) return; /* v100: escondido não decodifica foto cheia */
-  const foto = showcaseFotos[showcaseFotoIdx % showcaseFotos.length];
+  const foto = showcaseFotos[0]; /* v101 sem animações: 1ª foto fixa, sem rodízio/crossfade */
   const src = mediaSrc(foto);
-  const frente = showcaseFotoIdx % 2 === 0 ? a : b;
-  const tras = frente === a ? b : a;
-  if (frente && frente.getAttribute("src") !== src) frente.src = src;
-  if (frente) { frente.style.opacity = "1"; frente.alt = "Foto postada por " + foto.author + " na galeria de vocês"; }
-  if (tras) tras.style.opacity = "0";
-  /* v100 crash iPhone: solta o bitmap do buffer de trás após o fade
-     (1,2s) — nunca 2 fotos cheias decodificadas ao mesmo tempo. */
-  clearTimeout(showcaseClearTimer);
-  if (tras && tras !== frente) {
-    const alvo = tras;
-    showcaseClearTimer = setTimeout(() => {
-      if (alvo.style.opacity === "0") alvo.removeAttribute("src");
-    }, 1300);
-  }
+  if (a.getAttribute("src") !== src) a.src = src;
+  a.style.opacity = "1"; a.alt = "Foto postada por " + foto.author + " na galeria de vocês";
+  if (b) { b.style.opacity = "0"; b.removeAttribute("src"); } /* nunca 2 fotos cheias decodificadas */
+  clearTimeout(showcaseClearTimer); showcaseClearTimer = null;
   /* v64: a foto aparece UMA vez, cheia e nítida como fundo (mediaSrc,
      nunca a miniatura ampliada). Sem círculo duplicando a mesma foto
      (parecia erro e cortava o "LENARA"); a flor some neste modo via
@@ -1919,18 +1906,8 @@ function renderShowcaseFotos() {
   const chave = showcaseFotos.map((i) => i.id).join(",");
   if (!showcaseFotos.length) { clearInterval(showcaseTimer); showcaseTimer = null; return; }
   if (chave !== showcaseChave) { showcaseChave = chave; showcaseFotoIdx = 0; aplicarFotoBoasVindas(); }
-  if (!showcaseTimer && showcaseFotos.length > 1 &&
-      !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    showcaseTimer = setInterval(() => {
-      if (!authorized || !gateEntered || document.hidden || view !== "home") return;
-      const sc = document.getElementById("showcase");
-      if (!sc || sc.hidden) return;
-      const r = sc.getBoundingClientRect();
-      if (r.bottom < 0 || r.top > window.innerHeight) return; /* v100: fora da tela, não troca/decodifica */
-      showcaseFotoIdx++;
-      aplicarFotoBoasVindas();
-    }, 4000);
-  }
+  /* v101 sem animações: sem timer de troca de foto do showcase */
+  clearInterval(showcaseTimer); showcaseTimer = null;
 }
 function limparShowcaseFotos() {
   clearInterval(showcaseTimer); showcaseTimer = null;
@@ -2044,8 +2021,7 @@ function renderNow() {
   const idx = feedIndex(), keep = new Set();
   const existing = new Map([...gallery.children].map((el) => [el.dataset.key, el]));
   const flipFirst = new Map(), flipReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let flipOk = !flipReduced && !document.hidden && mode === "feed" && existing.size > 0 &&
-    !gallery.contains(document.activeElement);
+  let flipOk = false; /* v101 sem animações: sem FLIP/spring na entrada dos cards */
   if (flipOk) [...gallery.children].slice(0, 10).forEach((el) => flipFirst.set(el.dataset.key, el.offsetTop));
   /* Âncora de rolagem manual (Safari/iOS não tem overflow-anchor):
      o card visível no topo fica parado mesmo se algo acima mudar. */
@@ -3746,9 +3722,7 @@ function renderReplyPreview() {
 function scrollToChatMessage(id) {
   const el = [...$("chatMessages").querySelectorAll(".chat-msg")].find((e) => e.dataset.id === id);
   if (!el) { snackbar("Mensagem original não está mais aqui 🌻"); return; }
-  el.scrollIntoView({ behavior: "smooth", block: "center" });
-  el.classList.add("flash");
-  setTimeout(() => el.classList.remove("flash"), 1400);
+  el.scrollIntoView({ behavior: "auto", block: "center" }); /* v101: sem rolagem suave nem flash */
 }
 /* Player de voz único fora do DOM: renderChat reconstrói as bolhas a cada
    sync e um <audio> dentro da bolha morreria no meio da reprodução. */
@@ -3818,7 +3792,6 @@ voice.addEventListener("error", () => { if (voice.src) { voiceId = null; paintVo
 function toggleVoice(m) {
   if (voiceId === m.id && !voice.paused) { voice.pause(); return; }
   if (voiceId !== m.id) { setVoiceSrc(m.dataUrl); voiceId = m.id; voiceDurMs = m.durationMs || 0; }
-  const amb = $("ambAudio"); if (amb && !amb.paused) amb.pause();
   voice.play().catch(() => snackbar("Não consegui tocar este áudio neste aparelho."));
   paintVoice();
 }
@@ -4237,7 +4210,6 @@ function openChatVideo(m) {
     photoImg.hidden = true; photoImg.removeAttribute("src");
     v.hidden = false; v.src = videoSrc(it);
     $("chatPhotoCaption").textContent = m.text || "";
-    const amb = $("ambAudio"); if (amb && !amb.paused) amb.pause();
     v.play().catch(() => { /* toca pelo controle nativo */ });
   }).catch((e) => {
     if (token !== chatVideoToken) return;
@@ -4303,7 +4275,6 @@ async function startRecording() {
   recStarting = false;
   /* Fechou o chat ou cancelou enquanto o iOS pedia permissão: solta o mic. */
   if (token !== recToken || $("chatPanel").hidden) { stream.getTracks().forEach((t) => t.stop()); return; }
-  const amb = $("ambAudio"); if (amb && !amb.paused) amb.pause();
   if (!voice.paused) voice.pause();
   const mimes = ["audio/mp4;codecs=mp4a.40.2","audio/mp4","audio/aac","audio/webm;codecs=opus","audio/webm","audio/ogg;codecs=opus",""];
   const mime = mimes.find((m) => !m || (window.MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m))) || "";
@@ -4833,7 +4804,7 @@ function renderNotif() {
         const targetId = (n.type === "like" || n.type === "comment") ? n.targetId : n.id;
         const target = items.find((i) => i.id === targetId);
         if (target && target.type !== "text") openLightbox(target.id);
-        else window.scrollTo({ top: 0, behavior: "smooth" });
+        else window.scrollTo({ top: 0, behavior: "auto" }); /* v101 */
       }
     });
     box.appendChild(row);
@@ -6144,8 +6115,7 @@ function aplicarGateEstilo(estilo, anunciar) {
 function gateLiquidTransicao(mutacao) {
   const gate = $("authGate");
   const painel = $("gateLiquid");
-  const reduzido = window.matchMedia &&
-    matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduzido = true; /* v101 sem animações: visual do gate troca na hora, sem líquido */
   if (!gate || !painel || reduzido || document.hidden) {
     if (mutacao) mutacao();
     return Promise.resolve(false);
@@ -6229,7 +6199,7 @@ function bindGateExtras(emailInput, emailLinkBtn) {
     if (!planB || !toggle) return;
     planB.hidden = !open;
     toggle.setAttribute("aria-expanded", String(!!open));
-    if (open) { try { planB.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) {} }
+    if (open) { try { planB.scrollIntoView({ block: "nearest", behavior: "auto" }); } catch (e) {} }
     if (open && focar && emailInput) emailInput.focus();
   };
   const rotuloEmail = () => {
@@ -6445,7 +6415,6 @@ function setupPullRefresh() {
       if (!pulling) { pulling = true; box.classList.add("pulling"); }
       const shown = Math.min(96, dist * 0.55);
       box.style.transform = "translate(-50%," + shown + "px)";
-      flower.style.transform = "rotate(" + (dist * 2.2) + "deg) scale(" + Math.min(1.25, 0.8 + dist / 220) + ")";
       const ready = dist >= THRESHOLD;
       if (ready !== lastReady) {
         lastReady = ready;
@@ -6541,14 +6510,14 @@ function setupPullRefresh() {
   /* sem perfil/login autorizado, a tela de entrada obrigatória fica */
 })();
 
-/* v25: Ilha Dinâmica simulada + som ambiente + Início atualiza */
+/* v25: Ilha Dinâmica simulada + Início atualiza (v101: sem som ambiente) */
 let islandTimer=null;
 function island(icon,text,ms){
   const el=$("dynamicIsland"); if(!el) return;
   $("islandIcon").textContent=icon; $("islandText").textContent=text;
-  el.hidden=false; requestAnimationFrame(()=>el.classList.add("show")); vibrate(12);
+  el.hidden=false; el.classList.add("show"); vibrate(12); /* v101: sem deslizar */
   clearTimeout(islandTimer);
-  islandTimer=setTimeout(()=>{el.classList.remove("show"); setTimeout(()=>el.hidden=true,350);},ms||3400);
+  islandTimer=setTimeout(()=>{el.classList.remove("show"); el.hidden=true;},ms||3400);
 }
 const _syncStatus=syncStatus;
 syncStatus=function(text,seal){ _syncStatus(text,seal);
@@ -6558,67 +6527,11 @@ syncStatus=function(text,seal){ _syncStatus(text,seal);
 };
 const _snackbar=snackbar;
 snackbar=function(msg,ms){ _snackbar(msg,ms); /* v97: toast é o aviso único; ilha não duplica a mesma mensagem */ };
-/* Som ambiente v31: faixas completas de bibliotecas públicas (CC BY), streaming, sem Spotify.
-   Licenças verificadas faixa a faixa: Matthew C. Wright e Purrple Cat CC BY 4.0 (Internet Archive),
-   Jason Shaw CC BY 3.0 US (Free Music Archive/Wikimedia Commons). Créditos visíveis no player. */
-const AMBIENT_TRACKS=[
- {t:"This Here House",a:"Matthew C. Wright",src:"https://archive.org/download/matthew-c-wright-1234-this-here-house/This%20Here%20House.mp3",fonte:"https://archive.org/details/matthew-c-wright-1234-this-here-house",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
- {t:"Brain Fog",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Brain%20Fog.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
- {t:"Apple Picking",a:"Matthew C. Wright",src:"https://archive.org/download/matthew-c-wright-1537-apple-picking/Apple%20Picking.mp3",fonte:"https://archive.org/details/matthew-c-wright-1537-apple-picking",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
- {t:"Entering The Dream World",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Entering%20The%20Dream%20World.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
- {t:"Solo Acoustic Guitar",a:"Jason Shaw",src:"https://files.freemusicarchive.org/storage-freemusicarchive-org/music/ccCommunity/Jason_Shaw/Audionautix_Acoustic/Jason_Shaw_-_SOLO_ACOUSTIC_GUITAR.mp3",fonte:"https://commons.wikimedia.org/wiki/File:Jason_Shaw_-_SOLO_ACOUSTIC_GUITAR.mp3",lic:"CC BY 3.0 US",licUrl:"https://creativecommons.org/licenses/by/3.0/us/"},
- {t:"Flickering Light In The Dark",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Flickering%20Light%20In%20The%20Dark.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
- {t:"Ber Months",a:"Matthew C. Wright",src:"https://archive.org/download/matthew-c-wright-1538-ber-months/Ber%20Months.mp3",fonte:"https://archive.org/details/matthew-c-wright-1538-ber-months",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
- {t:"Box Of Kittens",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Box%20Of%20Kittens.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
- {t:"Stale Cookies Still Taste Pretty Good",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Stale%20Cookies%20Still%20Taste%20Pretty%20Good.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
- {t:"Questioning The Universe",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Questioning%20The%20Universe.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
- {t:"Sometimes I Feel Like I'm Stuck In Limbo",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Sometimes%20I%20Feel%20Like%20I%27m%20Stuck%20In%20Limbo.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"}
-];
-let ambIdx=0,ambStarted=false;
-try{ ambIdx=Math.min(AMBIENT_TRACKS.length-1,Math.max(0,parseInt(localStorage.getItem("galeria-amb-idx")||"0",10)||0)); }catch(e){}
-function ambEl(id){ return document.getElementById(id); }
-function ambLoad(i,autoplay){
-  ambIdx=(i+AMBIENT_TRACKS.length)%AMBIENT_TRACKS.length;
-  const tr=AMBIENT_TRACKS[ambIdx],au=ambEl("ambAudio"); if(!au) return;
-  ambEl("ambTitle").textContent=tr.t; ambEl("ambArtist").textContent=tr.a+" · "+tr.lic;
-  if(au.dataset.src!==tr.src){ au.src=tr.src; au.dataset.src=tr.src; }
-  try{localStorage.setItem("galeria-amb-idx",String(ambIdx));}catch(e){}
-  if("mediaSession" in navigator){ try{navigator.mediaSession.metadata=new MediaMetadata({title:tr.t,artist:tr.a,album:"V&L · Som ambiente"});}catch(e){} }
-  if(autoplay) au.play().catch(()=>island("🎵","Toque ▶ para ouvir"));
-}
-function ambToggle(){
-  const au=ambEl("ambAudio"); if(!au) return;
-  /* Sem barra na tela: só o botão 🎵 toca/pausa. */
-  if(au.paused){ ambStarted=true; ambLoad(ambIdx,true); island("🎵","Som ambiente ligado"); }
-  else { au.pause(); island("🔇","Som ambiente pausado"); }
-}
-document.addEventListener("DOMContentLoaded",()=>{
-  const b=$("soundBtn"); if(b) b.addEventListener("click",ambToggle);
-  const au=ambEl("ambAudio"); if(!au) return;
-  try{ au.volume=(parseInt(localStorage.getItem("galeria-amb-vol")||"70",10)||70)/100; ambEl("ambVolume").value=au.volume*100; }catch(e){}
-  ambEl("ambCredits").innerHTML=AMBIENT_TRACKS.map(tr=>`<p>“${tr.t}” — ${tr.a} · <a href="${tr.fonte}" target="_blank" rel="noopener noreferrer">fonte</a> · <a href="${tr.licUrl}" target="_blank" rel="noopener">${tr.lic}</a></p>`).join("")+"<p>Músicas completas em streaming das bibliotecas públicas Internet Archive e Free Music Archive. Sem Spotify.</p>";
-  ambLoad(ambIdx,false);
-  ambEl("ambPlay").addEventListener("click",()=>{ ambStarted=true; if(au.paused) au.play().catch(()=>island("🎵","Toque ▶ para ouvir")); else au.pause(); });
-  ambEl("ambNext").addEventListener("click",()=>ambLoad(ambIdx+1,true));
-  ambEl("ambPrev").addEventListener("click",()=>ambLoad(ambIdx-1,true));
-  au.addEventListener("play",()=>{ ambEl("ambPlay").textContent="⏸"; const sb=$("soundBtn"); if(sb){sb.textContent="🎶";sb.setAttribute("aria-pressed","true");} });
-  au.addEventListener("pause",()=>{ ambEl("ambPlay").textContent="▶️"; const sb=$("soundBtn"); if(sb){sb.textContent="🎵";sb.setAttribute("aria-pressed","false");} });
-  au.addEventListener("ended",()=>ambLoad(ambIdx+1,true));
-  let ambErrs=0; au.addEventListener("error",()=>{ if(ambStarted && ambErrs<AMBIENT_TRACKS.length){ ambErrs++; ambIdx=(ambIdx+1)%AMBIENT_TRACKS.length; ambLoad(ambIdx,true); } else island("🎵","Sem conexão para a música"); }); au.addEventListener("playing",()=>{ambErrs=0;});
-  au.addEventListener("timeupdate",()=>{ if(au.duration) ambEl("ambSeek").value=(au.currentTime/au.duration)*100; });
-  ambEl("ambSeek").addEventListener("input",e=>{ if(au.duration) au.currentTime=(e.target.value/100)*au.duration; });
-  ambEl("ambVolume").addEventListener("input",e=>{ au.volume=e.target.value/100; try{localStorage.setItem("galeria-amb-vol",e.target.value);}catch(err){} });
-  if("mediaSession" in navigator){ try{
-    navigator.mediaSession.setActionHandler("play",()=>au.play());
-    navigator.mediaSession.setActionHandler("pause",()=>au.pause());
-    navigator.mediaSession.setActionHandler("nexttrack",()=>ambLoad(ambIdx+1,true));
-    navigator.mediaSession.setActionHandler("previoustrack",()=>ambLoad(ambIdx-1,true));
-  }catch(e){} }
-});
+/* v101: sem animações, sem música/som ambiente — só chat e ligação. */
 /* Início: volta ao topo e atualiza */
 const _tabHome=$("tabHome");
 if(_tabHome) _tabHome.addEventListener("click",async()=>{
-  window.scrollTo({top:0,behavior:"smooth"});
+  window.scrollTo({top:0,behavior:"auto"}); /* v101 */
   island("🔄","Atualizando…",1800);
   try{ items=await idbAll(); purgeExpiredStories(); render(); renderChat();
     if(window.GaleriaSync) GaleriaSync.flush();
@@ -6747,11 +6660,6 @@ function renderIgProfile(who, mine) {
     spotBtn.textContent = "🎧";
     spotBtn.setAttribute("aria-label", titulo ? "Nossa música no Spotify: " + titulo : "Nossa música no Spotify");
     spotBtn.title = titulo ? "Nossa música: " + titulo : "Nossa música no Spotify";
-  }
-  const musicName = $("igMusicName");
-  if (musicName) {
-    try { const tr = AMBIENT_TRACKS[ambIdx || 0];
-      if (tr) musicName.textContent = tr.t + " · " + tr.a; } catch (e) {}
   }
   const box = $("igHighlights"); if (!box) return;
   box.innerHTML = "";
@@ -7037,9 +6945,7 @@ function cfgAction(action) {
   else if (action === "archived") { closeCfg(); profileWho = profile.role; profileTab = "archived"; setView("profile"); }
   else if (action === "activity") { const el = expand("cfgActivity"); if (!el.hidden) renderActivity(); }
   else if (action === "notif") expand("cfgNotif");
-  else if (action === "sound") { const el = $("cfgSound"); if (el) el.hidden = !el.hidden; }
-  else if (action === "appearance") expand("cfgAppearance");
-  else if (action === "poesia") { closeCfg(); setView("home"); window.scrollTo({ top: 0, behavior: "smooth" }); }
+  else if (action === "poesia") { closeCfg(); setView("home"); window.scrollTo({ top: 0, behavior: "auto" }); }
   else if (action === "importPoesias") { if (profile.role === "Vitor") expand("cfgImportPoesias"); }
   else if (action === "privacy") expand("cfgPrivacy");
   else if (action === "switch") { if (comSync("switchAccount")) GaleriaSync.switchAccount(); }
@@ -7068,7 +6974,6 @@ document.addEventListener("DOMContentLoaded", () => {
   on("cfgPoesiasImportBtn", "click", importarPoesiasArquivo);
   on("cfgAvatarBtn", "click", () => $("avatarInput").click());
   on("igEditBtn", "click", () => { openCfg(); $("cfgEdit").hidden = false; });
-  on("igMusicPill", "click", () => { if (typeof ambToggle === "function") ambToggle(); });
   on("igSpotifyBtn", "click", async () => {
     /* Sem embed (decisão CEO v51): cartão de link. Só aceita open.spotify.com. */
     const who = profileWho || profile.role;
@@ -7129,161 +7034,6 @@ document.addEventListener("DOMContentLoaded", () => {
   on("prefBackupEmail", "change", savePrefs);
 });
 
-/* ---- v44: efeitos premium (parallax, reveal, tilt, glow) ----
-   Isolado em IIFE: nao toca login, sync, chat nem feed.
-   Sem suporte/reduced-motion = app identico ao de antes. */
-(function () {
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const fine = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-  if (reduced) return;
-
-  /* Scroll reveal: observa posts novos via MutationObserver */
-  if ("IntersectionObserver" in window) {
-    const io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (e) {
-        if (e.isIntersecting) { e.target.classList.add("fx-in"); io.unobserve(e.target); }
-      });
-    }, { threshold: 0.08, rootMargin: "0px 0px -6% 0px" });
-    /* v57: le todas as posicoes ANTES de escrever classes (antes era
-       ler/escrever alternado = 1 layout forcado por card a cada render). */
-    const watch = function (root) {
-      const fresh = [];
-      root.querySelectorAll(".post-card,.month-title,.poesia-card,.profile-head")
-        .forEach(function (el) { if (!el.classList.contains("fx-reveal")) fresh.push(el); });
-      if (!fresh.length) return;
-      const limit = window.innerHeight * 0.94;
-      const tops = fresh.map(function (el) { return el.getBoundingClientRect().top; });
-      fresh.forEach(function (el, i) {
-        el.classList.add("fx-reveal");
-        /* Anti-flicker: card ja visivel (re-render de like/sync) entra sem animar */
-        if (tops[i] < limit) el.classList.add("fx-in", "fx-noanim");
-        else io.observe(el);
-      });
-    };
-    watch(document);
-    const gallery = document.getElementById("gallery");
-    if (gallery && "MutationObserver" in window) {
-      /* subtree: contagem de like etc. dispara muito; junta tudo em 1 rAF */
-      let watchQueued = false;
-      new MutationObserver(function () {
-        if (watchQueued) return; watchQueued = true;
-        requestAnimationFrame(function () { watchQueued = false; watch(gallery); });
-      }).observe(gallery, { childList: true, subtree: true });
-    }
-  }
-
-  /* Parallax: capa e ceu deslizam mais devagar que a rolagem */
-  /* v57: no celular (toque) o .sky-art nao tem will-change (v47, memoria
-     de GPU), entao mexer nele a cada frame repinta o fundo de tela cheia.
-     O ceu ja se move pelo .sky-svg (v49, camada propria). So desktop. */
-  const layers = fine ? [
-    { el: document.querySelector(".sky-art"), k: 0.03, max: 18, s: 1.08 }
-  ].filter(function (l) { return l.el; }) : [];
-  if (layers.length) {
-    FxSched.add(function (ev) {
-      /* leituras primeiro (offsetParent), escritas depois: sem thrash */
-      const vis = layers.map(function (l) { return l.el.offsetParent !== null; });
-      layers.forEach(function (l, i) {
-        if (!vis[i]) return;
-        const d = Math.round(Math.max(-l.max, Math.min(l.max, ev.y * l.k)) * 10) / 10;
-        if (l._lastD === d) return; l._lastD = d;
-        l.el.style.transform = "scale(" + l.s + ") translateY(" + d + "px)";
-      });
-    });
-    FxSched.wake();
-  }
-
-  if (!fine) return; /* tilt e glow: so desktop com mouse */
-
-  /* Tilt 3D + spotlight */
-  document.querySelectorAll(".poesia-card,.auth-card").forEach(function (card) {
-    card.addEventListener("pointermove", function (e) {
-      const r = card.getBoundingClientRect();
-      const px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
-      card.classList.add("fx-tilt");
-      card.style.setProperty("--mx", (px * 100) + "%");
-      card.style.setProperty("--my", (py * 100) + "%");
-      card.style.setProperty("--ry", ((px - 0.5) * 6).toFixed(2) + "deg");
-      card.style.setProperty("--rx", ((0.5 - py) * 6).toFixed(2) + "deg");
-    });
-    card.addEventListener("pointerleave", function () {
-      card.classList.remove("fx-tilt");
-      card.style.removeProperty("--rx"); card.style.removeProperty("--ry");
-    });
-  });
-
-  /* Cursor glow com perseguicao suave */
-  const glow = document.createElement("div");
-  glow.className = "cursor-glow"; glow.setAttribute("aria-hidden", "true");
-  document.body.appendChild(glow);
-  let gx = innerWidth / 2, gy = innerHeight / 3, tx = gx, ty = gy, raf = 0;
-  const chase = function () {
-    gx += (tx - gx) * 0.08; gy += (ty - gy) * 0.08;
-    glow.style.transform = "translate3d(" + (gx - 260) + "px," + (gy - 260) + "px,0)";
-    raf = (Math.abs(tx - gx) + Math.abs(ty - gy) > 0.5) ? requestAnimationFrame(chase) : 0;
-  };
-  window.addEventListener("pointermove", function (e) {
-    tx = e.clientX; ty = e.clientY; glow.classList.add("on");
-    if (!raf) raf = requestAnimationFrame(chase);
-  }, { passive: true });
-  document.documentElement.addEventListener("pointerleave", function () {
-    glow.classList.remove("on");
-  });
-})();
-
-/* v45: girassol 3D procedural + count-up do perfil (decorativo, isolado) */
-(function () {
-  try {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const flower = function () {
-      const f = document.createElement("div");
-      f.className = "sunfx-flower"; f.setAttribute("aria-hidden", "true");
-      const inn = document.createElement("div"); inn.className = "sunfx-in";
-      ["l", "r"].forEach(function (s) {
-        const leaf = document.createElement("span");
-        leaf.className = "sunfx-leaf " + s; inn.appendChild(leaf);
-      });
-      [["back", 18, 0], ["front", 14, 12]].forEach(function (cfg) {
-        const layer = document.createElement("div");
-        layer.className = "sunfx-petals " + cfg[0];
-        for (let i = 0; i < cfg[1]; i++) {
-          const p = document.createElement("span");
-          p.className = "sunfx-petal";
-          p.style.setProperty("--a", (cfg[2] + (i * 360) / cfg[1]) + "deg");
-          layer.appendChild(p);
-        }
-        inn.appendChild(layer);
-      });
-      const core = document.createElement("span");
-      core.className = "sunfx-core"; inn.appendChild(core);
-      f.appendChild(inn); return f;
-    };
-    ["#authGate"].forEach(function (sel) {
-      const host = document.querySelector(sel);
-      if (host && !host.querySelector(".sunfx-flower")) host.appendChild(flower());
-    });
-    const pv = document.getElementById("profileView");
-    let lastOpen = 0;
-    if (pv && "MutationObserver" in window) {
-      new MutationObserver(function () {
-        if (pv.hidden || Date.now() - lastOpen < 800) return;
-        lastOpen = Date.now();
-        ["countPosts", "countLikes", "countFavs"].forEach(function (id) {
-          const el = document.getElementById(id); if (!el) return;
-          const target = parseInt(el.textContent, 10) || 0, t0 = performance.now();
-          const tick = function (t) {
-            const k = Math.min(1, (t - t0) / 500);
-            el.textContent = String(Math.round(target * (1 - Math.pow(1 - k, 3))));
-            if (k < 1) requestAnimationFrame(tick); else el.textContent = String(target);
-          };
-          requestAnimationFrame(tick);
-        });
-      }).observe(pv, { attributes: true, attributeFilter: ["hidden"] });
-    }
-  } catch (e) { /* decorativo: nunca quebra o app */ }
-})();
-
-
 /* ===== v46: motor showcase (scrub GSAP-like, sem custo) ===== */
 /* ---- v46: showcase scrub (storytelling tela cheia, estilo Apple/TikTok) ----
    Colar no FIM do app.js. Sem dependencias. Isolado em IIFE + try/catch:
@@ -7304,7 +7054,7 @@ document.addEventListener("DOMContentLoaded", () => {
 (function () {
   "use strict";
   try {
-    var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var reduced = true; /* v101 sem animações: showcase estático no ato 0, Pular segue */
 
     var clamp = function (v, a, b) { return v < a ? a : v > b ? b : v; };
     /* Suaviza as pontas de cada trecho (sensacao GSAP, sem lib) */
@@ -7487,433 +7237,6 @@ document.addEventListener("DOMContentLoaded", () => {
   } catch (e) { /* decorativo: nunca quebra o app */ }
 })();
 
-
-/* ===== v46: parallax forte feed/poesia ===== */
-
-/* ============================================================
-   v46 · Frente 4 — Parallax forte no feed + poesia
-   COLAR NO FIM de app.js (depois das IIFEs v44/v45).
-   Par do feed-fx.css (colar no fim de styles.css).
-
-   O que faz (só transform/opacity, nenhum listener em mídia —
-   clique p/ lightbox, duplo toque p/ like e o scroll-snap
-   horizontal do .carousel-track ficam intactos):
-   1. Parallax interno forte, tipo Apple: .post-media img e
-      .carousel-slide img em scale(1.18) deslizando em Y
-      conforme o centro da mídia atravessa a viewport
-      (máx. 7,5% da altura; a folga do scale é 9%, nunca
-      aparece borda). Post de texto: deslize curto sem scale.
-   2. Entrada em scrub (não reveal binário): card vai de
-      scale(.94)+translateY(40px)+opacity(0) a 1/0/1 conforme
-      sobe pela viewport, com suavização (lerp) no rAF.
-   3. .month-title gigante deslizando na horizontal (±26px)
-      enquanto atravessa a tela. (Hoje nenhum nó .month-title
-      é criado pelo app — só existe no CSS; pronto p/ quando
-      ele entrar no #gallery.)
-   4. Poesia: .poesia-arte img em scale(1.22) com parallax +
-      glow de fundo (::before no CSS) via --fx46-py, e a mesma
-      entrada em scrub do card (ao assentar, o inline é limpo
-      e o tilt 3D da v44 volta a valer no desktop).
-
-   Re-render (like/sync fazem gallery.innerHTML="" e recriam
-   os cards; renderPoesia recria os filhos do #poesiaCard):
-   card já visto NÃO pisca nem reanima — identidade por
-   fingerprint (src da 1ª img + autor + legenda; o post-card
-   não tem data-id) guardada num Set + dataset.fx46Seen no nó,
-   e qualquer card que (re)aparece já dentro da viewport entra
-   assentado. Só a primeiríssima leva anima por tempo
-   (stagger de 80ms), como abertura do feed.
-
-   Performance: 1 rAF compartilhado, que só roda enquanto há
-   item perto da viewport (IntersectionObserver, rootMargin
-   30%) E algo ainda se movendo; posições vêm de cache de
-   layout (offsetTop/offsetHeight, sem getBoundingClientRect
-   no frame — e sem o feedback do próprio transform).
-   prefers-reduced-motion: nem liga; se mudar com o app
-   aberto, desmonta e limpa tudo.
-   ============================================================ */
-(function () {
-  "use strict";
-  try {
-    var mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    var gallery = document.getElementById("gallery");
-    var poesiaEl = document.getElementById("poesiaCard");
-    if (!gallery && !poesiaEl) return;
-
-    var entries = new Map(); /* el -> entry */
-    var active = new Set();  /* entries perto da viewport */
-    var seenKeys = new Set();
-    var io = null, moGallery = null, moPoesia = null;
-    var rafId = 0, lastT = 0, scanQueued = false;
-    var bootDone = false, enabled = false;
-
-    var clamp = function (v, a, b) { return v < a ? a : v > b ? b : v; };
-    var easeOut = function (p) { return 1 - Math.pow(1 - p, 3); };
-
-    /* Posição de layout (sem transform) no documento */
-    function docTop(el) {
-      var y = 0, n = el;
-      while (n) { y += n.offsetTop || 0; n = n.offsetParent; }
-      return y;
-    }
-    function refresh(e) {
-      e.top = docTop(e.el);
-      e.h = e.el.offsetHeight || 0;
-      if (e.host) { e.hostTop = docTop(e.host); e.hostH = e.host.offsetHeight || 0; }
-    }
-
-    /* Identidade estável entre re-renders (post-card não tem data-id).
-       src pode ser dataUrl/blob:/URL: comprimento + cabeça + cauda
-       distingue sem hashear a foto inteira. */
-    function fp(s) {
-      s = s || "";
-      return s.length + ":" + s.slice(0, 48) + ":" + s.slice(-48);
-    }
-    function keyOf(el, kind) {
-      if (kind === "month") return "m:" + el.textContent.trim();
-      if (kind === "poesia") {
-        var h = el.querySelector("h2"), t = el.querySelector(".poesia-texto");
-        return "p:" + (h ? h.textContent : "") + "|" +
-          (t ? t.textContent.slice(0, 60) : "");
-      }
-      var img = el.querySelector(".post-media img, .carousel-slide img");
-      var who = el.querySelector(".post-who strong");
-      var cap = el.querySelector(".post-caption");
-      var txt = el.querySelector(".post-text");
-      /* v67: src pode ter saído (memória do feed): fingerprint da criação primeiro */
-      return "f:" + (img ? (img.dataset.mfp || fp(img.getAttribute("src"))) : "txt:" + fp(txt ? txt.textContent : "")) +
-        "|" + (who ? who.textContent : "") + "|" + (cap ? cap.textContent.slice(0, 60) : "");
-    }
-
-    function layersOf(el, kind) {
-      var host = null, layers = [];
-      if (kind === "post") {
-        host = el.querySelector(".post-media, .carousel");
-        if (host) {
-          host.querySelectorAll(".post-media img, .carousel-slide img")
-            .forEach(function (im) {
-              layers.push({ el: im, scale: 1.08, k: 0.035, cap: 40, curY: null }); // v58: parallax leve, sem re-cortar a foto
-            });
-          /* .post-media img já está dentro de host; o seletor acima
-             cobre os dois casos sem duplicar (carousel não tem
-             .post-media e vice-versa). */
-        } else {
-          var txt = el.querySelector(".post-text");
-          if (txt) {
-            host = txt;
-            layers.push({ el: txt, scale: 1, k: 0.02, cap: 10, curY: null });
-          }
-        }
-      } else if (kind === "poesia") {
-        host = el.querySelector(".poesia-arte");
-        var arte = host && host.querySelector("img");
-        if (arte) layers.push({ el: arte, scale: 1.22, k: 0.085, cap: 40, curY: null });
-        if (!host) host = el; /* sem arte: glow usa o próprio card */
-      }
-      return { host: host, layers: layers };
-    }
-
-    function markSeen(e) {
-      e.seen = true;
-      e.bootAt = 0;
-      if (e.key) {
-        seenKeys.add(e.key);
-        if (seenKeys.size > 500) seenKeys.delete(seenKeys.values().next().value);
-      }
-      e.el.dataset.fx46Seen = "1";
-      e.el.classList.add("fx-in"); /* aposenta o reveal binário da v44 */
-    }
-
-    function apply(e) {
-      var p = easeOut(clamp(e.curP, 0, 1));
-      if (e.kind === "month") {
-        e.el.style.transform = "translate3d(" + e.curX.toFixed(1) + "px," +
-          ((1 - p) * 40).toFixed(1) + "px,0)"; // v58: sem scale(.94) na entrada
-        e.el.style.opacity = e.seen && e.curP >= 1 ? "" : Math.min(1, e.curP * 1.6).toFixed(3);
-      } else if (!(e.seen && e.curP >= 1)) {
-        e.el.style.transform = "translate3d(0," + ((1 - p) * 40).toFixed(1) +
-          "px,0)"; // v58: entrada só deslize+opacidade, foto nunca encolhe
-        e.el.style.opacity = Math.min(1, e.curP * 1.6).toFixed(3);
-      } else if (e.el.style.transform || e.el.style.opacity) {
-        /* Assentado: limpa o inline (devolve o card ao CSS —
-           inclusive o tilt .fx-tilt da v44 na poesia). */
-        e.el.style.transform = "";
-        e.el.style.opacity = "";
-      }
-      e.layers.forEach(function (l) {
-        if (l.curY === null) return;
-        l.el.style.transform = "translate3d(0," + l.curY.toFixed(1) +
-          "px,0) scale(" + l.scale + ")";
-      });
-      if (e.kind === "poesia" && e.curGlow !== null) {
-        e.el.style.setProperty("--fx46-py", e.curGlow.toFixed(1) + "px");
-      }
-    }
-
-    /* Alvos a partir do scroll atual; devolve true se algo ainda
-       está se movendo (loop continua), false se assentou. */
-    function step(e, now, lerpK) {
-      var vh = window.innerHeight || 1;
-      var sy = window.scrollY || 0;
-      var moving = false;
-
-      /* --- entrada (scrub ou boot) --- */
-      var targetP;
-      if (e.seen) targetP = 1;
-      else if (e.bootAt) {
-        targetP = clamp((now - e.bootAt) / 780, 0, 1);
-        if (targetP >= 1) markSeen(e);
-        else moving = true;
-      } else {
-        /* topo do card de vh (entrando) até 0.55vh (assentado) */
-        targetP = clamp((vh - (e.top - sy)) / (vh * 0.45), 0, 1);
-        if (targetP >= 1) markSeen(e);
-      }
-      if (Math.abs(targetP - e.curP) > 0.001) {
-        e.curP += (targetP - e.curP) * lerpK;
-        if (Math.abs(targetP - e.curP) <= 0.001) e.curP = targetP;
-        else moving = true;
-      } else e.curP = targetP;
-
-      /* --- parallax das camadas internas --- */
-      if (e.host && e.hostH > 0) {
-        var center = e.hostTop - sy + e.hostH / 2;
-        var t = clamp((center - vh / 2) / ((vh + e.hostH) / 2), -1, 1);
-        e.layers.forEach(function (l) {
-          var ty = t * Math.min(l.k * e.hostH, l.cap);
-          if (l.curY === null) l.curY = ty;
-          else if (Math.abs(ty - l.curY) > 0.1) {
-            l.curY += (ty - l.curY) * lerpK;
-            if (Math.abs(ty - l.curY) <= 0.1) l.curY = ty;
-            else moving = true;
-          } else l.curY = ty;
-        });
-        if (e.kind === "poesia") {
-          var tg = t * 34;
-          if (e.curGlow === null) e.curGlow = tg;
-          else if (Math.abs(tg - e.curGlow) > 0.1) {
-            e.curGlow += (tg - e.curGlow) * lerpK;
-            if (Math.abs(tg - e.curGlow) <= 0.1) e.curGlow = tg;
-            else moving = true;
-          } else e.curGlow = tg;
-        }
-      }
-
-      /* --- month-title: deslize horizontal contínuo --- */
-      if (e.kind === "month" && e.h > 0) {
-        var mc = e.top - sy + e.h / 2;
-        var mt = clamp((mc - vh / 2) / ((vh + e.h) / 2), -1, 1);
-        var tx = -mt * 26;
-        if (Math.abs(tx - e.curX) > 0.1) {
-          e.curX += (tx - e.curX) * lerpK;
-          if (Math.abs(tx - e.curX) <= 0.1) e.curX = tx;
-          else moving = true;
-        } else e.curX = tx;
-      }
-
-      apply(e);
-      return moving;
-    }
-
-    function frame(now) {
-      rafId = 0;
-      if (!enabled) return;
-      var dt = lastT ? Math.min(64, now - lastT) : 16;
-      lastT = now;
-      var lerpK = 1 - Math.exp(-dt / 90); /* ~90ms: suave sem arrastar */
-      var moving = false;
-      active.forEach(function (e) {
-        if (step(e, now, lerpK)) moving = true;
-      });
-      if (moving && active.size) rafId = requestAnimationFrame(frame);
-      else lastT = 0;
-    }
-    function wake() {
-      if (enabled && !rafId && active.size) rafId = requestAnimationFrame(frame);
-    }
-
-    function register(el, kind, bootIndex) {
-      var e = entries.get(el);
-      var isNew = !e;
-      if (isNew) {
-        e = {
-          el: el, kind: kind, key: "", seen: false, bootAt: 0,
-          curP: 1, curX: 0, curGlow: null,
-          top: 0, h: 0, host: null, hostTop: 0, hostH: 0, layers: []
-        };
-        entries.set(el, e);
-        el.classList.add("fx46");
-        if (kind === "poesia") el.classList.add("fx46-poesia");
-        if (kind === "month") el.classList.add("fx46-month");
-      }
-      /* Poesia é o mesmo nó com filhos recriados: recarrega
-         camadas/chave a cada scan. Post/month são nós novos. */
-      var key = keyOf(el, kind);
-      var found = layersOf(el, kind);
-      var layersChanged = found.layers.length !== e.layers.length ||
-        found.layers.some(function (l, i) { return !e.layers[i] || e.layers[i].el !== l.el; });
-      if (layersChanged) {
-        /* preserva o Y atual p/ a arte nova não saltar */
-        var prevY = e.layers.length ? e.layers[0].curY : null;
-        e.layers = found.layers;
-        if (prevY !== null && e.layers.length) e.layers[0].curY = prevY;
-      }
-      e.host = found.host;
-      refresh(e);
-
-      if (isNew || key !== e.key) {
-        e.key = key;
-        var vh = window.innerHeight || 1;
-        var inView = e.top - (window.scrollY || 0) < vh * 0.92 && e.h > 0;
-        if (seenKeys.has(key) || (inView && bootDone)) {
-          /* Já visto ou (re)apareceu na tela (like/sync): assentado,
-             sem piscar. Parallax interno continua normal. */
-          e.curP = 1;
-          markSeen(e);
-        } else if (inView && !bootDone) {
-          e.seen = false;
-          e.curP = 0;
-          e.bootAt = performance.now() + bootIndex * 80;
-        } else {
-          e.seen = false;
-          e.bootAt = 0;
-          /* nasce já no ponto do scrub (abaixo da dobra: sem flash) */
-          e.curP = clamp((vh - (e.top - (window.scrollY || 0))) / (vh * 0.45), 0, 1);
-          if (e.curP >= 1) markSeen(e);
-        }
-        /* camadas nascem no alvo (sem deslize a partir do zero):
-           step com lerp=1 assenta curP/curY/curGlow de uma vez */
-        e.layers.forEach(function (l) { if (l.curY === null) l.curY = 0; });
-        step(e, performance.now(), 1);
-      } else if (layersChanged) {
-        apply(e); /* arte recriada já entra com o transform atual */
-      }
-      if (io) io.observe(el);
-      else { active.add(e); el.classList.add("fx46-live"); }
-      return e;
-    }
-
-    function scan() {
-      scanQueued = false;
-      if (!enabled) return;
-      /* poda nós removidos pelo re-render */
-      entries.forEach(function (e, el) {
-        if (!el.isConnected) {
-          if (io) io.unobserve(el);
-          active.delete(e);
-          entries.delete(el);
-        }
-      });
-      var bootIndex = 0, foundAny = false;
-      if (poesiaEl && !poesiaEl.hidden && poesiaEl.children.length) {
-        register(poesiaEl, "poesia", bootIndex++);
-        foundAny = true;
-      }
-      if (gallery) {
-        gallery.querySelectorAll(".month-title").forEach(function (el) {
-          if (!el.closest(".post-card")) { register(el, "month", bootIndex++); foundAny = true; }
-        });
-        /* só o feed: busca/perfil usam .search-grid e ficam fora */
-        if (gallery.classList.contains("feed")) {
-          gallery.querySelectorAll(":scope > .post-card").forEach(function (el) {
-            register(el, "post", bootIndex++);
-            foundAny = true;
-          });
-        }
-      }
-      if (foundAny) bootDone = true;
-      /* layout pode ter mudado (posts novos acima, arquivo aberto…) */
-      entries.forEach(refresh);
-      wake();
-    }
-    function queueScan() {
-      if (scanQueued || !enabled) return;
-      scanQueued = true;
-      requestAnimationFrame(scan);
-    }
-
-    function onScroll() { wake(); }
-    function onResize() { entries.forEach(refresh); wake(); }
-    function onToggle() { queueScan(); } /* <details> da poesia abriu/fechou */
-    function onLoadCapture(ev) {
-      /* arte da poesia não tem aspect-ratio: altura muda ao carregar */
-      if (ev.target && ev.target.tagName === "IMG" &&
-          poesiaEl && poesiaEl.contains(ev.target)) queueScan();
-    }
-
-    var unsubFx = null;
-    function init() {
-      if (enabled || mq.matches) return;
-      enabled = true;
-      document.documentElement.classList.add("fx46-on");
-      if ("IntersectionObserver" in window) {
-        io = new IntersectionObserver(function (list) {
-          list.forEach(function (it) {
-            var e = entries.get(it.target);
-            if (!e) return;
-            if (it.isIntersecting) {
-              refresh(e);
-              active.add(e);
-              it.target.classList.add("fx46-live");
-            } else {
-              active.delete(e);
-              it.target.classList.remove("fx46-live");
-            }
-          });
-          wake();
-        }, { rootMargin: "30% 0px 30% 0px", threshold: 0 });
-      }
-      if ("MutationObserver" in window) {
-        if (gallery) {
-          /* childList direto: render() troca os filhos do #gallery;
-             mudanças internas (dots, contagem de like) não disparam */
-          moGallery = new MutationObserver(queueScan);
-          moGallery.observe(gallery, { childList: true, attributes: true, attributeFilter: ["class"] });
-        }
-        if (poesiaEl) {
-          moPoesia = new MutationObserver(queueScan);
-          moPoesia.observe(poesiaEl, { childList: true, attributes: true, attributeFilter: ["hidden"] });
-        }
-      }
-      unsubFx = FxSched.add(function (ev) { if (ev.resize) onResize(); else onScroll(); }, { resize: true });
-      document.addEventListener("toggle", onToggle, true);
-      document.addEventListener("load", onLoadCapture, true);
-      scan();
-    }
-
-    function teardown() {
-      if (!enabled) return;
-      enabled = false;
-      if (rafId) cancelAnimationFrame(rafId);
-      rafId = 0; lastT = 0;
-      if (io) io.disconnect();
-      if (moGallery) moGallery.disconnect();
-      if (moPoesia) moPoesia.disconnect();
-      io = moGallery = moPoesia = null;
-      if (unsubFx) unsubFx(); unsubFx = null;
-      document.removeEventListener("toggle", onToggle, true);
-      document.removeEventListener("load", onLoadCapture, true);
-      entries.forEach(function (e) {
-        e.el.style.transform = "";
-        e.el.style.opacity = "";
-        e.el.style.removeProperty("--fx46-py");
-        e.el.classList.remove("fx46-live");
-        e.layers.forEach(function (l) { l.el.style.transform = ""; });
-      });
-      active.clear();
-      document.documentElement.classList.remove("fx46-on");
-    }
-
-    if (mq.addEventListener) {
-      mq.addEventListener("change", function () {
-        if (mq.matches) teardown(); else init();
-      });
-    }
-    init();
-  } catch (err) { /* decorativo: nunca quebra o app */ }
-})();
-
-
 /* v47/v61: arte fora do caminho crítico + notificação do aparelho.
    art.js (788 KB) NÃO carrega na abertura: só sob demanda, quando uma
    imagem [data-art] está prestes a aparecer (gate/fundo/showcase/chat)
@@ -7969,131 +7292,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=100",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=101",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
-})();
-
-/* ===== v49: mais animacoes de rolagem, sem lag =====
-   Progresso, chrome que encolhe, voltar-ao-topo girassol,
-   stagger (stories/grade/destaques/config/chat) e ceu em
-   parallax. So transform/opacity; 1 rAF por rolagem (passive),
-   IO p/ reveals, anti-flicker por chave vista (like/sync nao
-   reanima). Reduced-motion: nem liga. Isolado, nao toca
-   login/sync/feed. */
-(function () {
-  "use strict";
-  try {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    var clamp = function (v, a, b) { return v < a ? a : v > b ? b : v; };
-
-    /* --- progresso + voltar ao topo --- */
-    var bar = document.createElement("div");
-    bar.className = "fx49-progress"; bar.setAttribute("aria-hidden", "true");
-    document.body.appendChild(bar);
-    var topBtn = document.createElement("button");
-    topBtn.type = "button"; topBtn.className = "fx49-top";
-    topBtn.setAttribute("aria-label", "Voltar ao topo");
-    var flower = document.createElement("span");
-    flower.className = "fx49-flower"; flower.textContent = "🌻";
-    flower.setAttribute("aria-hidden", "true");
-    topBtn.appendChild(flower);
-    document.body.appendChild(topBtn);
-    topBtn.addEventListener("click", function () {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    });
-
-    var sky = document.querySelector(".sky-svg");
-    var docH = 1, lastY = window.scrollY || 0, accDown = 0, accUp = 0, tick = false, lastSky = "";
-    var measure = function () {
-      docH = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-    };
-    measure();
-
-    var frame = function (ev) {
-      tick = false;
-      if (ev && ev.resize) measure();
-      var y = ev ? ev.y : (window.scrollY || 0);
-      var p = clamp(y / docH, 0, 1);
-      bar.style.transform = "scaleX(" + p.toFixed(4) + ")";
-      bar.classList.toggle("on", y > 40);
-      topBtn.classList.toggle("on", y > 900);
-      if (y > 900) flower.style.transform = "rotate(" + (p * 540).toFixed(1) + "deg)";
-      if (sky) {
-        var skyT = "translate3d(0," + (-p * 34).toFixed(1) +
-          "px,0) rotate(" + (p * 5 - 2.5).toFixed(2) + "deg) scale(1.06)";
-        if (skyT !== lastSky) { lastSky = skyT; sky.style.transform = skyT; }
-      }
-      /* chrome encolhe descendo, volta subindo (com folga anti-tremida) */
-      var dy = y - lastY; lastY = y;
-      if (dy > 0) { accDown += dy; accUp = 0; } else if (dy < 0) { accUp -= dy; accDown = 0; }
-      var root = document.documentElement;
-      if (y < 420 || accUp > 26) root.classList.remove("fx49-compact");
-      else if (accDown > 80 && y > 620) root.classList.add("fx49-compact");
-    };
-    FxSched.add(frame, { resize: true });
-    frame();
-
-    /* --- stagger reveal com anti-flicker --- */
-    if (!("IntersectionObserver" in window)) return;
-    var seen = new Set();
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (e) {
-        if (e.isIntersecting) { e.target.classList.add("fx49-in"); io.unobserve(e.target); }
-      });
-    }, { threshold: 0.12, rootMargin: "0px 0px -4% 0px" });
-    var chatBox = document.getElementById("chatMessages");
-    var ioChat = chatBox ? new IntersectionObserver(function (entries) {
-      entries.forEach(function (e) {
-        if (e.isIntersecting) { e.target.classList.add("fx49-in"); ioChat.unobserve(e.target); }
-      });
-    }, { root: chatBox, threshold: 0.1 }) : null;
-
-    var keyOf = function (el) {
-      var img = el.querySelector("img");
-      var src = img ? (img.dataset.mfp || img.getAttribute("src") || "") : ""; /* v67 */
-      return el.className.split(" ")[0] + "|" +
-        (src ? src.length + ":" + src.slice(0, 40) : el.textContent.trim().slice(0, 48));
-    };
-    var SEL = ".story-bubble,.search-thumb,.ig-hl,.cfg-row";
-    var scan = function () {
-      document.querySelectorAll(SEL).forEach(function (el, i) {
-        if (el.dataset.fx49) return;
-        el.dataset.fx49 = "1";
-        var k = keyOf(el);
-        if (seen.has(k)) return; /* re-render: entra assentado, sem piscar */
-        seen.add(k);
-        if (seen.size > 600) seen.delete(seen.values().next().value);
-        el.style.setProperty("--fx49-d", ((i % 9) * 45) + "ms");
-        el.classList.add("fx49-rv");
-        io.observe(el);
-      });
-      if (chatBox && ioChat) {
-        chatBox.querySelectorAll(".chat-msg").forEach(function (el) {
-          if (el.dataset.fx49) return;
-          el.dataset.fx49 = "1";
-          var k = "chat|" + el.textContent.trim().slice(0, 64);
-          if (seen.has(k)) return;
-          seen.add(k);
-          el.classList.add("fx49-rv");
-          ioChat.observe(el);
-        });
-      }
-      measure(); /* altura mudou com conteudo novo */
-    };
-    var scanQueued = false;
-    var queueScan = function () {
-      if (scanQueued) return; scanQueued = true;
-      requestAnimationFrame(function () { scanQueued = false; scan(); });
-    };
-    if ("MutationObserver" in window) {
-      ["storyBar", "gallery", "profileContent", "igHighlights", "chatMessages"]
-        .forEach(function (id) {
-          var host = document.getElementById(id);
-          if (host) new MutationObserver(queueScan)
-            .observe(host, { childList: true, subtree: id === "profileContent" });
-        });
-    }
-    scan();
-  } catch (e) { /* decorativo: nunca quebra o app */ }
 })();

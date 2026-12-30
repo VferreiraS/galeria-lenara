@@ -2,9 +2,10 @@
  * gifs.js — Galeria Lenara v95 · Frente 3 (GIFs + figurinhas do chat)
  *
  * Botão "GIF" ao lado do anexar (#chatAttachBtn) abre painel com:
- *  1) Figurinhas locais ORIGINAIS animadas do tema (girassol, coração,
+ *  1) Figurinhas locais ORIGINAIS do tema (girassol, coração,
  *     fogos, lua, buquê) desenhadas em canvas por este código — preview
- *     animado no painel; ao tocar, grava ~1,6 s com
+ *     PARADO no painel (v101 sem animações decorativas); ao tocar,
+ *     grava ~1,6 s com
  *     canvas.captureStream + MediaRecorder (MP4 se o aparelho grava,
  *     senão WebM) e envia pelo MESMO caminho do chat. Sem
  *     MediaRecorder, cai para PNG do quadro mais bonito.
@@ -40,8 +41,8 @@
  * thumb/upload.wikimedia.org (allowlist), crédito do autor é texto
  * puro (HTML do extmetadata é descartado via DOMParser+textContent).
  * Acessível: alvos ≥44px, aria-expanded/controls, Esc fecha, foco
- * volta ao botão, status aria-live, reduced-motion = preview parado
- * (quadro final) sem rAF.
+ * volta ao botão, status aria-live. Preview sempre parado
+ * (quadro fixo, sem rAF) desde a v101 sem animações.
  * API: window.GaleriaGifs = { abrir, fechar, estado, buscar,
  * enviarFigurinha, filtrarGifs } (diagnóstico/testes, sem dado do casal).
  */
@@ -56,9 +57,6 @@
   const MAX_GIF_BYTES = 650 * 1024;
   const FIG_MS = 1600;
   const FIG_LADO = 480;
-  const mqReduzido = window.matchMedia
-    ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
-
   const TERMOS = [
     { rotulo: "❤️ Coração", busca: "heart animation" },
     { rotulo: "🌻 Girassol", busca: "sunflower animation" },
@@ -85,8 +83,6 @@
   let ultimoArquivo = null;
   let jaBuscou = false;
   let abortBusca = null;
-  let rafPreview = 0;
-  let inicioPreview = 0;
 
   let btn = null;
   let painel = null;
@@ -458,25 +454,12 @@
     } finally { enviando = false; }
   }
 
-  /* ---------- previews animados (pausam ao fechar) ---------- */
-  function pararPreviews() {
-    if (rafPreview) cancelAnimationFrame(rafPreview);
-    rafPreview = 0;
-  }
-  function rodarPreviews() {
-    pararPreviews();
-    if (mqReduzido && mqReduzido.matches) {
-      for (const p of previews) p.desenhar(p.ctx, p.canvas.width, 0.72);
-      return;
-    }
-    inicioPreview = performance.now();
-    const passo = (agora) => {
-      if (!aberto) return;
-      const t = ((agora - inicioPreview) % FIG_MS) / FIG_MS;
-      for (const p of previews) p.desenhar(p.ctx, p.canvas.width, t);
-      rafPreview = requestAnimationFrame(passo);
-    };
-    rafPreview = requestAnimationFrame(passo);
+  /* ---------- previews parados (v101 sem animações) ----------
+     Quadro fixo desenhado uma vez ao abrir; nada de rAF em
+     loop. A figurinha enviada continua sendo o vídeo de
+     ~1,6 s de gravarFigurinha (conteúdo, como o GIF). */
+  function desenharPreviews() {
+    for (const p of previews) p.desenhar(p.ctx, p.canvas.width, 0.72);
   }
 
   /* ---------- painel ---------- */
@@ -581,13 +564,12 @@
     aberto = true;
     painel.hidden = false;
     btn.setAttribute("aria-expanded", "true");
-    rodarPreviews();
+    desenharPreviews();
     if (!jaBuscou && !buscando) buscar("heart animation");
   }
 
   function fechar() {
     aberto = false;
-    pararPreviews();
     if (painel) painel.hidden = true;
     if (btn) btn.setAttribute("aria-expanded", "false");
   }

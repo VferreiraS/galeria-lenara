@@ -1,8 +1,6 @@
 /* Landing Galeria Lenara — leve, sem bibliotecas. */
-document.documentElement.classList.add("js");
-
 /* Pinturas reais (art.js, ~780 KB): carregadas fora do caminho crítico,
-   para a landing aparecer e animar rápido no celular (v57). */
+   para a landing aparecer rápido no celular (v57). */
 (function () {
   function assign() {
     const art = window.GALERIA_ART || {};
@@ -39,27 +37,6 @@ document.documentElement.classList.add("js");
       if (note) note.textContent = notes[name] || "";
     });
   });
-})();
-
-/* Animação premium: stagger 80ms, parallax, pausa oculta */
-(function(){
- const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
- const items=document.querySelectorAll(".reveal");
- if(reduced||!("IntersectionObserver" in window)){items.forEach(function(e){e.classList.add("in")});return;}
- var io=new IntersectionObserver(function(es){es.forEach(function(e,i){
-  if(e.isIntersecting){e.target.style.setProperty("--d",(i%6)*80+"ms");
-   e.target.classList.add("in");io.unobserve(e.target);}});},{threshold:.12});
- items.forEach(function(e){io.observe(e)});
- /* v97: conteúdo nunca fica escondido se o IO falhar/atrasar */
- setTimeout(function(){items.forEach(function(e){e.classList.add("in")});},1600);
- let px=document.querySelectorAll("[data-parallax]"),tick=false;
- addEventListener("scroll",function(){if(tick)return;tick=true;
-  requestAnimationFrame(function(){tick=false;const y=scrollY;
-   px.forEach(function(e){const m=+e.dataset.parallax||20;
-    e.style.transform="translateY("+Math.max(-m,Math.min(m,y*.04))+"px)";});});
- },{passive:true});
- document.addEventListener("visibilitychange",function(){
-  document.body.classList.toggle("paused",document.hidden);});
 })();
 
 /* Offline também na landing; versão nova recarrega UMA vez (v18) */

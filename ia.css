@@ -38,19 +38,7 @@
   border-radius: 20px;
   box-shadow: var(--shadow, 0 6px 22px rgba(10, 20, 50, 0.28));
   padding: 16px;
-  animation: ia-sobe 0.22s ease-out;
-}
-
-@keyframes ia-sobe {
-  from {
-    transform: translateY(14px);
-    opacity: 0;
-  }
-
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
+  /* v101: sem animação de entrada do Cupido */
 }
 
 .ia-cab {
@@ -230,12 +218,6 @@ html[data-theme="dark"] .ia-campo {
   background: #0a1730;
   color: var(--cream, #fff8e6);
   border-color: rgba(255, 248, 230, 0.3);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ia-painel {
-    animation: none;
-  }
 }
 
 /* v97: painel do Cupido respeita a safe-area inferior. */

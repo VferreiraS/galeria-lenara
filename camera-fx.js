@@ -13,7 +13,8 @@
  *   // Orientação: com UNPACK_FLIP_Y_WEBGL=true, v_texCoord (0,0) é o canto
  *   // inferior esquerdo da imagem (convenção WebGL); leakPos já vem convertido.
  *   // Fisheye radial leve (u_fisheye <= 0.15) com clamp nas bordas, grão
- *   // procedural hash animado por u_time, vinheta e light leak animado
+ *   // procedural hash fixo, vinheta e light leak fixo (v101: sem
+ *   // animações; u_time é aceito por compatibilidade, mas ignorado)
  *   // estão todos no fragment shader.
  *   // Carimbo de data NÃO vai no shader (texto): depois de ler o frame do
  *   // WebGL para um canvas 2D, chamar fx.drawDateStamp(canvas) — laranja,
@@ -338,11 +339,11 @@
     "  // Flash central (CCD/descartavel).",
     "  col += u_flash * (1.0 - smoothstep(0.0, 1.1, sqrt(r2))) * vec3(1.0, 0.98, 0.94);",
     "",
-    "  // Light leak: gradiente radial animado (respira devagar) em screen.",
+    "  // Light leak: gradiente radial fixo em screen (v101, sem animação).",
     "  vec2 leakP = vec2(u_leakPos.x * aspect, u_leakPos.y) / max(aspect, 1.0);",
     "  vec2 uvP = vec2(uv.x * aspect, uv.y) / max(aspect, 1.0);",
     "  float leakDist = distance(uvP, leakP);",
-    "  float breathe = 0.86 + 0.14 * sin(u_time * 0.7);",
+    "  float breathe = 0.86;",
     "  float leakAmt = pow(clamp(1.0 - leakDist / 0.95, 0.0, 1.0), 2.2) * u_leak * breathe;",
     "  col = 1.0 - (1.0 - col) * (1.0 - u_leakColor * leakAmt);",
     "",
@@ -350,8 +351,8 @@
     "  float vig = smoothstep(0.35, 1.45, r2) * u_vignette;",
     "  col *= 1.0 - vig;",
     "",
-    "  // Grao procedural (hash + tempo), mais visivel nos meios-tons.",
-    "  float noise = hash(gl_FragCoord.xy + fract(u_time) * 271.0);",
+    "  // Grao procedural fixo (hash da posicao), mais visivel nos meios-tons.",
+    "  float noise = hash(gl_FragCoord.xy);",
     "  luma = dot(col, vec3(0.299, 0.587, 0.114));",
     "  col += (noise - 0.5) * u_grain * (1.0 - abs(luma - 0.5) * 0.8);",
     "",
@@ -374,8 +375,9 @@
   function uniformsFor(filterId, opts) {
     const cfg = configFor(filterId);
     opts = opts || {};
-    const time =
-      typeof opts.time === "number" ? opts.time : typeof performance !== "undefined" ? performance.now() / 1000 : 0;
+    // v101 sem animações: tempo sempre 0 (grão/leak fixos na prévia e na
+    // captura); opts.time segue aceito só por compatibilidade da API.
+    const time = 0;
     let res = [1, 1];
     if (opts.resolution) {
       if (typeof opts.resolution.length === "number") res = [opts.resolution[0] || 1, opts.resolution[1] || 1];

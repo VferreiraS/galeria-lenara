@@ -1,6 +1,8 @@
 /* gifs.css — Galeria Lenara v95 · Frente 3 (GIFs + figurinhas do chat)
    Painel dentro do #chatPanel (azul-noite nos dois temas; AMOLED no
-   escuro). Alvos ≥44px, foco visível, reduced-motion sem transição. */
+   escuro). Alvos ≥44px, foco visível. v101 sem animações:
+   painel sem transição nem animação decorativa (o GIF em si
+   é o conteúdo enviado, não enfeite da tela). */
 
 /* Botão GIF ao lado do anexar (herda o círculo dourado de .chat-form
    button; aqui só vira pílula legível sem espremer o campo). */
@@ -231,12 +233,11 @@ html[data-theme="dark"] .gif-panel {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .gif-panel *,
-  .chat-form .gif-btn {
-    transition: none !important;
-    animation: none !important;
-  }
+/* v101 sem animações: vale para todo mundo, não só reduced-motion. */
+.gif-panel *,
+.chat-form .gif-btn {
+  transition: none !important;
+  animation: none !important;
 }
 
 /* v97: rótulos legíveis e crédito sem invadir a linha vizinha. */

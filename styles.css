@@ -3907,3 +3907,57 @@ html[data-theme="dark"] #poesiaCard .poesia-arquivo article{border-top-color:rgb
 .post-view-body .post-card{margin:0 8px}
 .poesia-view-corpo{padding:16px 18px 4px}
 .poesia-view-corpo h2{margin:6px 0 2px;font-size:clamp(24px,6.5vw,32px);letter-spacing:-.02em;line-height:1.12}
+
+/* ===== v101: sem animações (ordem do Vitor) =====
+   Regra global no fim desta folha: mata toda animação/transição
+   CSS — decorativas e infinitas (flor 3D .sunfx-*, halo girando,
+   showcaseGlow/showcaseHint, shimmer/skeleton .post-media,
+   pulse .chat-rec-dot, anel .story-ring, spin do pull-refresh,
+   entrada scroll-driven vl-entra e View Transitions) e também as
+   funcionais curtas (slideUp de sheet/snackbar, zoom do lightbox,
+   toggle, dynamic-island): tudo troca de estado na hora, sem
+   movimento. Nenhum layout/cor muda: AMOLED, modais, showcase e
+   flor 3D continuam iguais, só parados. Os @keyframes antigos
+   ficam no arquivo (inertes, sem quem os chame) para a reversão
+   ser só apagar este bloco. */
+*,*::before,*::after{
+  animation:none!important;
+  animation-timeline:none!important;
+  transition:none!important;
+  scroll-behavior:auto!important;
+  will-change:auto!important;
+}
+html{scroll-behavior:auto!important}
+::view-transition-group(*),
+::view-transition-old(*),
+::view-transition-new(*){animation:none!important}
+.topbar,.bottom-nav{view-transition-name:none!important}
+
+/* Estados que dependiam da animação/transição para aparecer:
+   sem movimento, já nascem no estado final visível (mesmo padrão
+   dos blocos prefers-reduced-motion acima). Sem isto, reveal
+   ficaria opacity:0 para sempre e o coração do like não surgiria. */
+.reveal,.fx-reveal,.fx49-rv{opacity:1!important;transform:none!important}
+.like-burst.show{opacity:1}
+.chat-rec-dot{opacity:1}
+
+/* Brilhos que só existiam em movimento: parados virariam faixa
+   estática sobre o botão/a flor — somem. Cursor glow idem. */
+.primary-btn::after,.google-btn::after{display:none!important}
+.showcase-flower .sunfx-in::after{display:none!important}
+.cursor-glow{display:none!important}
+
+/* Halo/sombra do showcase e skeleton: ficam, mas estáticos e
+   num meio-termo do antigo vai-e-vem (sem pulso nem shimmer). */
+.showcase-stage::before{opacity:.8}
+.showcase-flower .sunfx-flower::after{opacity:.8}
+.post-media{background-position:0 0}
+
+/* Tilt 3D e chrome que encolhia/escondia no scroll: sem
+   transição eles saltariam — ficam na posição normal, como no
+   prefers-reduced-motion. Transforms de layout (showcase,
+   pétalas, modais, nav) NÃO são zerados de propósito. */
+.poesia-card.fx-tilt,.hero-art.fx-tilt,.auth-card.fx-tilt{transform:none!important}
+html.fx49-compact .bottom-nav,
+html.fx49-compact .topbar .brand-logo,
+html.fx49-compact .topbar .top-actions{transform:none!important}

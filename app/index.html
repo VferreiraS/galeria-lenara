@@ -11,7 +11,7 @@
      do vercel.json: script/connect www.google.com/recaptcha/, frame
      recaptcha.google.com/recaptcha/, connect firebaseappcheck.googleapis.com.
      Sem site key em firebase-config.js nada disso é usado (no-op). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-FQLF4xPXcAn5zO4960OKjHuQASorjU7sEB0uiasXaCA=' 'sha256-dYLhuhWq83q2zKMYUY2LrPY/pMDA+DzGaQcc4MKwNr4=' https://apis.google.com https://www.gstatic.com https://www.google.com/recaptcha/; style-src 'self'; img-src 'self' data: blob: https://thumb.wikimedia.org https://upload.wikimedia.org https://images-assets.nasa.gov https://lh3.googleusercontent.com; media-src 'self' data: blob: https://archive.org https://*.archive.org https://files.freemusicarchive.org; font-src 'self' data:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://script.google.com https://script.googleusercontent.com https://apis.google.com https://www.google.com/recaptcha/ https://firebaseappcheck.googleapis.com https://images-api.nasa.gov https://commons.wikimedia.org https://upload.wikimedia.org https://thumb.wikimedia.org; frame-src https://maps.google.com https://www.google.com https://*.firebaseapp.com https://accounts.google.com https://apis.google.com https://recaptcha.google.com/recaptcha/; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-FQLF4xPXcAn5zO4960OKjHuQASorjU7sEB0uiasXaCA=' 'sha256-dYLhuhWq83q2zKMYUY2LrPY/pMDA+DzGaQcc4MKwNr4=' https://apis.google.com https://www.gstatic.com https://www.google.com/recaptcha/; style-src 'self'; img-src 'self' data: blob: https://thumb.wikimedia.org https://upload.wikimedia.org https://images-assets.nasa.gov https://lh3.googleusercontent.com; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://script.google.com https://script.googleusercontent.com https://apis.google.com https://www.google.com/recaptcha/ https://firebaseappcheck.googleapis.com https://images-api.nasa.gov https://commons.wikimedia.org https://upload.wikimedia.org https://thumb.wikimedia.org; frame-src https://maps.google.com https://www.google.com https://*.firebaseapp.com https://accounts.google.com https://apis.google.com https://recaptcha.google.com/recaptcha/; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script>
 /* v67 anti-frame: a galeria não abre dentro de página alheia (iframe).
    Sem redirect automático (sandbox/clickjacking): só marca
@@ -65,23 +65,18 @@
 <script>try{var _p=JSON.parse(localStorage.getItem("galeria-prefs")||"{}");_p.dark=true;localStorage.setItem("galeria-prefs",JSON.stringify(_p));document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#000000";}catch(e){document.documentElement.dataset.theme="dark";}</script>
 <meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
 <title>Vitor &amp; Lenara — Galeria 🌻</title>
-<link rel="manifest" href="../manifest.webmanifest?v=100">
-<link rel="icon" href="../icons/favicon-32.png?v=100" type="image/png" sizes="32x32">
-<link rel="icon" href="../icons/favicon.ico?v=100" sizes="any">
-<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=100">
-<link rel="stylesheet" href="../styles.css?v=100">
-<link rel="stylesheet" href="../buque.css?v=100">
-<link rel="stylesheet" href="../animacoes.css?v=100">
-<link rel="stylesheet" href="../ano-novo.css?v=100">
-<link rel="stylesheet" href="../ceu.css?v=100">
-<link rel="stylesheet" href="../datas.css?v=100">
-<link rel="stylesheet" href="../gifs.css?v=100">
-<link rel="stylesheet" href="../sentidos.css?v=100">
-<link rel="stylesheet" href="../chamada.css?v=100">
-<link rel="stylesheet" href="../ia.css?v=100">
+<link rel="manifest" href="../manifest.webmanifest?v=101">
+<link rel="icon" href="../icons/favicon-32.png?v=101" type="image/png" sizes="32x32">
+<link rel="icon" href="../icons/favicon.ico?v=101" sizes="any">
+<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=101">
+<link rel="stylesheet" href="../styles.css?v=101">
+<link rel="stylesheet" href="../datas.css?v=101">
+<link rel="stylesheet" href="../gifs.css?v=101">
+<link rel="stylesheet" href="../sentidos.css?v=101">
+<link rel="stylesheet" href="../chamada.css?v=101">
+<link rel="stylesheet" href="../ia.css?v=101">
 </head>
 <body class="locked">
-<canvas id="starlightCanvas" aria-hidden="true"></canvas>
 
 <!-- Entrada obrigatória: só Vitor e Lenara, pelos e-mails autorizados -->
 <section id="authGate" class="auth-gate" data-gate-style="cheia" aria-labelledby="gateTitle">
@@ -91,7 +86,7 @@
       <div class="gate-frame">
         <img class="auth-gate-art" src="../art/conta-girassois.jpg" alt="Girassóis, pintura de Vincent van Gogh" loading="eager" decoding="async">
       </div>
-      <p class="gate-medal" aria-hidden="true"><img src="../icons/icon-192.png?v=100" alt="" width="56" height="56"></p>
+      <p class="gate-medal" aria-hidden="true"><img src="../icons/icon-192.png?v=101" alt="" width="56" height="56"></p>
       <h1 id="gateTitle" class="gate-title">Vitor &amp; Lenara</h1>
       <p class="gate-sub">A galeria só de vocês dois 🌻</p>
     </div>
@@ -142,7 +137,7 @@
         <span aria-hidden="true">·</span>
         <button id="gateTermsBtn" class="gate-legal-btn" type="button" aria-expanded="false" aria-controls="gateLegal">Termos de uso</button>
         <span aria-hidden="true">·</span>
-        <p class="app-version">versão v100</p>
+        <p class="app-version">versão v101</p>
       </footer>
     </div>
   </div>
@@ -170,10 +165,9 @@
 </div>
 
 <header class="topbar glass">
-  <span class="brand-logo"><img src="../icons/icon-192.png?v=100" alt="Vitor e Lenara" width="38" height="38"><span aria-hidden="true">V&amp;L</span></span>
+  <span class="brand-logo"><img src="../icons/icon-192.png?v=101" alt="Vitor e Lenara" width="38" height="38"><span aria-hidden="true">V&amp;L</span></span>
   <span class="local-seal sr-only" id="syncSeal" title="Estado da sincronização"></span>
   <div class="top-actions">
-    <button id="soundBtn" class="bell-btn" type="button" aria-label="Som ambiente" aria-pressed="false">🎵</button>
     <button id="notifBtn" class="bell-btn" type="button" aria-label="Notificações">🔔<span id="notifBadge" class="fav-count" hidden>0</span></button>
   </div>
 </header>
@@ -260,8 +254,6 @@
       <p id="igBio" class="ig-bio">nossa rede só de vocês dois 🌻</p>
       <p class="ig-sub">✍️ <span id="countTexts">0</span> <span id="countTextsLabel">textos</span></p></div>
     <div class="ig-music-row">
-      <button id="igMusicPill" class="ig-music" type="button">🎵 <span id="igMusicName">Som ambiente</span> <span aria-hidden="true">▶</span></button>
-      <button id="igSpotifyBtn" class="ig-spotify" type="button" aria-label="Nossa música no Spotify" title="Nossa música no Spotify">🎧</button>
     </div>
     <div class="profile-actions ig-actions">
       <button id="igEditBtn" class="ig-btn" type="button">Editar perfil</button>
@@ -289,15 +281,6 @@
 </main>
 
 
-<section id="ambientPlayer" class="ambient-player glass" aria-label="Som ambiente da galeria" hidden>
-  <button id="ambPrev" type="button" aria-label="Faixa anterior">⏮</button>
-  <button id="ambPlay" type="button" aria-label="Tocar ou pausar">▶️</button>
-  <button id="ambNext" type="button" aria-label="Próxima faixa">⏭</button>
-  <div class="amb-meta"><strong id="ambTitle">Som ambiente</strong><span id="ambArtist">toque ▶ para ouvir</span>
-    <input id="ambSeek" type="range" min="0" max="100" value="0" aria-label="Progresso da música"></div>
-  <input id="ambVolume" type="range" min="0" max="100" value="70" aria-label="Volume">
-  <audio id="ambAudio" preload="none"></audio>
-</section>
 <nav class="bottom-nav" aria-label="Navegação principal">
   <button id="tabHome" class="nav-item active" type="button"><span class="nav-icon" aria-hidden="true">🏠</span><span>Início</span></button>
   <button id="tabSearch" class="nav-item" type="button"><span class="nav-icon" aria-hidden="true">🔍</span><span>Buscar</span></button>
@@ -372,13 +355,7 @@
       <button class="cfg-row" type="button" id="prefPushBtn" data-search="notificacoes aparelho celular permissao push"><span class="cfg-ico" aria-hidden="true">📲</span><span class="cfg-label">Notificações no aparelho<small id="prefPushState" aria-live="polite">toque para ativar</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
       <button id="prefPushTestBtn" class="google-btn" type="button" hidden>Enviar notificação de teste</button>
     </div>
-    <button class="cfg-row" type="button" data-cfg="sound" data-search="som ambiente musica creditos"><span class="cfg-ico" aria-hidden="true">🎵</span><span class="cfg-label">Som ambiente<small>toque no 🎵 do topo para tocar/pausar</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
-    <div id="cfgSound" class="cfg-expand" hidden><p>🎵 O botão 🎵 do topo toca e pausa.</p><details class="cfg-creditos"><summary>Créditos das faixas</summary><div id="ambCredits"></div></details></div>
-    <button class="cfg-row" type="button" data-cfg="appearance" data-search="efeitos buque ano novo ceu confete amoled"><span class="cfg-ico" aria-hidden="true">🌙</span><span class="cfg-label">Efeitos</span><span class="cfg-value">AMOLED</span><span class="cfg-chev" aria-hidden="true">›</span></button>
-    <div id="cfgAppearance" class="cfg-expand" hidden>
-      <p>Tema AMOLED único 🌙 Os efeitos abaixo ficam salvos neste aparelho.</p>
-    </div>
-    <details id="cfgImportPoesiasDetails" class="cfg-import-details" hidden>
+        <details id="cfgImportPoesiasDetails" class="cfg-import-details" hidden>
       <summary id="cfgImportPoesiasRow">🌻 Importar poesias (arquivo único, só você)</summary>
     <div id="cfgImportPoesias" class="cfg-expand">
       <p>Escolha o arquivo <strong>poesias-payload.json</strong>. As que já existem são puladas; rodar de novo não duplica nem apaga nada.</p>
@@ -395,7 +372,7 @@
     <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico" aria-hidden="true">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico" aria-hidden="true">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logoutErase" data-search="sair apagar aparelho limpar dados"><span class="cfg-ico" aria-hidden="true">🧹</span><span class="cfg-label">Sair e apagar deste aparelho<small>remove cópia local, preferências e notificações deste celular</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
-    <p class="cfg-version">V&amp;L · versão v100 🌻</p>
+    <p class="cfg-version">V&amp;L · versão v101 🌻</p>
   </div>
 </section>
 
@@ -659,25 +636,18 @@
 
 <div id="snackbar" class="snackbar" role="status" aria-live="polite" hidden></div>
 
-<script src="../vendor/firebase-app-compat.js?v=100" defer></script>
-<script src="../vendor/firebase-auth-compat.js?v=100" defer></script>
-<script src="../vendor/firebase-firestore-compat.js?v=100" defer></script>
-<script src="../firebase-config.js?v=100" defer></script>
-<script src="../firebase-sync.js?v=100" defer></script>
-<script src="../camera-fx.js?v=100" defer></script>
-<script src="../camera.js?v=100" defer></script>
-<script src="../starlight.js?v=100" defer></script>
-<script src="../app.js?v=100" defer></script>
-<script src="../vendor/simplex-noise.js?v=100" defer></script>
-<script src="../vendor/canvas-confetti.js?v=100" defer></script>
-<script src="../buque.js?v=100" defer></script>
-<script src="../animacoes.js?v=100" defer></script>
-<script src="../ano-novo.js?v=100" defer></script>
-<script src="../ceu.js?v=100" defer></script>
-<script src="../datas.js?v=100" defer></script>
-<script src="../gifs.js?v=100" defer></script>
-<script src="../sentidos.js?v=100" defer></script>
-<script src="../chamada.js?v=100" defer></script>
-<script src="../ia.js?v=100" defer></script>
+<script src="../vendor/firebase-app-compat.js?v=101" defer></script>
+<script src="../vendor/firebase-auth-compat.js?v=101" defer></script>
+<script src="../vendor/firebase-firestore-compat.js?v=101" defer></script>
+<script src="../firebase-config.js?v=101" defer></script>
+<script src="../firebase-sync.js?v=101" defer></script>
+<script src="../camera-fx.js?v=101" defer></script>
+<script src="../camera.js?v=101" defer></script>
+<script src="../app.js?v=101" defer></script>
+<script src="../datas.js?v=101" defer></script>
+<script src="../gifs.js?v=101" defer></script>
+<script src="../sentidos.js?v=101" defer></script>
+<script src="../chamada.js?v=101" defer></script>
+<script src="../ia.js?v=101" defer></script>
 </body>
 </html>
