@@ -11,6 +11,8 @@
 (function () {
   if (window.GaleriaDatas) return;
 
+  const reduzMovimento = window.matchMedia("(prefers-reduced-motion: reduce)");
+
   let feriados = []; // [{data:"AAAA-MM-DD", nome:"..."}] ordenado
   let fonte = "local"; // api | cache | cache-vencido | local
   let carregado = false;
@@ -24,6 +26,7 @@
   let elBotao = null;
   let expandido = false;
   let timerMeiaNoite = null;
+  let rafContagem = 0;
 
   function agora() {
     return agoraFixo ? new Date(agoraFixo.getTime()) : new Date();
@@ -182,9 +185,24 @@
   }
 
   function contarAte(alvo) {
-    /* v101 sem animações: número direto, sem contagem animada. */
+    cancelAnimationFrame(rafContagem);
     if (!elNumero) return;
-    elNumero.textContent = String(alvo);
+    if (reduzMovimento.matches || alvo <= 0) {
+      elNumero.textContent = String(alvo);
+      return;
+    }
+    let inicio = null;
+    const duracao = 700;
+    function passo(t) {
+      if (destruido || !elNumero) return;
+      if (inicio === null) inicio = t;
+      const p = Math.min(1, (t - inicio) / duracao);
+      const suave = 1 - (1 - p) ** 3;
+      elNumero.textContent = String(Math.round(alvo * suave));
+      if (p < 1) rafContagem = requestAnimationFrame(passo);
+    }
+    elNumero.textContent = "0";
+    rafContagem = requestAnimationFrame(passo);
   }
 
   function renderizar() {
@@ -304,6 +322,7 @@
   }
   function destruir() {
     destruido = true;
+    cancelAnimationFrame(rafContagem);
     clearTimeout(timerMeiaNoite);
     document.removeEventListener("visibilitychange", aoVoltar);
     if (cartao?.parentNode) cartao.parentNode.removeChild(cartao);

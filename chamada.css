@@ -1,9 +1,8 @@
 /* chamada.css — ligação de voz da Galeria Lenara.
    Interface "Noite Estrelada AMOLED" (28/12/2026): preto verdadeiro,
    ouro de girassol, vidro fosco, botões redondos padrão ligação,
-   escala ~20% menor. v101 sem animações: sem anéis/pulso/flutuação,
-   sem ondas em movimento e barras de voz estáticas; a ligação em si
-   (áudio, estados e botões) segue igual. Sem inline style (CSP). */
+   escala ~20% menor, animação viva (anéis, ondas e barras de voz
+   reagindo ao áudio real). Sem inline style (CSP style-src 'self'). */
 
 /* botão 📞 no cabeçalho do chat (44px, igual aos vizinhos) */
 .chamada-btn-chat {
@@ -91,7 +90,12 @@
 }
 
 .chamada-ondas {
-  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
 }
 
 .chamada-conteudo {
@@ -106,9 +110,22 @@
   max-width: 360px;
   height: 100%;
   margin: 0 auto;
+  animation: chamada-entra 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* avatar girassol (estático, v101) */
+@keyframes chamada-entra {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* avatar girassol com anéis de pulso alinhados de verdade */
 .chamada-avatar {
   position: relative;
   margin-top: 7dvh;
@@ -126,13 +143,78 @@
     0 24px 60px rgba(0, 0, 0, 0.7),
     0 0 80px rgba(245, 185, 33, 0.45),
     inset 0 1px 0 rgba(255, 248, 230, 0.55);
+  animation: chamada-capa-flutua 5s ease-in-out infinite;
+  transition: width 0.5s ease, height 0.5s ease, filter 0.4s ease, opacity 0.4s ease;
 }
 
-/* em chamada: avatar menor */
+.chamada-avatar::before,
+.chamada-avatar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 30px;
+  border: 1.5px solid rgba(255, 207, 63, 0.5);
+  animation: chamada-anel 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  pointer-events: none;
+}
+
+.chamada-avatar::after {
+  animation-delay: 1.3s;
+}
+
+@keyframes chamada-capa-flutua {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-0.6deg);
+  }
+
+  50% {
+    transform: translateY(-7px) rotate(0.6deg);
+  }
+}
+
+@keyframes chamada-anel {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+
+  100% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+}
+
+/* recebendo: pulso mais rápido e ouro mais forte */
+.chamada-tela[data-estado="recebendo"] .chamada-avatar::before,
+.chamada-tela[data-estado="recebendo"] .chamada-avatar::after {
+  animation-duration: 1.7s;
+  border-color: rgba(255, 207, 63, 0.75);
+}
+
+.chamada-tela[data-estado="recebendo"] .chamada-avatar::after {
+  animation-delay: 0.85s;
+}
+
+/* em chamada: avatar menor e calmo, sem anéis */
 .chamada-tela[data-estado="em-chamada"] .chamada-avatar {
   width: 116px;
   height: 116px;
   font-size: 56px;
+}
+
+.chamada-tela[data-estado="em-chamada"] .chamada-avatar::before,
+.chamada-tela[data-estado="em-chamada"] .chamada-avatar::after,
+.chamada-tela[data-estado="encerrada"] .chamada-avatar::before,
+.chamada-tela[data-estado="encerrada"] .chamada-avatar::after,
+.chamada-tela[data-estado="recusada"] .chamada-avatar::before,
+.chamada-tela[data-estado="recusada"] .chamada-avatar::after,
+.chamada-tela[data-estado="sem-resposta"] .chamada-avatar::before,
+.chamada-tela[data-estado="sem-resposta"] .chamada-avatar::after,
+.chamada-tela[data-estado="erro"] .chamada-avatar::before,
+.chamada-tela[data-estado="erro"] .chamada-avatar::after {
+  animation: none;
+  opacity: 0;
 }
 
 .chamada-tela[data-estado="encerrada"] .chamada-avatar,
@@ -141,6 +223,7 @@
 .chamada-tela[data-estado="erro"] .chamada-avatar {
   filter: saturate(0.35);
   opacity: 0.75;
+  animation: none;
   transform: scale(0.94);
 }
 
@@ -175,7 +258,7 @@
   color: #fff8e6;
 }
 
-/* barras de voz estáticas (v101): !important congela o WAAPI */
+/* barras de voz: reagem ao áudio real (WAAPI) */
 .chamada-voz {
   display: flex;
   align-items: center;
@@ -193,8 +276,8 @@
   border-radius: 999px;
   background: linear-gradient(180deg, #ffcf3f, #f5b921);
   transform-origin: center;
-  transform: scaleY(0.16) !important;
-  opacity: 0.5 !important;
+  transform: scaleY(0.16);
+  opacity: 0.5;
 }
 
 .chamada-tela[data-estado="encerrada"] .chamada-voz,
@@ -265,6 +348,23 @@
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  animation: chamada-entra 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.chamada-btn:nth-child(2) {
+  animation-delay: 0.06s;
+}
+
+.chamada-btn:nth-child(3) {
+  animation-delay: 0.12s;
+}
+
+.chamada-btn:nth-child(4) {
+  animation-delay: 0.18s;
+}
+
+.chamada-btn:nth-child(5) {
+  animation-delay: 0.24s;
 }
 
 .chamada-btn-icone {
@@ -280,6 +380,7 @@
   box-shadow:
     0 10px 28px rgba(0, 0, 0, 0.55),
     inset 0 1px 0 rgba(255, 248, 230, 0.14);
+  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease;
 }
 
 .chamada-btn-icone svg {
@@ -323,6 +424,20 @@
 .chamada-atender .chamada-btn-icone {
   background: linear-gradient(145deg, #22c55e, #15803d);
   box-shadow: 0 12px 32px rgba(22, 163, 74, 0.45);
+  animation: chamada-atender-pulsa 1.4s ease-in-out infinite;
+}
+
+@keyframes chamada-atender-pulsa {
+  0%,
+  100% {
+    transform: translateY(0);
+    box-shadow: 0 12px 32px rgba(22, 163, 74, 0.45), 0 0 0 0 rgba(34, 197, 94, 0.5);
+  }
+
+  50% {
+    transform: translateY(-4px);
+    box-shadow: 0 16px 36px rgba(22, 163, 74, 0.5), 0 0 0 18px rgba(34, 197, 94, 0);
+  }
 }
 
 .chamada-recusar .chamada-btn-icone,
@@ -490,6 +605,22 @@ body:has(#chatPanel:not([hidden])) .chamada-aviso {
 
   .chamada-botoes {
     margin-top: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chamada-conteudo,
+  .chamada-avatar,
+  .chamada-btn,
+  .chamada-avatar::before,
+  .chamada-avatar::after,
+  .chamada-atender .chamada-btn-icone {
+    animation: none;
+  }
+
+  .chamada-btn-icone,
+  .chamada-voz span {
+    transition: none;
   }
 }
 

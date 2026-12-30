@@ -13,16 +13,7 @@
    de sessão anterior (sair/trocar não reabre); token revogado/expirado
    religa o gate sem listen/flush; logout trava localmente mesmo se o
    signOut falhar na rede. Falta de rede com e-mail do casal verificado
-   continua abrindo o acervo local (comportamento v61 preservado).
-   v106 (novas publicações): listener que morre não fica morto — retry
-   com backoff (5s→15s→45s→2min→5min, jitter, timer único, só visível
-   e online), saúde por coleção só com snapshot do SERVIDOR
-   (includeMetadataChanges; cache não diz "Sincronizado"), watchdog de
-   60s reabrindo a coleção sem snapshot do servidor há 3 min,
-   GaleriaSync.reconectar() para o banner, erros antes mudos viram
-   status ⚠️ com código e loadOlderPhotos devolve
-   "pagina"|"fim"|"sem-cursor"|"erro" buscando páginas até juntar
-   itens visíveis (a parede de poesias não esconde publicação). */
+   continua abrindo o acervo local (comportamento v61 preservado). */
 "use strict";
 (function () {
   var cfg = window.GALERIA_FIREBASE || {};
@@ -50,29 +41,6 @@
      init registrando o listener no meio do logout) não reabre o gate.
      Entrar de novo (login/trocar/link) limpa a flag. */
   var saindo = false;
-  /* v106: saúde dos listeners por coleção. lastServerSnapAt SÓ anda com
-     snapshot vindo do servidor (!metadata.fromCache): snapshot de cache
-     prova que o aparelho tem acervo, não que a nuvem respondeu.
-     listenAbertoEm dá o prazo inicial do watchdog (sem snapshot do
-     servidor 3 min depois de abrir, reabre aquela coleção). */
-  var lastServerSnapAt = { photos: 0, chat: 0 };
-  var listenAbertoEm = { photos: 0, chat: 0 };
-  var colDead = { photos: false, chat: false, extras: false };
-  /* coleção parada de vez (permission-denied mesmo com token renovado
-     2×): watchdog/eventos não reabrem; só reconectar()/novo login. */
-  var colParada = { photos: false, chat: false, extras: false };
-  var permissaoTentativas = {};
-  var unsubCol = { photos: null, chat: null }, unsubExtra = [];
-  var genCol = { photos: 0, chat: 0, extras: 0 };
-  /* v106: retry de listener com backoff e timer ÚNICO. Pendentes são
-     alvos ("photos"|"chat"|"extras") aguardando o timer ou a volta de
-     visibilidade/conexão; listenRetryGen invalida timer de sessão ou
-     de uma reabertura manual que já resolveu. */
-  var LISTEN_BACKOFF_MS = [5000, 15000, 45000, 120000, 300000];
-  var SNAP_STALE_MS = 3 * 60 * 1000, WATCHDOG_MS = 60 * 1000;
-  var listenRetryTimer = null, listenRetryTentativas = {}, listenRetryGen = 0;
-  var listenRetryPendente = {};
-  var watchdogTimer = null, eventosSaude = false;
 
   function diag() {
     var u = auth && auth.currentUser;
@@ -80,27 +48,8 @@
       ", verificado: " + (u ? String(!!u.emailVerified) : "?") +
       ", projeto: " + (cfg.projectId || "?");
   }
-  /* v106: última sincronização COM O SERVIDOR (photos ou chat), em ms;
-     0 se nenhuma nesta sessão. O banner usa para não prometer o que o
-     cache local não prova. */
-  function ultimaSyncServidorMs() {
-    return Math.max(lastServerSnapAt.photos || 0, lastServerSnapAt.chat || 0);
-  }
-  function horaHHMM(ts) {
-    var d = new Date(ts);
-    return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
-  }
-  function status(text, seal, meta) {
-    /* v106: status de sucesso/erro de sync carrega a última
-       sincronização do servidor (HH:MM) quando houver — o syncInfo
-       mostra texto e selo, e "sincronizado às 09:41" é conferível.
-       Selo (2º argumento) não muda: banner decide pelo prefixo dele. */
-    var ultima = ultimaSyncServidorMs();
-    if (text && ultima &&
-        /sincroniz|acervo|sem acesso|nuvem|fila|bloqueado|mais antigas|conversa antiga|reconectar/i.test(text) &&
-        text.indexOf("Última sincronização do servidor") === -1)
-      text += " Última sincronização do servidor às " + horaHHMM(ultima) + ".";
-    if (hooks && hooks.onStatus) hooks.onStatus(text, seal, meta || {});
+  function status(text, seal) {
+    if (hooks && hooks.onStatus) hooks.onStatus(text, seal);
   }
   function erroLogin(e) {
     var code = (e && e.code) || "";
@@ -178,14 +127,14 @@
     });
   }
   /* v61: contrato com a frente do HTML/SW — SDK compat 10.12.2 vendor
-     local em ../vendor/ primeiro (mesmo ?v=107 do precache), CDN gstatic
+     local em ../vendor/ primeiro (mesmo ?v=108 do precache), CDN gstatic
      só como reserva se o arquivo local faltar/falhar. ATENÇÃO: se a CSP
      da página não listar www.gstatic.com em script-src, o navegador
      bloqueia a reserva CDN e só o vendor funciona (ver relatório). */
   async function loadSdkPart(file, pronto) {
     if (pronto()) return;
     try {
-      await loadScript("../vendor/" + file + "?v=107");
+      await loadScript("../vendor/" + file + "?v=108");
       if (pronto()) return;
       throw { code: "local/sdk-missing" };
     } catch (eVendor) {
@@ -402,32 +351,11 @@
      acabou (listenGen novo faz callback atrasado cair no guard). Os
      cursores de paginação também zeram: página da conta anterior não
      pode ser aplicada na conta seguinte (F2-09). */
-  function atualizarListenDead() {
-    listenDead = !!(colDead.photos || colDead.chat || colDead.extras);
-  }
-  /* v106: cancela o retry pendente (timer + alvos) e invalida o
-     callback dele pela geração — sessão nova/reabertura manual nunca
-     é atropelada por um timer velho. Não zera o contador de backoff:
-     quem zera é snapshot do servidor, reconectar() ou sessão nova. */
-  function cancelarRetryListen() {
-    listenRetryGen++;
-    if (listenRetryTimer) { clearTimeout(listenRetryTimer); listenRetryTimer = null; }
-    listenRetryPendente = {};
-  }
   function pararListeners() {
     listenGen++;
-    genCol.photos++; genCol.chat++; genCol.extras++;
-    cancelarRetryListen();
-    listenRetryTentativas = {};
-    permissaoTentativas = {};
-    colDead = { photos: false, chat: false, extras: false };
-    colParada = { photos: false, chat: false, extras: false };
-    atualizarListenDead();
-    lastServerSnapAt = { photos: 0, chat: 0 };
-    listenAbertoEm = { photos: 0, chat: 0 };
+    listenDead = false;
     unsub.forEach(function (fn) { try { fn(); } catch (e) {} });
     unsub = [];
-    unsubCol = { photos: null, chat: null }; unsubExtra = [];
     chatCursor = null; chatHasMore = true;
     photosCursor = null; photosHasMore = true;
     retriedCol = {};
@@ -561,7 +489,7 @@
     /* Áudio/arquivo NUNCA passam pelo compressor de imagem (apagaria o conteúdo).
        Mídia já sincronizada não re-sobe no "visto" (readBy): só os campos leves. */
     if (item.mediaSynced && !item.deleted && (item.kind === "audio" || item.mediaType === "file" || item.mediaType === "image") && item.type === "chat") {
-      delete data.dataUrl; delete data.thumb; delete data.mime; /* v107: mime solto descasa do remoto */
+      delete data.dataUrl; delete data.thumb;
     } else if (item.deleted) {
       /* v59: exclusão não deixa legenda/texto/lugar na nuvem. */
       data.dataUrl = ""; data.thumb = ""; data.caption = ""; data.text = "";
@@ -583,8 +511,6 @@
       if (!item.videoReady) { delete data.videoReady; delete data.videoChunks; }
     } else if (data.dataUrl && item.kind !== "audio" && item.mediaType !== "file") {
       data.dataUrl = await compressDataUrl(data.dataUrl);
-      /* v107: recomprimiu p/ JPEG — mime acompanha a cabeça (regra 703) */
-      if (/^data:image\/jpeg;base64,/.test(data.dataUrl || "")) data.mime = "image/jpeg";
     }
     /* thumb pequena já cabe; se estourar junto, a foto principal basta */
     if (data.thumb && data.dataUrl &&
@@ -748,305 +674,6 @@
     if (onProgress) { try { onProgress(total, total); } catch (e) {} }
     return montarVideo(docs, total, item.fileSize, item.mime);
   }
-
-  /* ===== v107: validador-espelho da regra 703 + auto-reparo =====
-     A regra publicada (703 linhas) NÃO muda. Antes de gravar, o payload
-     é reparado deterministicamente (lossless primeiro) e validado
-     contra o espelho fiel da regra, incluindo pós-merge e grandfather
-     igual(). O que não repara vai para quarentena local com motivo —
-     nunca loop de retry queimando cota, nunca banner eterno no feed. */
-  var REPAIR_VER = 107;
-  var CAMPOS_FOTOS = ["id","type","caption","text","place","date","author","favorite","deleted","mediaType","lat","lng","expiresAt","createdAt","updatedAt","thumb","targetId","readBy","seenAt","dataUrl","mime","favBy","bio","spotifyUrl","spotifyTitle","musicIdx","archived","hideLikes","commentsOff","pinned","pinnedAt","carouselId","carouselIndex","replyTo","replyText","replyAuthor","kind","durationMs","fileName","fileSize","parentId","emoji","videoChunks","videoReady"];
-  var CAMPOS_CHAT = CAMPOS_FOTOS.concat(["authorEmail"]);
-  var TIPOS_FOTOS = ["","photo","text","story","comment","like","reaction","profile"];
-  var TIPOS_CHAT = ["","chat"];
-  var MIME_RE = /^(image\/(jpeg|jpg|png|webp|gif)|audio\/(mp4|aac|webm|ogg|mpeg|x-m4a)|video\/(mp4|webm)|application\/(pdf|msword|vnd\.openxmlformats-officedocument\.wordprocessingml\.document|vnd\.ms-excel|vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet|vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.presentationml\.presentation|zip|x-zip-compressed|octet-stream|json)|text\/(plain|markdown|csv))(; ?[A-Za-z0-9-]+=[A-Za-z0-9._+-]+)*$/;
-  function igual703(d, remoto, campo) {
-    return !!remoto && campo in remoto && d[campo] === remoto[campo];
-  }
-  function tamStr703(d, campo) {
-    return (d && typeof d[campo] === "string") ? d[campo].length : 0;
-  }
-  function cabeca703(u, m) {
-    var partes = String(u).split(","), cab = partes[0];
-    var base = (typeof m === "string" && m !== "") ? m.split(";")[0] : "";
-    if (partes.length < 2 || cab.length > 160) return false;
-    var padrao = /^data:(image\/(jpeg|jpg|png|webp|gif)|audio\/(mp4|aac|webm|ogg|mpeg|x-m4a)|video\/(mp4|webm)|application\/(pdf|msword|vnd\.openxmlformats-officedocument\.wordprocessingml\.document|vnd\.ms-excel|vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet|vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.presentationml\.presentation|zip|x-zip-compressed|octet-stream|json)|text\/(plain|markdown|csv))(; ?[A-Za-z0-9-]+=[A-Za-z0-9._+-]+)*;base64$/;
-    if (!padrao.test(cab) && cab !== "data:;base64") return false;
-    if (base === "") return cab !== "data:;base64";
-    if (cab === "data:" + base + ";base64") return true;
-    if (cab === "data:;base64") return base === "application/octet-stream";
-    var esc = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp("^data:" + esc + "(; ?[A-Za-z0-9-]+=[A-Za-z0-9._+-]+)*;base64$").test(cab);
-  }
-  /* Espelho puro: {colecao, docId, payload, remoto|null, agora} */
-  function validarPayload703(entrada) {
-    var colecao = entrada.colecao, docId = entrada.docId;
-    var remoto = entrada.remoto || null;
-    var agora = entrada.agora || Date.now();
-    var d = {};
-    if (remoto) Object.keys(remoto).forEach(function (k) { d[k] = remoto[k]; });
-    Object.keys(entrada.payload || {}).forEach(function (k) { d[k] = entrada.payload[k]; });
-    var campos = colecao === "chat" ? CAMPOS_CHAT : CAMPOS_FOTOS;
-    var tipos = colecao === "chat" ? TIPOS_CHAT : TIPOS_FOTOS;
-    var v = [];
-    function falha(campo, regra) { v.push({ campo: campo, regra: regra }); }
-    /* allowlist: create só campos; update só chave nova da lista */
-    Object.keys(entrada.payload || {}).forEach(function (k) {
-      if (campos.indexOf(k) === -1 && (!remoto || !(k in remoto))) falha(k, "allowlist");
-    });
-    function strTipo(c) { if (c in d && !igual703(d, remoto, c) && typeof d[c] !== "string") falha(c, "tiposOk"); }
-    ["caption","text","place","bio","replyText","fileName","spotifyUrl","spotifyTitle","dataUrl","thumb","mime"].forEach(strTipo);
-    function strMax(c, max) { if (c in d && !igual703(d, remoto, c) && (typeof d[c] !== "string" || d[c].length > max)) falha(c, "tiposOk"); }
-    strMax("targetId",128); strMax("parentId",128); strMax("replyTo",128);
-    strMax("carouselId",128); strMax("emoji",16); strMax("id",256);
-    if (!igual703(d, remoto, "date") && d.date !== undefined && d.date !== "" &&
-        !(typeof d.date === "string" && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(d.date))) falha("date","tiposOk");
-    function enumOk(c, vals) { if (c in d && !igual703(d, remoto, c) && vals.indexOf(d[c]) === -1) falha(c, "tiposOk"); }
-    enumOk("mediaType", ["","image","audio","file","video"]);
-    enumOk("kind", ["","audio"]);
-    enumOk("replyAuthor", ["","Vitor","Lenara"]);
-    enumOk("author", ["","Vitor","Lenara"]);
-    enumOk("authorEmail", ["","vitorhugoferreirasilva820@gmail.com","santoslenara71@gmail.com"]);
-    enumOk("type", tipos);
-    ["favorite","deleted","archived","hideLikes","commentsOff","pinned","videoReady"].forEach(function (c) {
-      if (c in d && !igual703(d, remoto, c) && typeof d[c] !== "boolean") falha(c, "tiposOk");
-    });
-    if (!igual703(d, remoto, "favBy") && d.favBy !== undefined && d.favBy !== "" &&
-        !(typeof d.favBy === "string" && /^(Vitor|Lenara)(,(Vitor|Lenara))?$/.test(d.favBy))) falha("favBy","tiposOk");
-    function coord(c, max) { if (c in d && !igual703(d, remoto, c) && d[c] !== null &&
-      !(typeof d[c] === "number" && d[c] >= -max && d[c] <= max)) falha(c, "tiposOk"); }
-    coord("lat",90); coord("lng",180);
-    var teto = agora + 366 * 86400000;
-    function num(c, min, max) { if (c in d && !igual703(d, remoto, c) &&
-      !(typeof d[c] === "number" && d[c] >= min && d[c] <= max)) falha(c, "tiposOk"); }
-    num("createdAt",0,teto); num("updatedAt",0,teto); num("expiresAt",0,teto);
-    num("pinnedAt",0,teto); num("seenAt",0,teto); num("carouselIndex",0,10000);
-    num("musicIdx",0,1000000); num("durationMs",0,86400000); num("fileSize",0,1000000000);
-    if ("videoChunks" in d && !igual703(d, remoto, "videoChunks") &&
-        !(Number.isInteger(d.videoChunks) && d.videoChunks >= 0 && d.videoChunks <= 20)) falha("videoChunks","tiposOk");
-    if ("readBy" in d && !igual703(d, remoto, "readBy") &&
-        !(Array.isArray(d.readBy) && d.readBy.length <= 2 &&
-          d.readBy.every(function (r) { return r === "Vitor" || r === "Lenara"; }))) falha("readBy","readByOk");
-    /* mídia/textos com grandfather de total */
-    var midiaNova = tamStr703(d,"dataUrl") + tamStr703(d,"thumb");
-    var midiaAntiga = remoto ? tamStr703(remoto,"dataUrl") + tamStr703(remoto,"thumb") : 0;
-    if (!(midiaNova <= 950*1024 || midiaNova <= midiaAntiga)) falha("dataUrl","midiaOk");
-    function textoTotal(x) { return ["text","caption","replyText","bio","place","fileName","spotifyUrl","spotifyTitle"]
-      .reduce(function (n,c) { return n + tamStr703(x,c); }, 0); }
-    var textosOk = tamStr703(d,"text")<=5000 && tamStr703(d,"caption")<=1000 &&
-      tamStr703(d,"replyText")<=1000 && tamStr703(d,"bio")<=500 && tamStr703(d,"place")<=500 &&
-      tamStr703(d,"fileName")<=255 && tamStr703(d,"spotifyUrl")<=500 && tamStr703(d,"spotifyTitle")<=200;
-    if (!(textosOk || (remoto && textoTotal(d) <= textoTotal(remoto)))) falha("text","textosOk");
-    if (!igual703(d, remoto, "spotifyUrl") && d.spotifyUrl !== undefined && d.spotifyUrl !== "" &&
-        !(typeof d.spotifyUrl === "string" && /^https:\/\/open\.spotify\.com\/.*/.test(d.spotifyUrl))) falha("spotifyUrl","spotifyOk");
-    if (!igual703(d, remoto, "mime") && d.mime !== undefined && d.mime !== "" &&
-        !(typeof d.mime === "string" && d.mime.length <= 128 && MIME_RE.test(d.mime))) falha("mime","mimeOk");
-    if (!igual703(d, remoto, "dataUrl") && d.dataUrl !== undefined && d.dataUrl !== "" &&
-        !(typeof d.dataUrl === "string" && cabeca703(d.dataUrl, d.mime))) falha("dataUrl","dataUrlOk");
-    if (!igual703(d, remoto, "thumb") && d.thumb !== undefined && d.thumb !== "" &&
-        !(typeof d.thumb === "string" && d.thumb.split(",").length >= 2 &&
-          d.thumb.split(",")[0].length <= 64 &&
-          /^data:image\/(jpeg|jpg|png|webp|gif);base64$/.test(d.thumb.split(",")[0]))) falha("thumb","thumbOk");
-    /* autoria imutável */
-    if ("id" in d && !igual703(d, remoto, "id") && d.id !== docId) falha("id","autoriaOk");
-    ["author","authorEmail","type"].forEach(function (c) {
-      if (remoto && remoto[c] && d[c] !== remoto[c]) falha(c, "autoriaOk");
-    });
-    if (d.type === "profile" && (d.author === "Vitor" || d.author === "Lenara") &&
-        docId !== "profile-" + d.author) falha("author","autoriaOk");
-    /* tombstone */
-    var tombVideo = d.mediaType === "video" || "videoChunks" in d ||
-      (remoto && remoto.mediaType === "video");
-    if (d.deleted === true && !(remoto && remoto.deleted === true)) {
-      ["dataUrl","thumb","caption","text","place","bio","replyText","emoji","parentId","replyAuthor"]
-        .forEach(function (c) { if ((d[c] || "") !== "") falha(c, "tombstoneOk"); });
-      if (d.lat !== null && d.lat !== undefined) falha("lat","tombstoneOk");
-      if (d.lng !== null && d.lng !== undefined) falha("lng","tombstoneOk");
-      if (d.videoReady === true) falha("videoReady","tombstoneOk");
-      if (tombVideo) {
-        if ((d.mime || "") !== "") falha("mime","tombstoneOk");
-        if ((d.fileSize || 0) !== 0) falha("fileSize","tombstoneOk");
-        if ((d.durationMs || 0) !== 0) falha("durationMs","tombstoneOk");
-      }
-    }
-    /* vídeo */
-    if (d.mediaType === "video") {
-      if (d.deleted !== true) {
-        var n = d.videoChunks, t = d.fileSize;
-        var manifesto = (d.dataUrl || "") === "" && typeof d.mime === "string" &&
-          /^video\/(mp4|webm)(; ?[A-Za-z0-9-]+=[A-Za-z0-9._+-]+)*$/.test(d.mime) &&
-          Number.isInteger(n) && n >= 1 && n <= 20 &&
-          typeof t === "number" && t >= 1 && t <= 12000000 &&
-          (d.videoReady !== true || (t <= n*600000 && t > (n-1)*600000));
-        if (!manifesto) falha("videoChunks","videoOk");
-      }
-    } else {
-      if (typeof d.mime === "string" && /^video\//.test(d.mime)) falha("mime","videoOk");
-      if (typeof d.dataUrl === "string" && /^data:video\//.test(d.dataUrl.split(",")[0])) falha("dataUrl","videoOk");
-      if (d.videoReady === true) falha("videoReady","videoOk");
-    }
-    return { ok: v.length === 0, violacoes: v };
-  }
-  function papelDeValor(x) {
-    var t = String(x || "").trim().toLowerCase();
-    if (t === "vitor" || t === "vitorhugoferreirasilva820@gmail.com") return "Vitor";
-    if (t === "lenara" || t === "santoslenara71@gmail.com") return "Lenara";
-    return "";
-  }
-  function saneiaPapeis(x) {
-    var lista = Array.isArray(x) ? x : (typeof x === "string" && x ? x.split(",") : []);
-    var out = [];
-    lista.forEach(function (r) { var p = papelDeValor(r); if (p && out.indexOf(p) === -1) out.push(p); });
-    return out.slice(0, 2);
-  }
-  /* Reparo determinístico do payload (não inventa conteúdo/autoria/
-     manifesto). Devolve {payload, reparos:[codigos], quarentena?:motivo} */
-  function repararPayload703(item, entrada) {
-    var data = {}, reparos = [];
-    Object.keys(entrada.payload || {}).forEach(function (k) { data[k] = entrada.payload[k]; });
-    var remoto = entrada.remoto || null, agora = entrada.agora || Date.now();
-    function marca(c) { if (reparos.indexOf(c) === -1) reparos.push(c); }
-    /* textos/tipos legados */
-    ["caption","text","place","bio","replyText","fileName","spotifyUrl","spotifyTitle"].forEach(function (c) {
-      if (data[c] !== undefined && typeof data[c] !== "string") { data[c] = data[c] == null ? "" : String(data[c]); marca("tipo-texto"); }
-    });
-    if (data.readBy !== undefined) { var rb = saneiaPapeis(data.readBy);
-      if (JSON.stringify(rb) !== JSON.stringify(data.readBy)) { data.readBy = rb; marca("readBy"); } }
-    if (typeof data.favBy === "string" && data.favBy) { var fb = saneiaPapeis(data.favBy).join(",");
-      if (fb !== data.favBy) { data.favBy = fb; marca("favBy"); } }
-    if (data.replyAuthor !== undefined && ["","Vitor","Lenara"].indexOf(data.replyAuthor) === -1) {
-      data.replyAuthor = papelDeValor(data.replyAuthor); marca("replyAuthor"); }
-    ["targetId","parentId","replyTo","carouselId"].forEach(function (c) {
-      if (typeof data[c] === "string" && data[c].length > 128) { data[c] = ""; marca("id-longo"); } });
-    if (typeof data.emoji === "string" && data.emoji.length > 16) { data.emoji = ""; marca("emoji"); }
-    if (data.date !== undefined && data.date !== "" &&
-        !(typeof data.date === "string" && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(data.date))) {
-      var ts = typeof data.createdAt === "number" && data.createdAt > 0 ? data.createdAt : 0;
-      data.date = ts ? new Date(ts).toISOString().slice(0,10) : ""; marca("date"); }
-    var latOk = data.lat === null || data.lat === undefined ||
-      (typeof data.lat === "number" && data.lat >= -90 && data.lat <= 90);
-    var lngOk = data.lng === null || data.lng === undefined ||
-      (typeof data.lng === "number" && data.lng >= -180 && data.lng <= 180);
-    if (!latOk || !lngOk) { data.lat = null; data.lng = null; marca("coords"); }
-    var teto = agora + 366 * 86400000;
-    ["createdAt","updatedAt","expiresAt","pinnedAt","seenAt"].forEach(function (c) {
-      if (data[c] !== undefined && !(typeof data[c] === "number" && data[c] >= 0 && data[c] <= teto)) {
-        data[c] = typeof data[c] === "number" && data[c] > teto ? teto : 0; marca("tempo"); } });
-    if (data.mediaType !== undefined && ["","image","audio","file","video"].indexOf(data.mediaType) === -1) {
-      data.mediaType = ""; marca("mediaType"); }
-    if (data.kind !== undefined && ["","audio"].indexOf(data.kind) === -1) { data.kind = ""; marca("kind"); }
-    if (data.spotifyUrl && !/^https:\/\/open\.spotify\.com\/.*/.test(data.spotifyUrl)) {
-      data.spotifyUrl = ""; marca("spotify"); }
-    ["favorite","deleted","archived","hideLikes","commentsOff","pinned","videoReady"].forEach(function (c) {
-      if (data[c] !== undefined && typeof data[c] !== "boolean") { data[c] = !!data[c]; marca("bool"); } });
-    /* autoria: remoto manda (omitir imutável divergente); perfil pelo id */
-    if (item && item.type === "profile" && /^profile-(Vitor|Lenara)$/.test(item.id || "")) {
-      var dono = item.id.slice(8);
-      if (data.author !== dono) { data.author = dono; marca("perfil-autor"); }
-    } else if (data.author !== undefined && ["","Vitor","Lenara"].indexOf(data.author) === -1) {
-      data.author = papelDeValor(data.author) || (remoto ? "" : (entrada.papel || ""));
-      marca("autor");
-    }
-    if (remoto) ["author","type","authorEmail"].forEach(function (c) {
-      if (remoto[c] && data[c] !== undefined && data[c] !== remoto[c]) { delete data[c]; marca("imutavel-omitido"); }
-    });
-    /* mime × dataUrl: cabeça válida manda; sinônimo canônico dos 2 lados */
-    if (data.dataUrl && typeof data.dataUrl === "string" && data.mediaType !== "video") {
-      var virgula = data.dataUrl.indexOf(",");
-      var cab = virgula >= 0 ? data.dataUrl.slice(0, virgula) : "";
-      var corpo = virgula >= 0 ? data.dataUrl.slice(virgula + 1) : "";
-      var mCab = /^data:([^;,]+)(;[^,]*)?;base64$/.exec(cab);
-      var mimeCab = mCab ? normalizeMime(mCab[1]) : "";
-      var mimeCampo = normalizeMime(data.mime || "");
-      if (cab === "data:;base64") {
-        if (data.mime !== "application/octet-stream") { data.mime = "application/octet-stream"; marca("mime-dataurl"); }
-      } else if (mimeCab && MIME_RE.test(mimeCab)) {
-        if (data.mime !== mimeCab || cab !== "data:" + mimeCab + ";base64") marca("mime-dataurl");
-        data.mime = mimeCab; data.dataUrl = "data:" + mimeCab + ";base64," + corpo;
-      } else if (mimeCampo && MIME_RE.test(mimeCampo) && corpo && /^[A-Za-z0-9+/=\s]+$/.test(corpo.slice(0,200))) {
-        data.mime = mimeCampo; data.dataUrl = "data:" + mimeCampo + ";base64," + corpo; marca("mime-dataurl");
-      } else if (corpo && /^[A-Za-z0-9+/=]+$/.test(corpo.slice(0,200))) {
-        data.mime = "application/octet-stream";
-        data.dataUrl = "data:application/octet-stream;base64," + corpo; marca("mime-dataurl");
-      } else {
-        return { payload: data, reparos: reparos, quarentena: "midia-ilegivel" };
-      }
-    } else if (data.mime !== undefined) {
-      var mn = normalizeMime(data.mime);
-      if (mn !== data.mime) { data.mime = mn; marca("mime"); }
-      if (data.mime && !MIME_RE.test(data.mime) && !data.dataUrl) { data.mime = ""; marca("mime"); }
-    }
-    /* thumb inválida: normaliza ou descarta (miniatura, nunca o item) */
-    if (data.thumb && typeof data.thumb === "string" &&
-        !/^data:image\/(jpeg|jpg|png|webp|gif);base64,/.test(data.thumb)) {
-      data.thumb = ""; marca("thumb");
-    }
-    /* vídeo */
-    if (data.mediaType === "video" && data.deleted !== true) {
-      data.dataUrl = "";
-      var blob = item && item.blob;
-      if (blob && blob.size) {
-        data.videoChunks = videoChunkCount(blob.size); data.fileSize = blob.size;
-        var vm = normalizeMime(blob.type || data.mime);
-        if (VIDEO_MIMES.indexOf(vm) !== -1) data.mime = vm;
-        if (!item.videoReady) delete data.videoReady; else data.videoReady = true;
-        marca("video-manifesto");
-      } else if (remoto && remoto.mediaType === "video" && remoto.videoChunks) {
-        ["mime","videoChunks","videoReady","fileSize"].forEach(function (c) { delete data[c]; });
-        marca("video-remoto");
-      } else {
-        return { payload: data, reparos: reparos, quarentena: "video-sem-bytes" };
-      }
-    } else if (data.mediaType !== "video") {
-      if (data.videoReady === true) { data.videoReady = false; marca("video-solto"); }
-      if (typeof data.mime === "string" && /^video\//.test(data.mime) && !data.dataUrl) {
-        data.mime = ""; marca("video-solto"); }
-    }
-    /* tombstone explícito e limpo (merge exige mandar os vazios) */
-    if (data.deleted === true) {
-      ["dataUrl","thumb","caption","text","place","bio","replyText","emoji","parentId","replyAuthor","spotifyUrl","spotifyTitle","favBy"]
-        .forEach(function (c) { if (data[c] !== "") { data[c] = ""; marca("tombstone"); } });
-      data.lat = null; data.lng = null; data.videoReady = false;
-      var ehVideo = data.mediaType === "video" || (remoto && remoto.mediaType === "video") ||
-        (item && (item.mediaType === "video" || item.videoChunks));
-      if (ehVideo) {
-        data.mediaType = "video"; data.mime = ""; data.fileSize = 0; data.durationMs = 0;
-        var nChunks = (remoto && remoto.videoChunks) || data.videoChunks ||
-          (item && (item.videoChunks || item.videoUploaded)) || 0;
-        data.videoChunks = Math.max(0, Math.min(20, Math.floor(Number(nChunks) || 0)));
-        marca("tombstone-video");
-      } else if (data.mime && !MIME_RE.test(data.mime)) { data.mime = ""; marca("tombstone"); }
-    }
-    /* texto acima do teto nunca é truncado calado */
-    var tetos = { text:5000, caption:1000, replyText:1000, bio:500, place:500, fileName:255, spotifyUrl:500, spotifyTitle:200 };
-    for (var campo in tetos) {
-      if (tamStr703(data, campo) > tetos[campo]) {
-        var totalNovo = ["text","caption","replyText","bio","place","fileName","spotifyUrl","spotifyTitle"]
-          .reduce(function (n,c) { return n + tamStr703(data,c); }, 0);
-        var totalRemoto = remoto ? ["text","caption","replyText","bio","place","fileName","spotifyUrl","spotifyTitle"]
-          .reduce(function (n,c) { return n + tamStr703(remoto,c); }, 0) : 0;
-        if (!remoto || totalNovo > totalRemoto)
-          return { payload: data, reparos: reparos, quarentena: "texto-grande" };
-      }
-    }
-    return { payload: data, reparos: reparos };
-  }
-  function hashPayload703(data) {
-    var txt = "";
-    try { txt = JSON.stringify(data, Object.keys(data).sort()); } catch (e) { txt = String(Date.now()); }
-    var h = 5381;
-    for (var i = 0; i < txt.length; i++) h = ((h << 5) + h + txt.charCodeAt(i)) >>> 0;
-    return h.toString(36) + "-" + txt.length;
-  }
-  function quarentenar(item, motivo, reparos) {
-    item.syncState = "quarantine";
-    item.syncQuarantine = { motivo: motivo || "payload-recusado",
-      reparos: reparos || [], ver: item.updatedAt || 0, em: Date.now(),
-      repairVer: REPAIR_VER };
-    item.syncLastErrorCode = "permission-denied"; item.syncNextRetryAt = 0;
-  }
-
   var retryTimer = null, blockedRetried = false;
   function ehTemporario(code) {
     return ["unavailable","deadline-exceeded","aborted","internal","resource-exhausted","cancelled"].indexOf(code) !== -1;
@@ -1154,13 +781,6 @@
     try {
       var agora = Date.now();
       var devidos = fila.filter(function (i) {
-        /* v107: quarentena só sai por edição (updatedAt novo), toque
-           manual (retrySyncItems limpa) ou repairVer futuro */
-        if (i.syncState === "quarantine") {
-          var q = i.syncQuarantine || {};
-          if ((i.updatedAt || 0) === (q.ver || 0) && (q.repairVer || 0) >= REPAIR_VER) return false;
-          i.syncState = ""; delete i.syncQuarantine; i.syncAttempts = 0;
-        }
         if (i.syncState === "blocked" && !retryBlocked &&
             (i.syncBlockedVer === undefined || i.syncBlockedVer === (i.updatedAt || 0))) return false;
         return (i.syncNextRetryAt || 0) <= agora;
@@ -1198,36 +818,6 @@
           if (item.type === "chat" && !item.authorEmail && item.author &&
               item.author === coupleRole(user.email)) data.authorEmail = normEmail(user.email);
           var ref = db.collection(col).doc(item.id);
-          /* v107: reparo determinístico + validador-espelho 703 antes
-             de gravar. Item com histórico lê o remoto (imutáveis e
-             grandfather só se decidem contra ele); item novo repara
-             como create. Sem reparo possível = quarentena, zero cota. */
-          var remoto703 = null;
-          if (precisaConferirRemoto(item) || item.syncState === "blocked" ||
-              item.type === "profile" || item.mediaType === "video" || item.deleted) {
-            try {
-              var snap703 = await ref.get();
-              if (!sessaoAtual()) { sessaoTrocou = true; break; }
-              if (snap703 && snap703.exists) remoto703 = snap703.data() || null;
-            } catch (eGet) {
-              if (ehTemporario(String((eGet && eGet.code) || ""))) throw eGet;
-            }
-          }
-          var reparo703 = repararPayload703(item, { payload: data, remoto: remoto703,
-            papel: coupleRole(user.email), agora: Date.now() });
-          data = reparo703.payload;
-          var valid703 = reparo703.quarentena ? { ok: false, violacoes: [{ campo: "", regra: reparo703.quarentena }] }
-            : validarPayload703({ colecao: col, docId: item.id, payload: data,
-                remoto: remoto703, agora: Date.now() });
-          if (!valid703.ok) {
-            quarentenar(item, reparo703.quarentena ||
-              ("validacao-" + (valid703.violacoes[0] ? valid703.violacoes[0].regra : "703")),
-              reparo703.reparos);
-            await hooks.saveItem(item);
-            continue;
-          }
-          item.syncRepairHash = hashPayload703(data);
-          item.syncRepairVer = REPAIR_VER;
           if (item.deleted) {
             /* v61: tombstone vence mesmo se o remoto foi editado depois:
                grava deleted=true (prepareForRemote já limpa o conteúdo) e
@@ -1273,7 +863,6 @@
           enviados++;
           if (item.type === "chat" && item.dataUrl && data.dataUrl) item.mediaSynced = true;
           item.syncAttempts = 0; item.syncLastErrorCode = ""; item.syncNextRetryAt = 0; item.syncState = ""; item.syncBlockedVer = 0;
-          delete item.syncQuarantine; delete item.syncRepairHash; delete item.syncRepairVer;
           /* v57: editado enquanto enviava (ex.: curtir durante o upload da foto)?
              continua na fila para mandar a versão nova, em vez de perder a edição.
              v61: tombstone carimbado agora também conta como "sem edição". */
@@ -1292,12 +881,7 @@
              seguem; bloqueado tenta de novo ao reabrir o app, reconectar,
              logar de novo ou ser editado. Mesmo com a sessão morta, cada
              item é marcado e o status final diz para entrar de novo. */
-          if (code === "permission-denied" && item.syncRepairVer === REPAIR_VER && item.syncRepairHash) {
-            /* v107: payload reparado e validado ainda recusado —
-               quarentena com motivo, sem loop a cada visibility/online */
-            quarentenar(item, "recusado-apos-reparo", []);
-          }
-          else if (code === "permission-denied" || code === "unauthenticated" || !ehTemporario(code)) {
+          if (code === "permission-denied" || code === "unauthenticated" || !ehTemporario(code)) {
             item.syncState = "blocked"; item.syncBlockedVer = item.updatedAt || 0; item.syncNextRetryAt = 0;
           }
           else item.syncNextRetryAt = Date.now() +
@@ -1317,28 +901,23 @@
     if (!restantes.length) {
       status(exclusoesRespeitadas
         ? "☁️ Sincronizado entre os aparelhos (exclusão feita no outro aparelho foi respeitada aqui)"
-        : "☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado",
-        { kind: "fila", ok: true, fila: 0, bloqueados: 0, quarentena: 0 });
+        : "☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado");
       return;
     }
     var comErro = restantes.filter(function (i) { return i.syncLastErrorCode; });
     var bloqueados = restantes.filter(function (i) { return i.syncState === "blocked"; }).length;
-    var quarentenaN = restantes.filter(function (i) { return i.syncState === "quarantine"; }).length;
     var codeFinal = primeiroErro || (comErro[0] && comErro[0].syncLastErrorCode) || "";
-    var metaFila = { kind: "fila", code: codeFinal, fila: restantes.length,
-      bloqueados: bloqueados, quarentena: quarentenaN };
     /* v57: item que só entrou na fila durante o envio não é erro */
-    if (!codeFinal) status("⏳ Enviando " + restantes.length + " item(ns) para a nuvem…", "⏳ " + restantes.length + " enviando", metaFila);
-    else status(mensagemSync(codeFinal, restantes.length, bloqueados + quarentenaN, enviados), "⚠️ " + restantes.length + " na fila", metaFila);
+    if (!codeFinal) status("⏳ Enviando " + restantes.length + " item(ns) para a nuvem…", "⏳ " + restantes.length + " enviando");
+    else status(mensagemSync(codeFinal, restantes.length, bloqueados, enviados), "⚠️ " + restantes.length + " na fila");
     /* v61: bloqueado não agenda retry sozinho (espera reabrir/reconectar/
        logar/editar); temporário e item novo na fila agendam normalmente. */
     var esperas = restantes
-      .filter(function (i) { return i.syncState !== "blocked" && i.syncState !== "quarantine"; })
+      .filter(function (i) { return i.syncState !== "blocked"; })
       .map(function (i) { return Math.max(1000, (i.syncNextRetryAt || 0) - Date.now()); });
     if (esperas.length) agendarRetry(Math.min.apply(null, esperas));
   }
   var chatCursor = null, chatHasMore = true, chatLoadingOlder = false;
-  var lastSnapAt = 0; /* v105 watchdog: último snapshot recebido */
   /* v61: photos também paginado (antes listener sem limit lia a coleção
      inteira a cada abertura — cota do Spark). Janela inicial de 300, bem
      maior que a do chat (100), porque feed/comentários/reações/stories/
@@ -1347,7 +926,7 @@
      normal; o que for mais antigo vem por loadOlderPhotos() ao rolar
      (app.js chama). Item fora da janela NÃO é apagado localmente:
      deliverBatch ignora docChanges "removed". */
-  var PHOTOS_LIMIT = 100, PHOTOS_PAGE = 100; /* v100 crash iPhone: janela inicial 300->100 (paginação cobre o resto) */
+  var PHOTOS_LIMIT = 300, PHOTOS_PAGE = 100;
   var photosCursor = null, photosHasMore = true, photosLoadingOlder = false;
   function deliverBatch(snap, gen, uid) {
     var batch = [];
@@ -1400,71 +979,23 @@
         await job;
       }
       return geracaoAtual(gen, uid) && batch.length > 0;
-    } catch (e) {
-      /* v106: erro mudo aqui virava "conversa antiga sumiu" sem sinal */
-      if (geracaoAtual(gen, uid))
-        status("⚠️ Não consegui carregar a conversa antiga (código: " + ((e && e.code) || "desconhecido") + "). Confira a internet e role de novo.", "⚠️ Conversa antiga");
-      return false;
-    } finally { chatLoadingOlder = false; }
+    } catch (e) { return false; } finally { chatLoadingOlder = false; }
   }
-  /* v106: doc que aparece no feed. Poesia (id poesia-AAAA-MM-DD ou
-     type poesia), curtida, comentário, reação, chat, perfil e story
-     dividem a coleção photos mas não são publicação visível; excluído
-     também não conta. Sem type (legado) conta como visível. */
-  function docVisivelFoto(d) {
-    var data = (d && d.data && d.data()) || {};
-    if (data.deleted) return false;
-    if (/^poesia-\d{4}-\d{2}-\d{2}$/.test((d && d.id) || "")) return false;
-    return ["poesia", "like", "comment", "reaction", "chat", "profile", "story"]
-      .indexOf(data.type) === -1;
-  }
-  /* v61: página seguinte de photos (posts/comentários/reações antigos).
-     v106: retorno distinguível para o app.js decidir sem chute —
-       "pagina":     veio página (pode haver mais; pode pedir de novo)
-       "fim":        acabou (a última página, se veio, já foi aplicada)
-       "sem-cursor": listener ainda não entregou cursor; tentar depois
-       "erro":       falhou (status ⚠️ já avisou) ou já há carga em curso
-     Todos são truthy: quem tratava boolean precisa comparar o string.
-     Uma chamada busca páginas até juntar ≥10 docs visíveis no feed ou
-     acabar, teto de 10 páginas — página só de poesia/curtida/comentário
-     não faz o feed parecer vazio nem exige rolar de novo. */
+  /* v61: página seguinte de photos (posts/comentários/reações antigos),
+     mesmo padrão do chat. app.js chama ao rolar o feed até o fim;
+     devolve true se veio algo, false se acabou ou falhou (sem quebrar). */
   async function loadOlderPhotos() {
-    if (!photosCursor) return "sem-cursor";
-    if (!photosHasMore) return "fim";
-    if (!db || !hooks || photosLoadingOlder) return "erro";
-    if (!geracaoAtual(authGen, authUid)) return "erro";
+    if (!db || !hooks || !photosCursor || !photosHasMore || photosLoadingOlder) return false;
+    if (!geracaoAtual(authGen, authUid)) return false;
     var gen = authGen, uid = authUid;
     photosLoadingOlder = true;
     try {
-      var batch = [], visiveis = 0;
-      for (var pagina = 0; pagina < 10 && visiveis < 10 && photosHasMore; pagina++) {
-        if (!photosCursor) break;
-        /* v105: parede de poesias — as 365 pré-publicadas têm o mesmo
-           createdAt (18/12) e, com a janela de 100 da v100, entopem a
-           paginação: páginas inteiras invisíveis no feed escondiam as
-           publicações anteriores. Cursor em poesia pula o bloco inteiro
-           pelo valor de createdAt (startAfter por valor), direto para
-           os itens reais mais antigos, sem baixar as 365.
-           v106: poesia sem createdAt válido NÃO pula para startAfter(0)
-           (isso varria a coleção do fim e perdia o lugar): usa o
-           snapshot do cursor, que o Firestore sabe posicionar. */
-        var cursorPoesia = /^poesia-\d{4}-\d{2}-\d{2}$/.test(photosCursor.id || "");
-        var criadoCursor = cursorPoesia ? (photosCursor.data() || {}).createdAt : null;
-        var qOlder = db.collection("photos").orderBy("createdAt", "desc");
-        qOlder = (cursorPoesia && typeof criadoCursor === "number" &&
-                  isFinite(criadoCursor) && criadoCursor > 0)
-          ? qOlder.startAfter(criadoCursor)
-          : qOlder.startAfter(photosCursor);
-        var snap = await qOlder.limit(PHOTOS_PAGE).get();
-        if (!geracaoAtual(gen, uid)) return "erro";
-        if (!snap.docs.length) { photosHasMore = false; break; }
-        photosCursor = snap.docs[snap.docs.length - 1];
-        photosHasMore = snap.docs.length === PHOTOS_PAGE;
-        snap.docs.forEach(function (d) {
-          batch.push(d.data());
-          if (docVisivelFoto(d)) visiveis++;
-        });
-      }
+      var snap = await db.collection("photos").orderBy("createdAt", "desc")
+        .startAfter(photosCursor).limit(PHOTOS_PAGE).get();
+      if (!geracaoAtual(gen, uid)) return false;
+      if (snap.docs.length) photosCursor = snap.docs[snap.docs.length - 1];
+      photosHasMore = snap.docs.length === PHOTOS_PAGE;
+      var batch = snap.docs.map(function (d) { return d.data(); });
       if (batch.length && hooks.applyRemoteBatch) {
         var job = applyChain.then(function () {
           if (!geracaoAtual(gen, uid)) return;
@@ -1473,373 +1004,120 @@
         applyChain = job.catch(function () {});
         await job;
       }
-      if (!geracaoAtual(gen, uid)) return "erro";
-      return photosHasMore ? "pagina" : "fim";
-    } catch (e) {
-      /* v106: erro mudo aqui virava "publicação antiga sumiu" sem sinal */
-      if (geracaoAtual(gen, uid))
-        status("⚠️ Não consegui carregar publicações mais antigas (código: " + ((e && e.code) || "desconhecido") + "). Confira a internet e role de novo.", "⚠️ Publicações antigas");
-      return "erro";
-    } finally { photosLoadingOlder = false; }
+      return geracaoAtual(gen, uid) && batch.length > 0;
+    } catch (e) { return false; } finally { photosLoadingOlder = false; }
   }
-  /* v106: fecha um unsubscribe tirando-o da lista geral (pararListeners
-     continua dono de fechar tudo de uma vez). */
-  function fecharUnsub(fn) {
-    if (!fn) return;
-    var i = unsub.indexOf(fn);
-    if (i !== -1) unsub.splice(i, 1);
-    try { fn(); } catch (e) {}
-  }
-  function rotuloAlvo(alvo) {
-    return alvo === "chat" ? "conversa" : alvo === "extras" ? "perfil e poesia" : "publicações";
-  }
-  /* v106: agenda a reabertura de um alvo (photos|chat|extras) com
-     backoff 5s→15s→45s→2min→5min (teto) e jitter de ±20%. Timer
-     ÚNICO: alvo novo entra no pendente e espera o mesmo timer.
-     Só dispara visível e online — escondido/offline, o pendente fica
-     guardado e visibilitychange/online/pageshow/focus disparam. */
-  function agendarRetryListen(alvo) {
-    if (colParada[alvo]) return;
-    listenRetryPendente[alvo] = true;
-    if (listenRetryTimer) return;
-    if (document.hidden || navigator.onLine === false) return;
-    var tentativas = listenRetryTentativas[alvo] || 0;
-    var base = LISTEN_BACKOFF_MS[Math.min(tentativas, LISTEN_BACKOFF_MS.length - 1)];
-    listenRetryTentativas[alvo] = tentativas + 1;
-    var delay = Math.round(base * (0.8 + Math.random() * 0.4));
-    var rGen = listenRetryGen, aGen = authGen, aUid = authUid;
-    listenRetryTimer = setTimeout(function () {
-      listenRetryTimer = null;
-      if (rGen !== listenRetryGen || !geracaoAtual(aGen, aUid)) return;
-      if (document.hidden || navigator.onLine === false) return; // pendente espera o evento
-      dispararRetryListen();
-    }, delay);
-  }
-  function dispararRetryListen() {
-    var alvos = Object.keys(listenRetryPendente);
-    listenRetryPendente = {};
-    if (listenRetryTimer) { clearTimeout(listenRetryTimer); listenRetryTimer = null; }
-    var reabriu = false;
-    alvos.forEach(function (alvo) {
-      if (colParada[alvo]) return;
-      if (alvo === "extras") { abrirExtras(); reabriu = true; }
-      else if (abrirColecao(alvo)) reabriu = true;
-    });
-    if (reabriu) flush();
-  }
-  /* v106: erro de listener nunca fica mudo nem morto sem timer.
-     unauthenticated trava o gate (v62). permission-denied renova o
-     token e tenta no máximo 2×; depois para (colParada) com status
-     ⚠️ e código — só reconectar()/novo login reabre. Demais erros:
-     refresh de token 1× por alvo (denuncia sessão revogada, v62) e,
-     persistindo, backoff agendarRetryListen em vez do listenDead
-     sem timer que só visibility/online salvava. */
-  function erroListener(alvo, e, aindaAtual) {
-    var code = (e && e.code) || "desconhecido";
-    if (code === "unauthenticated") {
-      travarGate(MSG_SESSAO_EXPIRADA, "🔐 Sessão expirada");
-      return;
-    }
-    colDead[alvo] = true; atualizarListenDead();
-    function reabrirAlvo() {
-      if (alvo === "extras") abrirExtras(); else abrirColecao(alvo);
-      flush();
-    }
-    function renovarToken(depois) {
-      if (!auth || !auth.currentUser) { depois(false); return; }
-      auth.currentUser.getIdToken(true).then(function () {
-        if (aindaAtual()) depois(true);
-      }, function (erroToken) {
-        if (!aindaAtual()) return;
-        if (decisaoErroToken(erroToken, navigator.onLine) === "travar") {
-          travarGate(MSG_SESSAO_EXPIRADA, "🔐 Sessão expirada");
-          return;
-        }
-        status(MSG_SEM_REDE_LOCAL, "📴 Sem internet · acervo local");
-        agendarRetryListen(alvo);
-      });
-    }
-    if (code === "permission-denied") {
-      if ((permissaoTentativas[alvo] || 0) >= 2) {
-        colParada[alvo] = true;
-        status("⚠️ Sem acesso à sincronização de " + rotuloAlvo(alvo) +
-          " (código: permission-denied; " + diag() + "). Tentei renovar o acesso 2 vezes e parei de tentar sozinho: toque em Reconectar ou entre de novo com a conta autorizada.",
-          "⚠️ Sync: permission-denied", { kind: "leitura", code: "permission-denied", alvo: alvo });
-        return;
-      }
-      permissaoTentativas[alvo] = (permissaoTentativas[alvo] || 0) + 1;
-      status("⚠️ Sem acesso à sincronização de " + rotuloAlvo(alvo) +
-        " (código: permission-denied). Renovando o acesso e tentando de novo (" +
-        permissaoTentativas[alvo] + " de 2)…", "⚠️ Sync: permission-denied",
-        { kind: "leitura", code: "permission-denied", alvo: alvo });
-      renovarToken(function (renovou) {
-        if (renovou) reabrirAlvo(); else agendarRetryListen(alvo);
-      });
-      return;
-    }
-    if (!retriedCol[alvo] && auth && auth.currentUser) {
-      retriedCol[alvo] = true;
-      renovarToken(function (renovou) {
-        if (renovou) reabrirAlvo(); else agendarRetryListen(alvo);
-      });
-      return;
-    }
-    status("⚠️ Sem acesso à sincronização de " + rotuloAlvo(alvo) +
-      " (código: " + code + "; " + diag() + "). Tentando de novo sozinho em instantes…",
-      "⚠️ Sync: " + code, { kind: "leitura", code: code, alvo: alvo });
-    agendarRetryListen(alvo);
-  }
-  /* v106: abre (ou reabre) UMA coleção, sem derrubar a outra.
-     Cursor/hasMore resetam a cada reabertura: paginação recomeça da
-     janela atual em vez de ficar presa num cursor velho/poesia. */
-  function abrirColecao(col) {
-    if (!db || !hooks || !geracaoAtual(authGen, authUid)) return false;
-    fecharUnsub(unsubCol[col]); unsubCol[col] = null;
-    var gen = ++genCol[col];
+  function listen() {
+    unsub.forEach(function (u) { try { u(); } catch (e) {} }); unsub = [];
+    /* v57: sem conta autorizada não escuta (evita reabrir listeners depois de
+       sair/trocar quando um getIdToken atrasado chama listen()).
+       v62: idem para geração velha/forjada (fora do casal, não
+       verificado ou uid que não é mais o corrente). */
+    if (!db || !hooks || !geracaoAtual(authGen, authUid)) return;
+    var gen = ++listenGen;
     var aGen = authGen, aUid = authUid;
-    colDead[col] = false; atualizarListenDead();
-    listenAbertoEm[col] = Date.now();
-    if (col === "chat") { chatCursor = null; chatHasMore = true; }
-    else { photosCursor = null; photosHasMore = true; }
-    /* v61: photos paginado como o chat — ver PHOTOS_LIMIT. Documento
-       antigo sem createdAt não entra em query orderBy; itens do app
-       sempre gravam createdAt.
-       v106: includeMetadataChanges separa cache de servidor. */
-    var query = col === "chat"
-      ? db.collection(col).orderBy("createdAt", "desc").limit(100)
-      : db.collection(col).orderBy("createdAt", "desc").limit(PHOTOS_LIMIT);
-    var fn = query.onSnapshot({ includeMetadataChanges: true }, function (snap) {
-      /* v62: snapshot atrasado de listener/sessão anterior não
-         renderiza, não move cursor e não diz "sincronizado". */
-      if (gen !== genCol[col] || !geracaoAtual(aGen, aUid)) return;
-      var meta = snap.metadata || {};
-      var doServidor = !meta.fromCache;
-      if (doServidor) {
-        /* v106: saúde e contadores só zeram com snapshot do servidor */
-        lastServerSnapAt[col] = Date.now();
-        lastSnapAt = lastServerSnapAt[col]; /* v105: compat do watchdog */
+    listenDead = false;
+    ["photos", "chat"].forEach(function (col) {
+      /* v61: photos com limit(300) como o chat tem limit(100) — ver
+         comentário de PHOTOS_LIMIT. Documento antigo sem createdAt não
+         entra em query orderBy; itens do app sempre gravam createdAt. */
+      var query = col === "chat"
+        ? db.collection(col).orderBy("createdAt", "desc").limit(100)
+        : db.collection(col).orderBy("createdAt", "desc").limit(PHOTOS_LIMIT);
+      unsub.push(query.onSnapshot(function (snap) {
+        /* v62: snapshot atrasado de listener/sessão anterior não
+           renderiza, não move cursor e não diz "sincronizado". */
+        if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
         retriedCol[col] = false;
-        permissaoTentativas[col] = 0;
-        listenRetryTentativas[col] = 0;
-        colParada[col] = false;
-        colDead[col] = false; atualizarListenDead();
-      }
-      if (col === "chat" && snap.docs.length) {
-        var last = snap.docs[snap.docs.length - 1];
-        if (!chatCursor || (last.data().createdAt || 0) < (chatCursor.data().createdAt || 0)) chatCursor = last;
-        if (doServidor) chatHasMore = snap.docs.length >= 100;
-      }
-      if (col === "photos" && doServidor && !snap.docs.length) photosHasMore = false;
-      if (col === "photos" && snap.docs.length) {
-        var lastPhoto = snap.docs[snap.docs.length - 1];
-        if (!photosCursor || (lastPhoto.data().createdAt || 0) < (photosCursor.data().createdAt || 0)) photosCursor = lastPhoto;
-        /* Janela cheia = pode haver mais antigo fora dela, reabre a
-           paginação; janela parcial com cursor dentro dela = coleção
-           inteira já veio. Só snapshot do servidor decide o fim:
-           cache parcial não encerra a paginação. */
-        if (doServidor) {
+        if (col === "chat" && snap.docs.length) {
+          var last = snap.docs[snap.docs.length - 1];
+          if (!chatCursor || (last.data().createdAt || 0) < (chatCursor.data().createdAt || 0)) chatCursor = last;
+          if (snap.docs.length < 100) chatHasMore = false;
+        }
+        if (col === "photos" && !snap.docs.length) photosHasMore = false;
+        if (col === "photos" && snap.docs.length) {
+          var lastPhoto = snap.docs[snap.docs.length - 1];
+          if (!photosCursor || (lastPhoto.data().createdAt || 0) < (photosCursor.data().createdAt || 0)) photosCursor = lastPhoto;
+          /* Janela cheia = pode haver mais antigo fora dela (inclusive
+             importado depois com data velha), então reabre a paginação;
+             no pior caso loadOlderPhotos faz uma consulta a mais e
+             confirma o fim. Janela parcial com cursor ainda dentro dela
+             = coleção inteira já veio, acabou. Se o cursor já passou da
+             janela (páginas antigas carregadas), quem manda no fim é
+             loadOlderPhotos, não este snapshot. */
           if (snap.docs.length >= PHOTOS_LIMIT) photosHasMore = true;
           else if ((photosCursor.data().createdAt || 0) >= (lastPhoto.data().createdAt || 0)) photosHasMore = false;
         }
-      }
-      if (doServidor) {
         if (!hooks.getItems().some(function (i) { return i.pendingSync; }))
-          status("☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado",
-            { kind: "leitura", ok: true, alvo: col });
-      } else if (!meta.hasPendingWrites) {
-        /* v106: cache NÃO é sincronizado — é o acervo deste aparelho
-           enquanto a nuvem não confirma. Sem selo de sucesso. Escrita
-           local pendente (hasPendingWrites) não vira 📴: quem avisa
-           dela é o flush. */
-        status("📴 Mostrando o acervo deste aparelho, reconectando…", "📴 Acervo deste aparelho",
-          { kind: "leitura", code: "offline", alvo: col });
-      }
-      deliverBatch(snap, aGen, aUid);
-    }, function (e) {
-      if (gen !== genCol[col] || !geracaoAtual(aGen, aUid)) return;
-      erroListener(col, e, function () {
-        return gen === genCol[col] && geracaoAtual(aGen, aUid);
-      });
-    });
-    unsubCol[col] = fn; unsub.push(fn);
-    return true;
-  }
-  /* v76/v82: perfis e poesias com listener próprio, fora da janela.
-     v106: erro de perfil/setup de poesias não é mais mudo. */
-  function abrirExtras() {
-    if (!db || !hooks || !geracaoAtual(authGen, authUid)) return false;
-    unsubExtra.forEach(fecharUnsub); unsubExtra = [];
-    var gen = ++genCol.extras;
-    var aGen = authGen, aUid = authUid;
-    colDead.extras = false; atualizarListenDead();
-    function aindaAtual() { return gen === genCol.extras && geracaoAtual(aGen, aUid); }
-    function snapExtrasDoServidor(snap) {
-      if (snap && snap.metadata && !snap.metadata.fromCache) {
-        retriedCol.extras = false;
-        permissaoTentativas.extras = 0;
-        listenRetryTentativas.extras = 0;
-        colParada.extras = false;
-        colDead.extras = false; atualizarListenDead();
-      }
-    }
-    ["profile-Vitor", "profile-Lenara"].forEach(function (pid) {
-      var ref = db.collection("photos").doc(pid);
-      if (!ref || typeof ref.onSnapshot !== "function") return;
-      var fn = ref.onSnapshot(function (snap) {
-        if (!aindaAtual()) return;
-        snapExtrasDoServidor(snap);
-        if (snap.exists && hooks.applyRemote) {
-          var r = hooks.applyRemote(snap.data());
-          if (r && typeof r.catch === "function") r.catch(function (e) {
-            if (aindaAtual())
-              status("⚠️ Não consegui guardar o perfil que chegou da nuvem (código: " +
-                ((e && (e.code || e.name)) || "desconhecido") + "). Reabra o app.", "⚠️ Perfil sem guardar");
-          });
-        }
-      }, function (e) {
-        if (aindaAtual()) erroListener("extras", e, aindaAtual);
-      });
-      unsubExtra.push(fn); unsub.push(fn);
-    });
-    /* v82: poesias por id (poesia-AAAA-MM-DD), só vencidas + 7 dias
-       (v100): futura nunca aparece e as 365 não baixam em todo boot. */
-    try {
-      var docId = window.firebase.firestore.FieldPath.documentId();
-      var tetoPoesia = (function () {
-        try {
-          var hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Cuiaba" }).format(new Date());
-          var p = hoje.split("-").map(Number);
-          var d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + 7));
-          return d.toISOString().slice(0, 10);
-        } catch (e) { return "9999-12-31"; }
-      })();
-      var qPoesias = db.collection("photos")
-        .where(docId, ">=", "poesia-")
-        .where(docId, "<=", "poesia-" + tetoPoesia);
-      var fnPoesias = qPoesias.onSnapshot(function (snap) {
-        if (!aindaAtual()) return;
-        snapExtrasDoServidor(snap);
+          status("☁️ Sincronizado entre os aparelhos", "☁️ Sincronizado");
         deliverBatch(snap, aGen, aUid);
       }, function (e) {
-        if (!aindaAtual()) return;
+        if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
+        /* v62 (F2-02): erro de listener com sessão morta religa o gate.
+           unauthenticated já é prova suficiente; nos demais, força o
+           refresh do token uma vez por coleção (v57): se o refresh
+           confirmar revogação/expiração, trava sem reabrir listener;
+           se for só rede, mantém o acervo local e reabre ao voltar/
+           reconectar; se o token renovar, reabre listen/flush.
+           permission-denied COM token válido renovado não trava: pode
+           ser regra do servidor, não sessão morta. */
+        if (e && e.code === "unauthenticated") {
+          travarGate(MSG_SESSAO_EXPIRADA, "🔐 Sessão expirada");
+          return;
+        }
+        if (!retriedCol[col] && auth && auth.currentUser) {
+          retriedCol[col] = true;
+          var dono = auth.currentUser;
+          dono.getIdToken(true).then(function () {
+            if (gen === listenGen && geracaoAtual(aGen, aUid)) { listen(); flush(); }
+          }, function (erroToken) {
+            if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
+            if (decisaoErroToken(erroToken, navigator.onLine) === "travar") {
+              travarGate(MSG_SESSAO_EXPIRADA, "🔐 Sessão expirada");
+              return;
+            }
+            listenDead = true; // sem rede: reabre ao voltar/reconectar
+            status(MSG_SEM_REDE_LOCAL, "📴 Sem internet · acervo local");
+          });
+          return;
+        }
+        listenDead = true; // reabre ao voltar para o app (visibilitychange)
+        status("⚠️ Sem acesso à sincronização em " + col + " (código: " + ((e && e.code) || "desconhecido") + "; " + diag() + "). Toque em “Atualizar o app” e entre de novo.", "⚠️ Sync: " + ((e && e.code) || "sem acesso"));
+      }));
+    });
+    /* v76: perfis com listener próprio, fora da janela de 300. */
+    ["profile-Vitor", "profile-Lenara"].forEach(function (pid) {
+      var ref = db.collection("photos").doc(pid); if (!ref || typeof ref.onSnapshot !== "function") return; unsub.push(ref.onSnapshot(function (snap) {
+        if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
+        if (snap.exists && hooks.applyRemote) hooks.applyRemote(snap.data());
+      }, function () {}));
+    });
+    /* v82: poesias com listener próprio por id (poesia-AAAA-MM-DD),
+       fora da janela de 300. As 365 são pré-publicadas uma única vez
+       (createdAt fixo no passado: não entopem a janela nem geram
+       notificação) e o cartão só mostra as vencidas — assim a
+       poesia do dia atualiza sozinha, sem depender de sessão manual
+       da rotina diária (22–23/12 o cartão ficou em 21/12 por isso).
+       Só o casal lê (regras); futura nunca aparece na tela. */
+    try {
+      var docId = window.firebase.firestore.FieldPath.documentId();
+      var qPoesias = db.collection("photos")
+        .where(docId, ">=", "poesia-")
+        .where(docId, "<", "poesia-~");
+      unsub.push(qPoesias.onSnapshot(function (snap) {
+        if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
+        deliverBatch(snap, aGen, aUid);
+      }, function (e) {
+        /* 29/12: erro aqui era engolido e a poesia do dia sumia da
+           prévia sem sinal. Avisa e reabre os listeners 1x. */
+        if (gen !== listenGen || !geracaoAtual(aGen, aUid)) return;
         status("⚠️ A poesia do dia não sincronizou (código: " + ((e && e.code) || "desconhecido") + "). Reabrindo a sincronização…", "⚠️ Poesia sem sincronizar");
-        erroListener("extras", e, aindaAtual);
-      });
-      unsubExtra.push(fnPoesias); unsub.push(fnPoesias);
-    } catch (e) {
-      /* v106: setup das poesias falhando em silêncio escondia a poesia
-         do dia. Avisa com código; watchdog/eventos reabrem os extras
-         (colDead sem pendente), sem laço apertado de retry. */
-      colDead.extras = true; atualizarListenDead();
-      status("⚠️ A poesia do dia não sincronizou (código: " +
-        ((e && (e.code || e.name)) || "desconhecido") + ").", "⚠️ Poesia sem sincronizar");
-    }
-    return true;
-  }
-  /* v106: revalidação com prazo de 8s e SEM bloquear a reabertura:
-     corre em paralelo; se confirmar sessão revogada, travarGate
-     derruba o que tiver sido reaberto. getIdToken pendurado não
-     segura mais o watchdog/eventos. */
-  function revalidarSessaoComPrazo() {
-    var p;
-    try { p = Promise.resolve(revalidarSessao()); }
-    catch (e) { p = Promise.resolve(true); }
-    return Promise.race([p, new Promise(function (resolve) {
-      setTimeout(function () { resolve(true); }, 8000);
-    })]);
-  }
-  /* v106: watchdog + eventos. Coleção morta sem retry pendente, ou
-     sem snapshot do servidor há SNAP_STALE_MS (3 min, stream
-     congelado sem erro), reabre SÓ aquela coleção. acelerar=true nos
-     eventos de volta (visibility/online/pageshow/focus): retry
-     pendente dispara já, em vez de esperar o resto do backoff; o
-     watchdog de 60s não acelera (não derrota o backoff). */
-  function verificarSaude(motivo, acelerar) {
-    if (framed() || document.hidden || navigator.onLine === false) return;
-    if (!user || !geracaoAtual(authGen, authUid)) return;
-    revalidarSessaoComPrazo();
-    var reabriu = false;
-    if (Object.keys(listenRetryPendente).length && (acelerar || !listenRetryTimer)) {
-      dispararRetryListen();
-      reabriu = true;
-    }
-    ["photos", "chat"].forEach(function (col) {
-      if (colParada[col] || listenRetryPendente[col]) return;
-      var base = lastServerSnapAt[col] || listenAbertoEm[col];
-      if (colDead[col] || (base && Date.now() - base > SNAP_STALE_MS)) {
-        if (abrirColecao(col)) reabriu = true;
-      }
-    });
-    if (colDead.extras && !colParada.extras && !listenRetryPendente.extras) {
-      abrirExtras(); reabriu = true;
-    }
-    if (reabriu || acelerar) flush();
-  }
-  function garantirWatchdog() {
-    if (watchdogTimer) return;
-    watchdogTimer = setInterval(function () {
-      if (document.hidden) return; /* só visível */
-      verificarSaude("watchdog", false);
-    }, WATCHDOG_MS);
-  }
-  function garantirEventosSaude() {
-    if (eventosSaude) return;
-    eventosSaude = true;
-    window.addEventListener("online", function () {
-      blockedRetried = false; // v61: reconectou, bloqueados tentam uma vez
-      verificarSaude("online", true);
-    });
-    document.addEventListener("visibilitychange", function () {
-      if (document.hidden) return;
-      blockedRetried = false; /* v102: voltar ao app retenta bloqueados 1x */
-      verificarSaude("visibilitychange", true);
-    });
-    window.addEventListener("pageshow", function () {
-      blockedRetried = false;
-      verificarSaude("pageshow", true);
-    });
-    window.addEventListener("focus", function () {
-      verificarSaude("focus", true);
-    });
-  }
-  function listen() {
-    /* v57: sem conta autorizada não escuta (evita reabrir listeners
-       depois de sair/trocar quando um getIdToken atrasado chama
-       listen()). v62: idem para geração velha/forjada. */
-    if (!db || !hooks || !geracaoAtual(authGen, authUid)) {
-      unsub.forEach(function (u) { try { u(); } catch (e) {} }); unsub = [];
-      unsubCol = { photos: null, chat: null }; unsubExtra = [];
-      genCol.photos++; genCol.chat++; genCol.extras++;
-      return;
-    }
-    cancelarRetryListen(); /* reabertura completa supera retry pendente */
-    listenGen++;
-    garantirEventosSaude();
-    garantirWatchdog();
-    abrirColecao("photos");
-    abrirColecao("chat");
-    abrirExtras();
-  }
-  /* v106: botão Reconectar do banner. Zera retriedCol, backoff e o
-     teto de permission-denied, reabre tudo e drena a fila. Devolve
-     true se reabriu; false (com status ⚠️) sem sessão autorizada. */
-  function reconectar() {
-    if (framed()) return false;
-    if (!db || !hooks || !geracaoAtual(authGen, authUid)) {
-      status("⚠️ Não consegui reconectar agora: entre com a conta autorizada do casal para sincronizar.", "⚠️ Reconectar");
-      return false;
-    }
-    cancelarRetryListen();
-    retriedCol = {};
-    permissaoTentativas = {};
-    listenRetryTentativas = {};
-    colParada = { photos: false, chat: false, extras: false };
-    blockedRetried = false;
-    status("☁️ Reconectando com a nuvem…", "☁️ Reconectando", { kind: "neutro" });
-    revalidarSessaoComPrazo();
-    listen();
-    flush();
-    return true;
+        if (!retriedCol.poesias && auth && auth.currentUser) {
+          retriedCol.poesias = true;
+          setTimeout(function () { if (gen === listenGen && geracaoAtual(aGen, aUid)) listen(); }, 3000);
+        }
+      }));
+    } catch (e) {}
   }
   /* v62 (F2-02): revalida a sessão ao voltar para o app / reconectar.
      App PWA aberto por dias só descobria revogação por erro de sync e
@@ -1998,14 +1276,24 @@
       try { await Promise.race([Promise.all([persAuth, pers]), new Promise(function (r) { setTimeout(r, 6000); })]); } catch (e) {}
       handleRedirectReturn();
       tryCompleteEmailLinkOnLoad();
-      /* v106: online/visibilitychange/pageshow/focus + watchdog de
-         60s num lugar só (verificarSaude): revalida a sessão com
-         prazo de 8s em paralelo (revogada religa o gate, v62),
-         dispara retry pendente e reabre a coleção morta ou sem
-         snapshot do servidor há 3 min — antes era listenDead ou
-         5 min sem snapshot qualquer, só nestes dois eventos. */
-      garantirEventosSaude();
-      garantirWatchdog();
+      window.addEventListener("online", function () {
+        blockedRetried = false; // v61: reconectou, bloqueados tentam uma vez
+        /* v62: reconectar revalida antes de sincronizar — sessão que
+           morreu enquanto estava offline religa o gate aqui. */
+        revalidarSessao().then(function (pode) {
+          if (!pode || !user) return;
+          if (listenDead) { retriedCol = {}; listen(); }
+          flush();
+        });
+      });
+      document.addEventListener("visibilitychange", function () {
+        if (document.hidden) return;
+        revalidarSessao().then(function (pode) {
+          if (!pode || !user) return;
+          if (listenDead) { retriedCol = {}; listen(); }
+          flush();
+        });
+      });
     } catch (e) {
       /* v57: abriu sem internet e o SDK não carregou? tenta de novo ao reconectar
          (antes ficava sem sync até recarregar a página). */
@@ -2294,15 +1582,8 @@
     emailLink: emailLink, clearOldSession: clearOldSession,
     loadOlderChat: loadOlderChat, chatHasMore: function () { return chatHasMore; },
     /* v61: app.js chama loadOlderPhotos() ao rolar o feed até o fim
-       (e pode usar photosHasMore() para mostrar/esconder "carregar mais").
-       v106: resolve "pagina"|"fim"|"sem-cursor"|"erro" (não boolean). */
+       (e pode usar photosHasMore() para mostrar/esconder "carregar mais") */
     loadOlderPhotos: loadOlderPhotos, photosHasMore: function () { return photosHasMore; },
-    /* v106: botão Reconectar do banner (zera retriedCol/backoff/teto
-       de permissão, listen()+flush(), devolve boolean) e a última
-       sincronização com o servidor em ms (0 = nenhuma nesta sessão),
-       para o banner mostrar "sincronizado às HH:MM" sem chute. */
-    reconectar: reconectar,
-    ultimaSincronizacaoServidor: ultimaSyncServidorMs,
     /* v62 (F2-09): e-mail/token só da sessão autorizada corrente —
        conta de fora mantida em sessão não vaza e-mail nem token. */
     userEmail: function () {
@@ -2327,9 +1608,6 @@
     coupleOk: coupleOk, coupleRole: coupleRole, sha256Hex: sha256Hex,
     /* v70: v70-video.spec.mjs prova fatiar/remontar sem Firebase */
     pedacoVideoB64: pedacoVideoB64, montarVideo: montarVideo, chunkId: chunkId,
-    videoChunkCount: videoChunkCount, videoManifestoOk: videoManifestoOk,
-    /* v107: espelho 703 + reparo (funções puras, dados sintéticos) */
-    validarPayload703: validarPayload703, repararPayload703: repararPayload703,
-    hashPayload703: hashPayload703, REPAIR_VER: REPAIR_VER
+    videoChunkCount: videoChunkCount, videoManifestoOk: videoManifestoOk
   };
 })();

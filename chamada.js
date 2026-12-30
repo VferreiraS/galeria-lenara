@@ -15,7 +15,7 @@
  * passa de um aparelho ao outro e os tracks param ao encerrar.
  *
  * Módulo autônomo (IIFE, vanilla): botão 📞 no cabeçalho do chat,
- * tela cheia romântica (sem animação decorativa — v101),
+ * tela cheia romântica animada (ondas em canvas atrás do conteúdo),
  * toque sonoro original via Web Audio + vibração ao receber.
  * Listener de chamadas recebidas SÓ depois de login autorizado
  * (GaleriaSync.userEmail() + coupleRole() nos dois e-mails do casal).
@@ -23,7 +23,7 @@
  * permission-denied vira aviso claro na tela ("falta ativar as regras
  * da chamada no Firebase") — nunca silêncio nem sucesso fingido.
  * ZERO innerHTML, sem inline style (CSP forte), alvos ≥44px, dois
- * temas, sem rAF/WAAPI decorativo (barras de voz estáticas via CSS).
+ * temas, prefers-reduced-motion = quadro parado.
  * API: window.GaleriaChamada = { ligar, encerrar, estado, destruir }.
  * Gancho de teste: window.__galeriaChamadaTest (máquina de estados
  * pura + injeção de transporte/mídia falsos p/ Playwright).
@@ -49,6 +49,7 @@
     const id = identidade();
     return id && id.meuNome === "Lenara" ? MSG_REGRAS_LENARA : MSG_REGRAS_VITOR;
   }
+  const mqReduzido = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 
   /* ---------- máquina de estados pura (testável sem DOM/rede) ---------- */
   const TRANSICOES = {
@@ -90,6 +91,7 @@
   let candidatosPendentes = [];
   let candidatosLocaisFila = []; // ICE local antes do doc existir (quem liga)
   let remotoPronto = false;
+  let ambEstavaTocando = false;
   let regrasPendentes = false;
   let ouvindoRecebidas = false;
   let unsubRecebidas = null;
@@ -102,6 +104,7 @@
   let audioCtx = null;
   let timerToque = 0;
   let timerVibra = 0;
+  let analisador = null;
   let saidasAudio = [];
   let saidaAtual = 0;
   let wakeLock = null;
@@ -236,6 +239,8 @@
   tela.setAttribute("aria-modal", "true");
   tela.setAttribute("aria-label", "Chamada de voz");
   tela.dataset.estado = "idle";
+  const canvas = el("canvas", "chamada-ondas");
+  canvas.setAttribute("aria-hidden", "true");
   const conteudo = el("div", "chamada-conteudo");
   const fundoFoto = el("img", "chamada-fundo-foto");
   fundoFoto.alt = "";
@@ -309,10 +314,15 @@
   const btnSaida = botao("chamada-saida", "som", "Som", "Trocar a saída de áudio");
   btnSaida.hidden = true;
   const btnEncerrar = botao("chamada-encerrar", "fone", "Encerrar", "Encerrar a chamada");
-  /* barras de voz estáticas (decorativas, sem WAAPI — v101) */
+  /* barras de voz (reagem ao áudio real) */
   const vozEl = el("div", "chamada-voz");
   vozEl.setAttribute("aria-hidden", "true");
-  for (let i = 0; i < 17; i++) vozEl.appendChild(el("span"));
+  const barrasVoz = [];
+  for (let i = 0; i < 17; i++) {
+    const barra = el("span");
+    barrasVoz.push(barra);
+    vozEl.appendChild(barra);
+  }
   const audioRemoto = el("audio", "chamada-audio-remoto");
   audioRemoto.autoplay = true;
   audioRemoto.setAttribute("playsinline", "");
@@ -324,6 +334,7 @@
   conteudo.appendChild(tempoEl);
   conteudo.appendChild(notaEl);
   conteudo.appendChild(botoes);
+  tela.appendChild(canvas);
   tela.appendChild(conteudo);
   tela.appendChild(audioRemoto);
 
@@ -506,9 +517,12 @@
     atualizarAvatar(nome || "");
     statusEl.textContent = status || "";
     tela.hidden = false;
+    dimensionarCanvas();
+    iniciarOndas();
   }
   function fecharTela() {
     tela.hidden = true;
+    pararOndas();
     if (btnLigar && document.contains(btnLigar)) {
       try { btnLigar.focus({ preventScroll: true }); } catch { btnLigar.focus(); }
     }
@@ -525,6 +539,21 @@
   function focarPrincipal() {
     const alvo = estadoAtual === "recebendo" ? btnAtender : btnEncerrar;
     try { alvo.focus({ preventScroll: true }); } catch { alvo.focus(); }
+  }
+
+  /* ---------- som ambiente do app: pausa durante a chamada ---------- */
+  function pausarAmbiente() {
+    const amb = document.getElementById("ambAudio");
+    if (amb && !amb.paused) { ambEstavaTocando = true; amb.pause(); }
+  }
+  function retomarAmbiente() {
+    if (!ambEstavaTocando) return;
+    ambEstavaTocando = false;
+    const amb = document.getElementById("ambAudio");
+    if (amb && amb.paused) {
+      const p = amb.play();
+      if (p && p.catch) p.catch(function () { /* autoplay barrado: fica pausado */ });
+    }
   }
 
   /* ---------- toque sonoro original (Web Audio) + vibração ---------- */
@@ -588,6 +617,97 @@
     if (navigator.vibrate) { try { navigator.vibrate(0); } catch { /* idem */ } }
   }
 
+  /* ---------- ondas em canvas (nada estático; reduced-motion para) ---------- */
+  let rafOndas = 0;
+  let ultimoQuadro = 0;
+  function dimensionarCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    canvas.width = Math.max(1, Math.round(window.innerWidth * dpr));
+    canvas.height = Math.max(1, Math.round(window.innerHeight * dpr));
+  }
+  function amplitudeVoz() {
+    if (!analisador) return 0;
+    const dados = new Uint8Array(analisador.frequencyBinCount);
+    analisador.getByteTimeDomainData(dados);
+    let soma = 0;
+    for (let i = 0; i < dados.length; i++) {
+      const v = (dados[i] - 128) / 128;
+      soma += v * v;
+    }
+    return Math.min(1, Math.sqrt(soma / dados.length) * 3.2);
+  }
+  let vozSuave = 0;
+  let vozAplicada = -1;
+  function desenharOndas(agora) {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    const amp = amplitudeVoz();
+    // barras de voz: sobe rápido, desce suave; sem áudio, respiro leve
+    const alvo = Math.max(amp, 0.08 + 0.05 * Math.sin(agora / 700));
+    vozSuave += (alvo - vozSuave) * (alvo > vozSuave ? 0.55 : 0.14);
+    if (Math.abs(vozSuave - vozAplicada) > 0.02) {
+      vozAplicada = vozSuave;
+      const escalas = barrasVoz.map(function (_, i) { return 0.35 + 0.65 * Math.sin((i / (barrasVoz.length - 1)) * Math.PI); });
+      for (let i = 0; i < barrasVoz.length; i++) {
+        const sy = (0.14 + vozSuave * escalas[i]).toFixed(3);
+        barrasVoz[i].animate(
+          [{ transform: "scaleY(" + sy + ")", opacity: String(0.45 + vozSuave * 0.55) }],
+          { duration: 90, fill: "forwards", easing: "linear" }
+        );
+      }
+    }
+    const respiro = 0.3 + 0.16 * Math.sin(agora / 900) + amp * 0.95;
+    const cores = ["rgba(247,209,84,0.30)", "rgba(255,248,230,0.18)", "rgba(127,178,229,0.26)"];
+    for (let camada = 0; camada < 3; camada++) {
+      ctx.beginPath();
+      const baseY = h * (0.7 + camada * 0.055);
+      const altura = h * 0.045 * respiro * (1 - camada * 0.22);
+      for (let x = 0; x <= w; x += 6) {
+        const y = baseY
+          + Math.sin(x / (w * 0.16) + agora / (620 + camada * 180) + camada * 1.7) * altura
+          + Math.sin(x / (w * 0.045) - agora / 410) * altura * 0.35;
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = cores[camada];
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    // pontinhos de girassol girando devagar ao redor do avatar
+    const cx = w / 2;
+    const cy = h * 0.21;
+    const giro = agora / 16000;
+    for (let i = 0; i < 24; i++) {
+      const ang = giro + (i / 24) * Math.PI * 2;
+      const raio = Math.min(w, h) * (0.17 + 0.015 * Math.sin(agora / 700 + i));
+      const x = cx + Math.cos(ang) * raio;
+      const y = cy + Math.sin(ang) * raio * 0.92;
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(1.4, h * 0.0032), 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255,207,63,0.5)";
+      ctx.fill();
+    }
+  }
+  function iniciarOndas() {
+    pararOndas();
+    if (mqReduzido && mqReduzido.matches) { desenharOndas(1200); return; }
+    const passo = function (agora) {
+      if (tela.hidden || destruido) return;
+      rafOndas = requestAnimationFrame(passo);
+      if (document.hidden) return;
+      if (agora - ultimoQuadro < 33) return; // ~30fps
+      ultimoQuadro = agora;
+      desenharOndas(agora);
+    };
+    rafOndas = requestAnimationFrame(passo);
+  }
+  function pararOndas() {
+    if (rafOndas) cancelAnimationFrame(rafOndas);
+    rafOndas = 0;
+  }
+
   /* ---------- mídia e PeerConnection ---------- */
   function obterMidia() {
     if (midiaTeste) return midiaTeste();
@@ -636,6 +756,14 @@
       if (p && p.catch) p.catch(function () {
         statusEl.textContent = "Toque na tela para ouvir 🌻";
       });
+      try {
+        const ctx = garantirAudioCtx();
+        if (ctx && ctx.createMediaStreamSource) {
+          analisador = ctx.createAnalyser();
+          analisador.fftSize = 512;
+          ctx.createMediaStreamSource(remoto).connect(analisador);
+        }
+      } catch { analisador = null; }
       prepararSaidasAudio();
     };
     const aoConectar = function () {
@@ -863,6 +991,7 @@
     candidatosPendentes = [];
     candidatosLocaisFila = [];
     remotoPronto = false;
+    analisador = null;
     if (pc) { try { pc.close(); } catch { /* idem */ } pc = null; }
     if (streamLocal) {
       streamLocal.getTracks().forEach(function (track) { try { track.stop(); } catch { /* idem */ } });
@@ -873,6 +1002,7 @@
     btnMudo.setAttribute("aria-pressed", "false");
     btnMudo.querySelector(".chamada-btn-texto").textContent = "Mudo";
     btnSaida.hidden = true;
+    retomarAmbiente();
   }
   function apagarDocDepois(t, idChamada, atrasoMs) {
     if (!t || !idChamada) return;
@@ -932,6 +1062,7 @@
     definirEstado(transicao(estadoAtual, "ligar"), "Chamando " + id.outroNome + "… tocando 🌻");
     mostrarTela(id.outroNome, statusEl.textContent);
     focarPrincipal();
+    pausarAmbiente();
     try {
       const promessaIceChamada = obterIceServers();
       streamLocal = await obterMidia();
@@ -1101,6 +1232,7 @@
     definirEstado(transicao(estadoAtual, "receber"), id.outroNome + " está ligando para você 🌻");
     mostrarTela(id.outroNome, statusEl.textContent);
     focarPrincipal();
+    pausarAmbiente();
     iniciarToque(true);
     // Escuta o doc enquanto toca: se quem ligou desistir, para na hora.
     if (t) {
@@ -1288,6 +1420,9 @@
     if (ev.shiftKey && document.activeElement === primeiro) { ev.preventDefault(); ultimo.focus(); }
     else if (!ev.shiftKey && document.activeElement === ultimo) { ev.preventDefault(); primeiro.focus(); }
   });
+  window.addEventListener("resize", function () {
+    if (!tela.hidden) { dimensionarCanvas(); if (mqReduzido && mqReduzido.matches) desenharOndas(1200); }
+  });
   window.addEventListener("pagehide", function () {
     if (chamada && (estadoAtual === "chamando" || estadoAtual === "conectando" || estadoAtual === "em-chamada")) {
       const t = transporte();
@@ -1334,6 +1469,7 @@
       pararListenerRecebidas();
       chamada = null;
       limparRecursos();
+      pararOndas();
       if (tela.parentNode) tela.parentNode.removeChild(tela);
       if (aviso.parentNode) aviso.parentNode.removeChild(aviso);
       if (btnLigar && btnLigar.parentNode) btnLigar.parentNode.removeChild(btnLigar);

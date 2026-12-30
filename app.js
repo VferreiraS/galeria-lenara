@@ -5,7 +5,6 @@
      configuração real, segue local e avisa que aguarda configuração.
    - Exportar/Importar cópia continua como caminho alternativo. */
 "use strict";
-const APP_VERSAO = 107; /* v106: fonte única do marcador + checagem versao.json */
 
 /* ---------------- IndexedDB (store única: foto/texto/story) ---------------- */
 const DB_NAME = "galeria-lenara";
@@ -130,7 +129,7 @@ function springKeyframes(fromY, fromScale, fromOpacity) {
 }
 let vtAtiva = null;
 function transicao(update, tipo) {
-  const reduzido = true; /* v101 sem animações: troca de tela instantânea, sem View Transition */
+  const reduzido = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (reduzido || document.hidden || !document.startViewTransition) { update(); return Promise.resolve(); }
   try { if (vtAtiva) vtAtiva.skipTransition(); } catch (e) {}
   document.documentElement.dataset.vt = tipo || "view";
@@ -192,9 +191,6 @@ const snackFila = [];
 function snackbar(msg, ms) {
   const el = $("snackbar");
   if (!el) return;
-  /* v102: mesma mensagem visível/enfileirada não renova o timer (toast preso) */
-  if (!el.hidden && el.textContent === msg) return;
-  if (snackFila.some(([m]) => m === msg)) return;
   /* v97: fila FIFO (máx. 3) — um toast não sobrescreve o anterior */
   if (!el.hidden && el.textContent && el.textContent !== msg) {
     if (snackFila.length < 3) snackFila.push([msg, ms]);
@@ -440,7 +436,7 @@ function bindCaptionLimit(id) {
 /* v61: erro por item da fila, visível onde o item aparece (feed, chat,
    comentário). Tocar limpa o bloqueio e tenta enviar de novo. */
 function syncBlocked(item) {
-  return !!(item && item.pendingSync && (item.syncState === "blocked" || item.syncState === "quarantine")); /* v107: quarentena também tem selo/toque */
+  return !!(item && item.pendingSync && (item.syncState === "blocked" || item.syncLastErrorCode));
 }
 async function retrySyncItems(list) {
   const ids = new Set((list || []).map((i) => i && i.id).filter(Boolean));
@@ -449,7 +445,6 @@ async function retrySyncItems(list) {
     if (!ids.has(item.id) || !item.pendingSync) continue;
     item.syncState = ""; item.syncLastErrorCode = "";
     item.syncNextRetryAt = 0; item.syncAttempts = 0; delete item.syncBlockedVer;
-    delete item.syncQuarantine; delete item.syncRepairHash; delete item.syncRepairVer; /* v107: toque manual sai da quarentena */
     /* item antigo bloqueado pelo mime com codecs: normaliza antes de reenviar */
     if (item.mime) item.mime = cleanMime(item.mime);
     if (item.dataUrl) item.dataUrl = cleanDataUrlMime(item.dataUrl);
@@ -862,6 +857,7 @@ async function toggleBoxVideo(box, p) {
     if (vidIO) vidIO.observe(box);
     st.hidden = true; st.textContent = "";
     pausarVideos(v); videoAtual = v;
+    const amb = $("ambAudio"); if (amb && !amb.paused) amb.pause();
     await v.play().catch(() => { v.muted = true; return v.play().catch(() => {}); });
   } catch (e) {
     st.hidden = false; st.textContent = "⚠️ " + mensagemErroVideo(e) + " Toque para tentar de novo.";
@@ -879,18 +875,6 @@ function semAcento(t) {
   t = String(t || "").toLowerCase();
   try { return t.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); } catch (e) { return t; }
 }
-/* v106: data efetiva do feed = max(date, data do createdAt), teto hoje+1.
-   Post recém-criado com date antiga não enterra no fim; date futura
-   (relógio adiantado) não domina o topo para sempre. */
-function dataEfetivaFeed(i) {
-  const d = new Date(Number(i && i.createdAt) || 0);
-  const criada = d.getTime() > 0
-    ? d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0") : "";
-  const efetiva = (i && i.date || "") > criada ? i.date : criada;
-  const teto = new Date(); teto.setDate(teto.getDate() + 1);
-  const tetoStr = teto.getFullYear() + "-" + String(teto.getMonth() + 1).padStart(2, "0") + "-" + String(teto.getDate()).padStart(2, "0");
-  return efetiva > tetoStr ? tetoStr : efetiva;
-}
 function timelineItems() {
   return items
     /* v97: poesia do dia mora no cartão + arquivo; fora do feed/busca
@@ -905,7 +889,7 @@ function timelineItems() {
       return semAcento(search).split(/\s+/).filter(Boolean).every((tok) => hay.includes(tok));
     })
     .sort((a, b) => (!!b.pinned - !!a.pinned) || (b.pinnedAt || 0) - (a.pinnedAt || 0) ||
-      dataEfetivaFeed(b).localeCompare(dataEfetivaFeed(a)) || (b.createdAt || 0) - (a.createdAt || 0));
+      (b.date || "").localeCompare(a.date || "") || (b.createdAt || 0) - (a.createdAt || 0));
 }
 function activeStories() {
   return items.filter(storyAlive).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
@@ -1050,7 +1034,7 @@ async function toggleLike(post, onlyAdd) {
   if (existing) return;
   const likeId = /^[A-Za-z0-9_-]{1,80}$/.test(post.id) ? "like-" + post.id + "-" + profile.role : uid();
   const revive = items.find((i) => i.id === likeId);
-  if (revive && revive.author === profile.role && revive.targetId === post.id) { revive.deleted = false; await touchItem(revive); /* v102: não reescrever autoria (regra 703 nega) */ notifyPartnerEmail("like"); return; }
+  if (revive) { revive.deleted = false; revive.targetId = post.id; revive.author = profile.role; await touchItem(revive); notifyPartnerEmail("like"); return; }
   const item = { ...baseItem("like"), id: likeId, targetId: post.id, author: profile.role };
   items.push(item); await idbPut(item); render();
   if (window.GaleriaSync) GaleriaSync.flush();
@@ -1065,8 +1049,10 @@ function likeBurstEl() {
   return burst;
 }
 function showLikeBurst(burst) {
-  /* v101 sem animações: sem coração animado; o duplo toque só curte */
-  if (burst) { burst.classList.remove("show"); clearTimeout(burst._likeTimer); }
+  if (!burst) return;
+  burst.classList.remove("show"); void burst.offsetWidth; burst.classList.add("show");
+  clearTimeout(burst._likeTimer);
+  burst._likeTimer = setTimeout(() => burst.classList.remove("show"), 750);
 }
 function doubleTapLike(post, burst) {
   if (!post) return;
@@ -1354,7 +1340,7 @@ function commentRow(p, c, rootId, isReply, reacts) {
   const t = document.createElement("small"); t.textContent = " · " + timeAgo(c.createdAt, c.date);
   text.appendChild(t);
   li.appendChild(text);
-  const seloComentario = c.author === profile.role ? syncRetryBadge([c]) : null; /* v102 */
+  const seloComentario = syncRetryBadge([c]);
   if (seloComentario) li.appendChild(seloComentario);
   const meta = document.createElement("div"); meta.className = "comment-meta";
   if (profile.role) {
@@ -1791,7 +1777,7 @@ function feedIndex() {
     if (!post) continue; // comentário apagado/ausente: reação não desenha
     for (const r of byAuthor.values()) {
       if (r.deleted) continue;
-      push(reactions, post, cid + ":" + r.author + ":" + normEmoji(r.emoji) + ":" + (r.updatedAt || 0) + (syncBlocked(r) ? ":!" : "")); /* v102 */
+      push(reactions, post, cid + ":" + r.author + ":" + normEmoji(r.emoji) + ":" + (r.updatedAt || 0));
     }
   }
   return { likes, comments, photos, reactions, postOf };
@@ -1877,13 +1863,13 @@ function patchCard(el, p, sigs) {
 /* Agendador: vários render() no mesmo frame (like + sync + idb)
    viram um só. renderNow() é síncrono (troca de aba dentro da
    View Transition precisa do DOM novo na hora). */
-let renderQueued = false, renderLastAt = 0;
+let renderQueued = false;
 
 /* v63: boas-vindas com as fotos postadas pelos DOIS (Vitor e Lenara).
    So depois do login autorizado: deslogado, nenhuma foto do casal entra
    no DOM da abertura. Sem foto postada acessivel, fica a arte atual.
    Usa miniatura/acervo local ja sincronizado (offline ok). */
-let showcaseFotos = [], showcaseFotoIdx = 0, showcaseTimer = null, showcaseChave = "", showcaseClearTimer = null;
+let showcaseFotos = [], showcaseFotoIdx = 0, showcaseTimer = null, showcaseChave = "";
 function fotosBoasVindas() {
   if (!authorized) return [];
   const porAutor = { Vitor: [], Lenara: [] };
@@ -1902,13 +1888,13 @@ function fotosBoasVindas() {
 function aplicarFotoBoasVindas() {
   const a = $("showcaseBgA"), b = $("showcaseBgB"), credito = $("showcaseCredit");
   if (!a || !showcaseFotos.length) return;
-  const scEl = $("showcase"); if (scEl && scEl.hidden) return; /* v100: escondido não decodifica foto cheia */
-  const foto = showcaseFotos[0]; /* v101 sem animações: 1ª foto fixa, sem rodízio/crossfade */
+  const foto = showcaseFotos[showcaseFotoIdx % showcaseFotos.length];
   const src = mediaSrc(foto);
-  if (a.getAttribute("src") !== src) a.src = src;
-  a.style.opacity = "1"; a.alt = "Foto postada por " + foto.author + " na galeria de vocês";
-  if (b) { b.style.opacity = "0"; b.removeAttribute("src"); } /* nunca 2 fotos cheias decodificadas */
-  clearTimeout(showcaseClearTimer); showcaseClearTimer = null;
+  const frente = showcaseFotoIdx % 2 === 0 ? a : b;
+  const tras = frente === a ? b : a;
+  if (frente && frente.getAttribute("src") !== src) frente.src = src;
+  if (frente) { frente.style.opacity = "1"; frente.alt = "Foto postada por " + foto.author + " na galeria de vocês"; }
+  if (tras) tras.style.opacity = "0";
   /* v64: a foto aparece UMA vez, cheia e nítida como fundo (mediaSrc,
      nunca a miniatura ampliada). Sem círculo duplicando a mesma foto
      (parecia erro e cortava o "LENARA"); a flor some neste modo via
@@ -1923,12 +1909,17 @@ function renderShowcaseFotos() {
   const chave = showcaseFotos.map((i) => i.id).join(",");
   if (!showcaseFotos.length) { clearInterval(showcaseTimer); showcaseTimer = null; return; }
   if (chave !== showcaseChave) { showcaseChave = chave; showcaseFotoIdx = 0; aplicarFotoBoasVindas(); }
-  /* v101 sem animações: sem timer de troca de foto do showcase */
-  clearInterval(showcaseTimer); showcaseTimer = null;
+  if (!showcaseTimer && showcaseFotos.length > 1 &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    showcaseTimer = setInterval(() => {
+      if (!authorized || !gateEntered || document.hidden) return;
+      showcaseFotoIdx++;
+      aplicarFotoBoasVindas();
+    }, 4000);
+  }
 }
 function limparShowcaseFotos() {
   clearInterval(showcaseTimer); showcaseTimer = null;
-  clearTimeout(showcaseClearTimer); showcaseClearTimer = null;
   showcaseFotos = []; showcaseChave = ""; showcaseFotoIdx = 0;
   ["showcaseBgA", "showcaseBgB"].forEach((id) => {
     const el = $(id);
@@ -1992,20 +1983,13 @@ function seloDoIcone(n) {
 function render() {
   if (renderQueued) return;
   renderQueued = true;
-  /* v100 crash iPhone: snapshots do boot em rajada viram 1 render
-     (intervalo mínimo de 120ms entre renderNow via render()). */
-  const run = () => {
-    if (!renderQueued) return;
-    const espera = 120 - (Date.now() - renderLastAt);
-    if (espera > 0) { setTimeout(run, espera); return; }
-    renderNow();
-  };
+  const run = () => { if (renderQueued) renderNow(); };
   requestAnimationFrame(run);
   setTimeout(run, 120); // rAF pausado (aba em 2º plano) não segura o estado
 }
 const nativeScrollAnchor = !!(window.CSS && CSS.supports && CSS.supports("overflow-anchor", "auto"));
 function renderNow() {
-  renderQueued = false; renderLastAt = Date.now();
+  renderQueued = false;
   if (!authorized) { openReactionFor = null; commentReplyTo = null; return; } /* v60: sair da conta limpa o estado de resposta/reação */
   if (!gateEntered) return; /* v78: autorizado sem tocar em Entrar não renderiza o feed atrás do gate */
   renderStories(); renderProfile(); updateChatBadge(); updateNotifBadge(); renderPoesia(); renderPostView(); renderShowcaseFotos(); renderNesteDia(); pedirPersistencia();
@@ -2038,7 +2022,8 @@ function renderNow() {
   const idx = feedIndex(), keep = new Set();
   const existing = new Map([...gallery.children].map((el) => [el.dataset.key, el]));
   const flipFirst = new Map(), flipReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let flipOk = false; /* v101 sem animações: sem FLIP/spring na entrada dos cards */
+  let flipOk = !flipReduced && !document.hidden && mode === "feed" && existing.size > 0 &&
+    !gallery.contains(document.activeElement);
   if (flipOk) [...gallery.children].slice(0, 10).forEach((el) => flipFirst.set(el.dataset.key, el.offsetTop));
   /* Âncora de rolagem manual (Safari/iOS não tem overflow-anchor):
      o card visível no topo fica parado mesmo se algo acima mudar. */
@@ -2064,10 +2049,7 @@ function renderNow() {
     if (gallery.children[i] !== el) gallery.insertBefore(el, gallery.children[i] || null);
   });
   [...gallery.children].forEach((el) => { if (!keep.has(el.dataset.key)) { el.remove(); memForget(el); pararVideoEm(el); } }); // v67: unobserve; v70: solta vídeo
-  /* v106: âncora só em leitura profunda (card bem acima da tela).
-     Perto do topo, publicação nova empurra o feed e aparece — antes o
-     scrollBy compensava e a novidade nascia escondida acima. */
-  if (anchorKey && anchorTop < -200) {
+  if (anchorKey) {
     const a = [...gallery.children].find((el) => el.dataset.key === anchorKey);
     const dy = a ? a.getBoundingClientRect().top - anchorTop : 0;
     if (Math.abs(dy) > 1) { window.scrollBy(0, dy); flipOk = false; }
@@ -2122,19 +2104,19 @@ const memIO = typeof IntersectionObserver === "function" ? new IntersectionObser
     if (!d || !e.target.isConnected) { memIO.unobserve(e.target); return; } // card saiu: não vaza
     d.near = e.isIntersecting; memApply(e.target);
   });
-}, { rootMargin: "50% 0px 50% 0px" }) : null; /* v100: janela ~200% da viewport, não 400% */
+}, { rootMargin: "150% 50% 150% 50%" }) : null;
 function memWatch(img) {
   const src = img.getAttribute("src") || "";
   img.dataset.mfp = memFp(src); // fingerprint curto p/ fx46/fx49 (src pode sair)
   if (!memIO || !src) return;
-  memSrcs.set(img, { src, near: false }); memApply(img); memIO.observe(img); /* v100: não decodifica tudo no boot */
+  memSrcs.set(img, { src, near: true }); memIO.observe(img);
 }
 function memWatchCarousel(wrap, track) {
   const slides = [...track.querySelectorAll(".carousel-slide img")].map((img) => {
     const src = img.getAttribute("src") || ""; img.dataset.mfp = memFp(src); return { img, src };
   });
   if (!memIO) return;
-  memSrcs.set(wrap, { slides, track, near: false }); memApply(wrap); memIO.observe(wrap);
+  memSrcs.set(wrap, { slides, track, near: true }); memIO.observe(wrap);
 }
 function memForget(root) {
   if (!memIO || !root || !root.querySelectorAll) return;
@@ -2423,37 +2405,12 @@ async function prepararComProgresso(f, info, idx, total) {
     }, videoCtrl);
   } finally { videoCtrl = null; }
 }
-/* v106: rola até um elemento descontando a topbar fixa. */
-function rolarParaEl(el) {
-  if (!el) return;
-  const bar = document.querySelector(".topbar");
-  const y = el.getBoundingClientRect().top + window.scrollY - ((bar && bar.offsetHeight) || 54) - 8;
-  window.scrollTo({ top: Math.max(0, y), behavior: "auto" });
-}
-function marcarVitrineVista() {
-  try { localStorage.setItem("galeria-showcase-dia", todayLocal()); } catch (e) {}
-}
-/* v106: depois de publicar, leva direto à publicação (feed/stories). */
-function irParaPublicacaoNova(type) {
-  search = ""; const si = $("searchInput"); if (si) si.value = "";
-  profileTab = "grid";
-  marcarVitrineVista();
-  setView("home"); renderNow();
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    if (type === "story") { rolarParaEl(document.querySelector(".stories-wrap")); return; }
-    const g = $("gallery");
-    rolarParaEl((g && g.firstElementChild) || g);
-  }));
-}
 function openSheet(type) {
   pausarVideos(); // v70
   if (type) setPublishType(type);
   const jaAberta = !$("publishSheet").hidden;
   $("sheetBackdrop").hidden = false;
   $("publishSheet").hidden = false;
-  /* v106: data futura nem é oferecida (clamp no publish é a 2ª trava) */
-  $("dateInput").max = todayLocal();
-  $("textDateInput").max = todayLocal();
   $("dateInput").value = todayLocal();
   $("textDateInput").value = todayLocal();
   $("publishAuthor").textContent = profile.role ? "Publicando como " + profile.role + " 🌻" : "";
@@ -2650,7 +2607,6 @@ async function publish() {
     : type === "story" ? $("storyCaptionInput").value.trim() : "";
   if (!captionOk(legendaAtual)) return; // folha fica aberta com o texto
   let saved = 0;
-  let dataPublicacao = todayLocal(); /* v106 */
   const falhas = [];
   const gen = sheetGen; // se a folha for fechada no meio, não reabre estado antigo
   publishing = true;
@@ -2662,10 +2618,7 @@ async function publish() {
       const caption = $("captionInput").value.trim();
       const place = $("placeInput").value.trim();
       const geo = pendingLocation;
-      const hojePub = todayLocal();
-      const dateBruta = $("dateInput").value || hojePub;
-      const date = dateBruta > hojePub ? hojePub : dateBruta; /* v106 clamp futuro */
-      dataPublicacao = date;
+      const date = $("dateInput").value || todayLocal();
       const files = pendingFiles.slice().slice(0, 10);
       if (!files.length) return;
       /* Mesmo carrossel no retry: as que faltaram entram no grupo certo. */
@@ -2720,8 +2673,7 @@ async function publish() {
       const item = { ...baseItem("text"), text,
         place: $("textPlaceInput").value.trim(),
         lat: geo ? geo.lat : null, lng: geo ? geo.lng : null,
-        date: (() => { const h = todayLocal(); const v = $("textDateInput").value || h;
-          dataPublicacao = v > h ? h : v; return dataPublicacao; })(), author };
+        date: $("textDateInput").value || todayLocal(), author };
       try { await idbPut(item); items.push(item); saved++; }
       catch (e) { falhas.push({ idx: 0, e }); }
     } else {
@@ -2753,10 +2705,7 @@ async function publish() {
     document.querySelectorAll(".preview-remove").forEach((b) => { b.disabled = false; });
   }
   render(); vibrate(25);
-  if (saved && !falhas.length && gen === sheetGen) {
-    closeSheet();
-    irParaPublicacaoNova(type); /* v106: cai na publicação, não na vitrine */
-  }
+  if (saved && !falhas.length && gen === sheetGen) closeSheet();
   if (window.GaleriaSync) GaleriaSync.flush();
   if (falhas.length) {
     const total = saved + falhas.length;
@@ -2764,9 +2713,7 @@ async function publish() {
       mensagemErroPublicar(falhas[0].e, falhas[0].idx, total, falhas[0].file) +
       (type === "photo" ? " As que faltaram ficaram aqui — toque em Publicar para tentar de novo." : ""), 10000);
   } else if (saved) {
-    if (type !== "story" && dataPublicacao < todayLocal())
-      snackbar("Publicado com a data " + fmtDate(dataPublicacao) + " — aparece nessa posição do feed 🌻", 7000);
-    else snackbar(navigator.onLine === false
+    snackbar(navigator.onLine === false
       ? "Guardado neste aparelho 🌻 Sem internet agora — envia sozinho ao reconectar."
       : (window.GaleriaSync && GaleriaSync.configured ? "Publicado 🌻 sincronizando…" : "Guardado neste aparelho 🌻"));
   }
@@ -2774,7 +2721,6 @@ async function publish() {
 }
 async function touchItem(item) {
   item.updatedAt = Date.now(); item.pendingSync = true;
-  item.syncState = ""; item.syncLastErrorCode = ""; item.syncNextRetryAt = 0; delete item.syncBlockedVer; /* v102: edição nova não herda selo velho */
   await idbPut(item); render();
   if (window.GaleriaSync) GaleriaSync.flush();
 }
@@ -3778,7 +3724,9 @@ function renderReplyPreview() {
 function scrollToChatMessage(id) {
   const el = [...$("chatMessages").querySelectorAll(".chat-msg")].find((e) => e.dataset.id === id);
   if (!el) { snackbar("Mensagem original não está mais aqui 🌻"); return; }
-  el.scrollIntoView({ behavior: "auto", block: "center" }); /* v101: sem rolagem suave nem flash */
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.classList.add("flash");
+  setTimeout(() => el.classList.remove("flash"), 1400);
 }
 /* Player de voz único fora do DOM: renderChat reconstrói as bolhas a cada
    sync e um <audio> dentro da bolha morreria no meio da reprodução. */
@@ -3848,6 +3796,7 @@ voice.addEventListener("error", () => { if (voice.src) { voiceId = null; paintVo
 function toggleVoice(m) {
   if (voiceId === m.id && !voice.paused) { voice.pause(); return; }
   if (voiceId !== m.id) { setVoiceSrc(m.dataUrl); voiceId = m.id; voiceDurMs = m.durationMs || 0; }
+  const amb = $("ambAudio"); if (amb && !amb.paused) amb.pause();
   voice.play().catch(() => snackbar("Não consegui tocar este áudio neste aparelho."));
   paintVoice();
 }
@@ -4266,6 +4215,7 @@ function openChatVideo(m) {
     photoImg.hidden = true; photoImg.removeAttribute("src");
     v.hidden = false; v.src = videoSrc(it);
     $("chatPhotoCaption").textContent = m.text || "";
+    const amb = $("ambAudio"); if (amb && !amb.paused) amb.pause();
     v.play().catch(() => { /* toca pelo controle nativo */ });
   }).catch((e) => {
     if (token !== chatVideoToken) return;
@@ -4331,6 +4281,7 @@ async function startRecording() {
   recStarting = false;
   /* Fechou o chat ou cancelou enquanto o iOS pedia permissão: solta o mic. */
   if (token !== recToken || $("chatPanel").hidden) { stream.getTracks().forEach((t) => t.stop()); return; }
+  const amb = $("ambAudio"); if (amb && !amb.paused) amb.pause();
   if (!voice.paused) voice.pause();
   const mimes = ["audio/mp4;codecs=mp4a.40.2","audio/mp4","audio/aac","audio/webm;codecs=opus","audio/webm","audio/ogg;codecs=opus",""];
   const mime = mimes.find((m) => !m || (window.MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m))) || "";
@@ -4416,7 +4367,7 @@ function chatViewportFit() {
 }
 function openChat() {
   pausarVideos(); // v70
-  if (window.loadArt) loadArt(document.querySelectorAll(".chat-art")); // arte do fundo do chat, sob demanda
+  if (window.loadArt) loadArt(); // arte do fundo do chat, sob demanda
   if (!$("chatPanel").hidden) { chatScrollBottom(); return; }
   $("chatPanel").hidden = false;
   if (window.visualViewport && !chatVVBound) {
@@ -4519,6 +4470,7 @@ function entrarNaGaleria() {
   document.body.classList.remove("locked");
   const enterBtn = $("gateEnterBtn");
   if (enterBtn) enterBtn.hidden = true;
+  if (window.loadArt) loadArt(); // arte do fundo/showcase, sob demanda
   render(); renderChat();
   clearTimeout(authBackupTimer); // trocar de conta não agenda backup duplicado
   authBackupTimer = setTimeout(() => backupAutomatico(gateEnteredEmail), 8000); // espera o sync assentar
@@ -4582,6 +4534,7 @@ function onAuth(email, ok) {
       clearTimeout(authBackupTimer);
       mostrarGateEntrar();
       if (gateMsg) gateMsg.textContent = "Bem-vindo(a), " + profile.role + " 🌻 Toque em Entrar para abrir a galeria.";
+      if (window.loadArt) loadArt(); // arte da tela de entrada, sob demanda
     }
   } else {
     /* Não autorizado/logout: reseta o "entrou" e restaura o login.
@@ -4603,55 +4556,32 @@ function onAuth(email, ok) {
       : "Entre com o Google usando o e-mail autorizado de vocês.") +
       (navigator.onLine === false
         ? " Sem internet agora — o login precisa de conexão; tente de novo ao reconectar." : "");
+    if (window.loadArt) loadArt(); // arte da tela de entrada, sob demanda
   }
 }
 /* v61: ao rolar o feed até perto do fim, pede fotos mais antigas
    (contrato frente 1: GaleriaSync.loadOlderPhotos() → Promise<boolean>,
    false = acabou ou erro; sem a função, nada acontece). */
-let olderPhotosBusy = false, olderPhotosWaitUntil = 0, olderPhotosAuto = 0;
-let olderPhotosVisiveis = -1, olderPhotosRetryTimer = null; /* v106 */
+let olderPhotosBusy = false, olderPhotosWaitUntil = 0;
 async function maybeLoadOlderPhotos() {
   if (!authorized || !gateEntered || view !== "home" || olderPhotosBusy || Date.now() < olderPhotosWaitUntil) return;
   if (!window.GaleriaSync || typeof GaleriaSync.loadOlderPhotos !== "function") return;
-  /* v106: visíveis cresceram (página chegou/snapshot) → teto zera */
-  const visiveis = timelineItems().length;
-  if (visiveis > olderPhotosVisiveis) olderPhotosAuto = 0;
-  olderPhotosVisiveis = visiveis;
   const altura = document.documentElement.scrollHeight;
-  /* feed com poucas publicações visíveis (janela entupida de
-     poesia/curtida/comentário) pagina sozinho, sem esperar rolagem
-     até o fim — teto de páginas por sessão evita laço. */
-  const poucasVisiveis = visiveis < 20 && olderPhotosAuto < 6;
-  if (!poucasVisiveis && window.innerHeight + (window.scrollY || 0) < altura - 1200) return;
+  if (window.innerHeight + (window.scrollY || 0) < altura - 1200) return;
   olderPhotosBusy = true;
+  const antes = items.length;
   try {
-    /* v106 contrato: "pagina"|"fim"|"sem-cursor"|"erro" (bool legado mapeado) */
-    const bruto = await GaleriaSync.loadOlderPhotos();
-    const r = bruto === true ? "pagina" : bruto === false ? "erro" : bruto;
-    if (r === "pagina") olderPhotosAuto++; /* só página de verdade queima teto */
-    else if (r === "erro") {
-      olderPhotosWaitUntil = Date.now() + 30000;
-      clearTimeout(olderPhotosRetryTimer);
-      olderPhotosRetryTimer = setTimeout(() => { maybeLoadOlderPhotos(); }, 30500);
-    }
-    /* "fim"/"sem-cursor": sem backoff e sem queimar teto */
-  } catch (e) {
-    olderPhotosWaitUntil = Date.now() + 30000;
-    clearTimeout(olderPhotosRetryTimer);
-    olderPhotosRetryTimer = setTimeout(() => { maybeLoadOlderPhotos(); }, 30500);
-  }
+    const ok = await GaleriaSync.loadOlderPhotos();
+    if (ok === false || items.length === antes) olderPhotosWaitUntil = Date.now() + 30000;
+  } catch (e) { olderPhotosWaitUntil = Date.now() + 30000; }
   finally { olderPhotosBusy = false; }
 }
-window.addEventListener("scroll", () => {
-  maybeLoadOlderPhotos();
-  /* v106: rolou além da vitrine = vista hoje (grava sem esconder na hora) */
-  const sc = $("showcase");
-  if (sc && !sc.hidden && view === "home" && sc.getBoundingClientRect().bottom <= 80) marcarVitrineVista();
-}, { passive: true });
+window.addEventListener("scroll", () => { maybeLoadOlderPhotos(); }, { passive: true });
 /* v61: offline/online ditos com clareza onde o app.js controla a tela */
 window.addEventListener("offline", () => {
   const msg = "Sem internet agora — o que você fizer fica guardado neste aparelho e envia sozinho ao reconectar.";
-  syncStatus("📴 " + msg, "📴 Sem internet", { kind: "leitura", code: "offline" }); /* v107: banner único, sem snackbar duplicado */
+  syncStatus("⏳ " + msg, "⏳ Sem internet");
+  if (authorized && gateEntered) snackbar(msg, 7000); /* v78: sem snackbar atrás do gate */
 });
 window.addEventListener("online", () => {
   if (authorized && gateEntered) snackbar("Internet de volta 🌻 sincronizando…");
@@ -4697,142 +4627,23 @@ function comSync(fn) {
   semSyncAviso();
   return false;
 }
-let syncBadgeSig = null; /* v100: render só quando selo/fila mudam */
-let syncErroAtual = null; /* v106: {seal,text,code} do erro vigente */
-/* v106: reconectar de verdade (firebase-sync exporta reconectar);
-   sem ele, flush é o melhor disponível. */
-function reconectarSync() {
-  try {
-    if (window.GaleriaSync && typeof GaleriaSync.reconectar === "function") {
-      const r = GaleriaSync.reconectar();
-      if (r && typeof r.catch === "function") r.catch((e) => console.warn("reconectar", e));
-      return true;
-    }
-    if (window.GaleriaSync) GaleriaSync.flush();
-  } catch (e) { console.warn("reconectar", e); }
-  return false;
-}
-/* v107: leitura e fila são estados separados — sucesso de um nunca
-   apaga erro do outro, "Reconectando" é neutro e o banner é 1 linha
-   dispensável com detalhe sob toque (sem snackbar duplicado). */
-let syncErros = { fila: null, leitura: null };
-let syncBannerDispensado = "";
-try { syncBannerDispensado = sessionStorage.getItem("galeria-banner-dispensado") || ""; } catch (e) {}
-function syncResumoBanner() {
-  const partes = [];
-  if (syncErros.fila) {
-    const f = syncErros.fila;
-    partes.push(f.quarentena
-      ? "⚠️ " + f.quarentena + (f.quarentena === 1 ? " item não enviou" : " itens não enviaram")
-      : "⚠️ " + (f.fila || 1) + ((f.fila || 1) === 1 ? " item não enviou" : " itens não enviaram"));
-  }
-  if (syncErros.leitura) {
-    const l = syncErros.leitura;
-    partes.push(l.code === "offline" ? "📴 Sem internet · acervo local"
-      : "⚠️ Sem acesso às " + (l.alvo === "chat" ? "conversa" : l.alvo === "extras" ? "perfil e poesia" : "publicações"));
-  }
-  return partes.join(" · ");
-}
-function syncAssinaturaBanner() {
-  const f = syncErros.fila, l = syncErros.leitura;
-  return [f ? "fila|" + f.code + "|" + f.fila + "|" + f.quarentena : "",
-          l ? "leitura|" + l.code + "|" + (l.alvo || "") : ""].join(";");
-}
-function atualizarBannerSync() {
-  const banner = $("syncBanner"); if (!banner) return;
-  syncErroAtual = syncErros.fila || syncErros.leitura;
-  const assinatura = syncAssinaturaBanner();
-  const mostrar = !!syncErroAtual && assinatura !== syncBannerDispensado;
-  banner.hidden = !mostrar;
-  if (mostrar) {
-    const bt = $("syncBannerText");
-    if (bt) bt.textContent = syncResumoBanner();
-    const det = $("syncBannerDetail");
-    if (det && !det.hidden) det.textContent = [syncErros.fila, syncErros.leitura]
-      .filter(Boolean).map((e) => e.text).join("\n");
-  }
-  /* desconta a altura do banner ao rolar até âncoras/posts */
-  const h = mostrar ? banner.getBoundingClientRect().height : 0;
-  document.documentElement.style.setProperty("--sync-banner-h", h + "px");
-  document.documentElement.style.scrollPaddingTop =
-    "calc(54px + env(safe-area-inset-top, 0px) + " + h + "px)";
-  const cs = $("chatStatus");
-  if (cs) cs.textContent = syncErroAtual ? syncResumoBanner()
-    : window.GaleriaSync && GaleriaSync.configured ? "sincronizado entre vocês"
-    : "aguardando configuração";
-}
-function ligarBannerSync() {
-  const bt = $("syncBannerText"), bb = $("syncBannerBtn"), bc = $("syncBannerClose");
-  if (bt && !bt.dataset.bound) {
-    bt.dataset.bound = "1";
-    bt.addEventListener("click", () => {
-      const det = $("syncBannerDetail"); if (!det) return;
-      det.hidden = !det.hidden;
-      bt.setAttribute("aria-expanded", String(!det.hidden));
-      if (!det.hidden) det.textContent = [syncErros.fila, syncErros.leitura]
-        .filter(Boolean).map((e) => e.text).join("\n");
-      atualizarBannerSync();
-    });
-  }
-  if (bb && !bb.dataset.bound) {
-    bb.dataset.bound = "1";
-    bb.addEventListener("click", () => { vibrate(); reconectarSync(); });
-  }
-  if (bc && !bc.dataset.bound) {
-    bc.dataset.bound = "1";
-    bc.addEventListener("click", () => {
-      syncBannerDispensado = syncAssinaturaBanner();
-      try { sessionStorage.setItem("galeria-banner-dispensado", syncBannerDispensado); } catch (e) {}
-      const det = $("syncBannerDetail"); if (det) det.hidden = true;
-      atualizarBannerSync();
-    });
-  }
-}
-function syncStatus(text, seal, meta) {
-  meta = meta || {};
+function syncStatus(text, seal) {
   const gateMsg = $("gateMsg");
+  /* v78: autorizado aguardando o Entrar mantém o "Bem-vindo(a)…" no gate;
+     status de sync nunca destrava nem sobrescreve essa mensagem. */
   if (gateMsg && !authorized)
-    gateMsg.textContent = /^Entre com Google ou pelo link/.test(text || "") ? "" : text;
+    gateMsg.textContent = /^Entre com Google ou pelo link/.test(text || "") ? "" : text; /* v97: botões já dizem */
   const info = $("syncInfo"); if (info) info.textContent = text;
-  const selo = $("syncSeal"); if (selo && seal) { selo.textContent = seal; selo.title = text; }
+  const s = $("syncSeal"); if (s && seal) { s.textContent = seal; s.title = text; }
   const note = $("syncNote");
-  if (note && window.GaleriaSync && GaleriaSync.configured) note.textContent = "☁️ " + text;
-  ligarBannerSync();
-  const ehErro = /⚠️|📴|🔐/.test(seal || "");
-  const m = /código:?\s*([A-Za-z0-9_\/.\-]+)/.exec(text || "");
-  const code = meta.code || (m ? m[1] : (seal || "sync"));
-  if (meta.kind === "neutro") {
-    /* Reconectando/Sincronizando não limpa erro nenhum */
-  } else if (meta.kind === "fila") {
-    syncErros.fila = meta.ok ? null
-      : { seal: seal || "⚠️ Sync", text: text || "", code,
-          fila: meta.fila || 0, bloqueados: meta.bloqueados || 0,
-          quarentena: meta.quarentena || 0 };
-    if (meta.ok && !syncErros.leitura) {
-      syncBannerDispensado = "";
-      try { sessionStorage.removeItem("galeria-banner-dispensado"); } catch (e) {}
-    }
-  } else if (meta.kind === "leitura") {
-    syncErros.leitura = meta.ok ? null
-      : { seal: seal || "⚠️ Sync", text: text || "", code, alvo: meta.alvo || "photos" };
-    if (meta.ok && !syncErros.fila) {
-      syncBannerDispensado = "";
-      try { sessionStorage.removeItem("galeria-banner-dispensado"); } catch (e) {}
-    }
-  } else if (ehErro && authorized) {
-    /* status sem meta (login etc.): entra como leitura, sem duplicar */
-    syncErros.leitura = { seal: seal || "⚠️ Sync", text: text || "", code, alvo: "photos" };
-  } else if (!ehErro && /☁️/.test(seal || "") && !/Reconectando|Sincronizando/.test(seal || "")) {
-    syncErros.leitura = null;
-  }
-  atualizarBannerSync();
-  const sig = items.filter(syncBlocked).map((i) => i.id).join(",") + "|" +
-    items.reduce((n, i) => n + (i.pendingSync ? 1 : 0), 0);
-  if (sig !== syncBadgeSig) {
-    syncBadgeSig = sig;
-    if (authorized && gateEntered) { render(); renderChat(); }
-    if (typeof renderQuarantine === "function") renderQuarantine();
-  }
+  if (note && window.GaleriaSync && GaleriaSync.configured)
+    note.textContent = "☁️ " + text;
+  const cs = $("chatStatus");
+  if (cs) cs.textContent = window.GaleriaSync && GaleriaSync.configured
+    ? "sincronizado entre vocês" : "aguardando configuração";
+  /* v61: fila mudou (erro/sucesso) → selo "não enviou" aparece/some já.
+     v78: só depois de Entrar — sync atrás do gate não renderiza nada. */
+  if (authorized && gateEntered) { render(); renderChat(); }
 }
 async function applyRemoteCore(remote) {
   if (!remote || !remote.id) return false;
@@ -4866,23 +4677,11 @@ async function applyRemoteCore(remote) {
   /* v57: mesmo item, mesma versão e nada novo → não regrava no IndexedDB
      (cada abertura do app recebia TODAS as fotos de novo do snapshot inicial). */
   if (local && !local.pendingSync && remote.updatedAt && local.updatedAt === remote.updatedAt &&
-      (!remote.dataUrl || local.dataUrl) && !!local.deleted === !!remote.deleted) {
-    /* v102: estado de erro velho não fica gravado p/ ressuscitar depois */
-    if (local.syncState || local.syncLastErrorCode) {
-      local.syncState = ""; local.syncLastErrorCode = ""; local.syncAttempts = 0;
-      local.syncNextRetryAt = 0; delete local.syncBlockedVer;
-      await idbPut(local); return true;
-    }
-    return false;
-  }
+      (!remote.dataUrl || local.dataUrl) && !!local.deleted === !!remote.deleted) return false;
   /* v57: eco da própria gravação (mesma versão) não tira o item da fila;
      quem limpa pendingSync é o flush, depois que a nuvem confirma. */
   const keepPending = !!(local && local.pendingSync && (local.updatedAt || 0) >= (remote.updatedAt || 0));
   const merged = { ...(local || {}), ...remote, pendingSync: keepPending };
-  if (!keepPending) { /* v102: confirmado/remoto novo limpa erro velho */
-    merged.syncState = ""; merged.syncLastErrorCode = ""; merged.syncAttempts = 0;
-    merged.syncNextRetryAt = 0; delete merged.syncBlockedVer;
-  }
   if (local && local.dataUrl && !merged.dataUrl) merged.dataUrl = local.dataUrl;
   if (local && local.blob && !merged.blob) merged.blob = local.blob;
   /* v70: apagado na nuvem → o vídeo baixado sai deste aparelho também. */
@@ -4910,7 +4709,7 @@ async function applyRemoteBatch(list) {
       } else changedOther = true;
     } catch (e) { firstErr = firstErr || e; }
   }
-  if (changedOther) { olderPhotosAuto = 0; render(); renderChat(); } /* v106 snapshot novo zera teto */
+  if (changedOther) { render(); renderChat(); }
   else if (changedChat) { renderChat(); updateChatBadge(); updateNotifBadge(); }
   /* chat aberto e na tela: mensagem nova já conta como vista (✓✓ do outro lado) */
   if (incomingChat && !document.hidden) {
@@ -5007,7 +4806,7 @@ function renderNotif() {
         const targetId = (n.type === "like" || n.type === "comment") ? n.targetId : n.id;
         const target = items.find((i) => i.id === targetId);
         if (target && target.type !== "text") openLightbox(target.id);
-        else window.scrollTo({ top: 0, behavior: "auto" }); /* v101 */
+        else window.scrollTo({ top: 0, behavior: "smooth" });
       }
     });
     box.appendChild(row);
@@ -5357,21 +5156,15 @@ function backupPayload(nivel) {
    só depois do envio (falha de rede tenta no próximo login), prazo de
    90 s e sem rodar offline. */
 let backupEmAndamento = false;
-let backupUltimaTentativa = 0; /* v102 fallback em memória */
 async function backupAutomatico(email) {
   if (!gateEntered) return; /* v78: backup automático só depois de Entrar */
   if (!galeriaPrefs().backupEmail) return; // v76: toggle nas configurações
   if (backupEmAndamento) return;
-  const chave = "galeria-backup-email-ultimo-" + email;
+  const chave = "galeria-backup-login-" + email;
   try {
     const url = (window.GALERIA_FIREBASE || {}).notifyEmailUrl || "";
     if (!url || !authorized || !window.GaleriaSync || !GaleriaSync.getIdToken) return;
-    /* v102: no máximo 1 backup automático/dia por aparelho (antes: toda abertura) */
-    let ultimo = backupUltimaTentativa;
-    try { ultimo = Math.max(ultimo, Number(localStorage.getItem(chave) || 0)); } catch (e) {}
-    if (Date.now() - ultimo < 24 * 60 * 60 * 1000) return;
-    backupUltimaTentativa = Date.now();
-    try { localStorage.setItem(chave, String(backupUltimaTentativa)); } catch (e) {}
+    try { if (sessionStorage.getItem(chave)) return; } catch (e) {}
     if (navigator.onLine === false) {
       snackbar("Backup por e-mail não enviado agora (sem internet) — tento de novo no próximo login.", 7000);
       return;
@@ -5397,6 +5190,7 @@ async function backupAutomatico(email) {
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify({ idToken, type: "backup", backup: json }),
     }, 90000);
+    try { sessionStorage.setItem(chave, "1"); } catch (e) {}
     snackbar(nivelUsado === 0
       ? "Backup por e-mail solicitado 🌻 confira o e-mail para confirmar se chegou."
       : "Backup por e-mail solicitado (reduzido por tamanho) 🌻 Cópia completa: Configurações → Exportar.", 6000);
@@ -5960,7 +5754,7 @@ function bind() {
 
   $("tabHome").addEventListener("click", () => setView("home"));
   $("tabSearch").addEventListener("click", () => { setView("search"); setTimeout(() => $("searchInput").focus(), 60); });
-  $("tabProfile").addEventListener("click", () => { profileWho = profile.role; profileTab = "grid"; setView("profile"); }); /* v106 */
+  $("tabProfile").addEventListener("click", () => { profileWho = profile.role; setView("profile"); });
   $("settingsBtn").addEventListener("click", () => openCfg());
   $("notifBtn").addEventListener("click", () => { vibrate(); openNotif(); });
   $("notifClose").addEventListener("click", () => closeNotif());
@@ -6323,7 +6117,8 @@ function aplicarGateEstilo(estilo, anunciar) {
 function gateLiquidTransicao(mutacao) {
   const gate = $("authGate");
   const painel = $("gateLiquid");
-  const reduzido = true; /* v101 sem animações: visual do gate troca na hora, sem líquido */
+  const reduzido = window.matchMedia &&
+    matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (!gate || !painel || reduzido || document.hidden) {
     if (mutacao) mutacao();
     return Promise.resolve(false);
@@ -6407,7 +6202,7 @@ function bindGateExtras(emailInput, emailLinkBtn) {
     if (!planB || !toggle) return;
     planB.hidden = !open;
     toggle.setAttribute("aria-expanded", String(!!open));
-    if (open) { try { planB.scrollIntoView({ block: "nearest", behavior: "auto" }); } catch (e) {} }
+    if (open) { try { planB.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) {} }
     if (open && focar && emailInput) emailInput.focus();
   };
   const rotuloEmail = () => {
@@ -6513,222 +6308,42 @@ function swUserBusy() {
   } catch (e) {}
   return false;
 }
-/* ===== v106: atualização forçada segura (versao.json) =====
-   O aparelho pode ficar dias com HTML/JS velho (PWA iPhone): a página
-   confere ../versao.json (no-store) e, se o servidor está à frente,
-   pede update ao SW, espera ativar e recarrega respeitando quem está
-   digitando/publicando (swUserBusy). Anti-loop por versão-alvo em
-   localStorage; sem SW novo, apaga caches antigos e recarrega 1x. */
-let versaoRemota = null, versaoChecadaEm = 0, versaoChecando = false;
-let versaoRetryTimer = null, versaoAplicando = 0, versaoFalhasAplicar = 0;
-let swRegAtual = null, reloadEmCurso = false, reloadRetryTimer = null, reloadAvisado = false;
-let versaoEstadoSW = ""; /* updatefound/statechange alimentam o marcador */
-function horaCurta(ts) {
-  const d = new Date(ts);
-  return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
-}
-function atualizarMarcadorVersao() {
-  let checagem = null;
-  try { checagem = JSON.parse(localStorage.getItem("galeria-versao-checagem") || "null"); } catch (e) {}
-  const remota = versaoRemota || (checagem && Number(checagem.remota)) || null;
-  let texto, estado;
-  if (remota && remota > APP_VERSAO) {
-    texto = "rodando v" + APP_VERSAO + " · servidor v" + remota + " — toque em Atualizar app";
-    estado = "nova versão v" + remota + " disponível" + (versaoEstadoSW ? " · " + versaoEstadoSW : "");
-  } else if (checagem && checagem.ts) {
-    texto = "versão v" + APP_VERSAO + " 🌻 · conferida " + horaCurta(checagem.ts) + " · em dia";
-    estado = "em dia · conferida " + horaCurta(checagem.ts) + (versaoEstadoSW ? " · " + versaoEstadoSW : "");
-  } else {
-    texto = "versão v" + APP_VERSAO + " 🌻";
-    estado = versaoEstadoSW || "toque para conferir";
-  }
-  const g = $("gateVersion"); if (g) g.textContent = texto;
-  const c = $("cfgVersion"); if (c) c.textContent = "V&L · " + texto;
-  const u = $("cfgUpdateState"); if (u) u.textContent = estado;
-}
-function lerTravaRecarga() {
-  try { return JSON.parse(localStorage.getItem("galeria-versao-recarga") || "null"); } catch (e) { return null; }
-}
-/* Recarga unificada: ocupado ou trava anti-loop NÃO descartam o reload —
-   reagendam retry até liberar (máx. 3 tentativas/versão-alvo, mín. 60s). */
-function queueReload(alvo) {
-  const versaoAlvo = Number(alvo) || versaoRemota || APP_VERSAO;
-  if (reloadEmCurso) return false;
-  const tentar = () => {
-    if (reloadEmCurso) return;
-    if (!document.hidden && swUserBusy()) {
-      if (!reloadAvisado) { reloadAvisado = true;
-        try { snackbar("Nova versão do app pronta 🌻 Atualiza assim que você terminar.", 5000); } catch (e) {} }
-      clearTimeout(reloadRetryTimer);
-      reloadRetryTimer = setTimeout(tentar, 3000);
-      return;
-    }
-    const trava = lerTravaRecarga();
-    const agora = Date.now();
-    if (trava && trava.versao === versaoAlvo) {
-      if ((trava.tentativas || 0) >= 3) {
-        console.warn("atualização v" + versaoAlvo + ": teto de recargas atingido; use Atualizar app");
-        atualizarMarcadorVersao();
-        return;
-      }
-      const falta = 60000 - (agora - (trava.ultima || 0));
-      if (falta > 0) {
-        clearTimeout(reloadRetryTimer);
-        reloadRetryTimer = setTimeout(tentar, falta + 250);
-        return;
-      }
-    }
-    const tentativas = trava && trava.versao === versaoAlvo ? (trava.tentativas || 0) + 1 : 1;
-    try {
-      localStorage.setItem("galeria-versao-recarga",
-        JSON.stringify({ versao: versaoAlvo, tentativas, ultima: agora }));
-      localStorage.setItem("galeria-sw-reloaded-at", String(agora)); /* trava da landing */
-    } catch (e) {}
-    reloadEmCurso = true;
-    location.reload();
-  };
-  tentar();
-  return true;
-}
-/* Espera o SW novo ativar (controllerchange ou statechange=activated). */
-function esperarSWNovo(reg, timeoutMs) {
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (ok) => { if (!done) { done = true; clearTimeout(t); resolve(ok); } };
-    const t = setTimeout(() => finish(false), timeoutMs);
-    if ("serviceWorker" in navigator)
-      navigator.serviceWorker.addEventListener("controllerchange", () => finish(true), { once: true });
-    const vigiar = (w) => {
-      if (!w) return;
-      w.addEventListener("statechange", () => {
-        versaoEstadoSW = "service worker " + w.state;
-        atualizarMarcadorVersao();
-        if (w.state === "activated") finish(true);
-      });
-    };
-    if (reg) {
-      vigiar(reg.installing); vigiar(reg.waiting);
-      reg.addEventListener("updatefound", () => vigiar(reg.installing));
-      if (reg.waiting) { try { reg.waiting.postMessage({ type: "SKIP_WAITING" }); } catch (e) {} }
-    }
-  });
-}
-async function aplicarVersaoNova(remota) {
-  if (versaoAplicando === remota || reloadRetryTimer) return; /* reload já agendado */
-  versaoAplicando = remota;
-  try {
-    let reg = swRegAtual;
-    if (!reg && "serviceWorker" in navigator)
-      reg = await navigator.serviceWorker.getRegistration().catch(() => null);
-    let ativou = false;
-    if (reg && reg.update) {
-      const espera = esperarSWNovo(reg, 15000);
-      await reg.update();
-      if (reg.waiting) { try { reg.waiting.postMessage({ type: "SKIP_WAITING" }); } catch (e) {} }
-      ativou = await espera;
-    }
-    if (!ativou) {
-      /* Fallback: SW não trocou — apaga caches antigos (IndexedDB intacto)
-         e recarrega sob a mesma trava anti-loop. */
-      console.warn("atualização v" + remota + ": SW não ativou em 15s; limpando caches antigos");
-      if ("caches" in window) {
-        const keys = await caches.keys();
-        await Promise.all(keys
-          .filter((k) => k.startsWith("galeria-lenara-") && k !== "galeria-lenara-v" + remota)
-          .map((k) => caches.delete(k)));
-      }
-    }
-    versaoFalhasAplicar = 0;
-    queueReload(remota);
-  } catch (e) {
-    console.warn("aplicar versão v" + remota + " falhou", e); /* sem engolir */
-    if (versaoFalhasAplicar < 1) {
-      versaoFalhasAplicar++;
-      clearTimeout(versaoRetryTimer);
-      versaoRetryTimer = setTimeout(() => { versaoAplicando = 0; checarVersaoNova(true, true); }, 30000);
-    } else {
-      try { snackbar("⚠️ Nova versão v" + remota + " disponível, mas não consegui aplicar. Toque em Atualizar app nas configurações.", 9000); } catch (err) {}
-    }
-  } finally {
-    if (versaoAplicando === remota && !reloadEmCurso) versaoAplicando = 0;
-  }
-}
-async function checarVersaoNova(forcar, ehRetry) {
-  const agora = Date.now();
-  if (versaoChecando) return;
-  if (!forcar && agora - versaoChecadaEm < 300000) return; /* throttle 5min */
-  if (navigator.onLine === false) return; /* online dispara de novo */
-  versaoChecando = true;
-  versaoChecadaEm = agora;
-  try {
-    const ctrl = "AbortController" in window ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
-    let res;
-    try {
-      res = await fetch("../versao.json", { cache: "no-store", signal: ctrl ? ctrl.signal : undefined });
-    } finally { if (timer) clearTimeout(timer); }
-    if (!res.ok) throw new Error("versao.json HTTP " + res.status);
-    const dados = await res.json();
-    const remota = Number(dados && dados.versao);
-    if (!Number.isFinite(remota) || remota <= 0) throw new Error("versao.json inválido");
-    versaoRemota = remota;
-    try {
-      localStorage.setItem("galeria-versao-checagem", JSON.stringify({ ts: Date.now(), remota }));
-    } catch (e) {}
-    atualizarMarcadorVersao();
-    if (remota > APP_VERSAO) aplicarVersaoNova(remota);
-    else {
-      try { localStorage.removeItem("galeria-versao-recarga"); } catch (e) {} /* em dia: zera trava */
-    }
-  } catch (e) {
-    console.warn("checar versão nova falhou", e); /* sem engolir */
-    if (!ehRetry) {
-      clearTimeout(versaoRetryTimer);
-      versaoRetryTimer = setTimeout(() => checarVersaoNova(true, true), 30000); /* retry 1x */
-    }
-  } finally { versaoChecando = false; }
-}
-let versaoChecagemIniciada = false;
-function iniciarChecagemVersao() {
-  if (versaoChecagemIniciada) return;
-  versaoChecagemIniciada = true;
-  atualizarMarcadorVersao();
-  /* abertura: atraso ~4s/idle p/ não competir com o boot */
-  setTimeout(() => {
-    if ("requestIdleCallback" in window) requestIdleCallback(() => checarVersaoNova(), { timeout: 4000 });
-    else checarVersaoNova();
-  }, 4000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) checarVersaoNova(); });
-  window.addEventListener("pageshow", (e) => { if (e.persisted) checarVersaoNova(); });
-  window.addEventListener("online", () => checarVersaoNova(true));
-  setInterval(() => { if (!document.hidden) checarVersaoNova(); }, 900000); /* 15min só visível */
-}
 function registerServiceWorker(path) {
   if (!("serviceWorker" in navigator)) return;
   let hadController = !!navigator.serviceWorker.controller;
+  let waitTimer = null;
+  const reloadNow = () => {
+    try {
+      const last = Number(sessionStorage.getItem("galeria-sw-reloaded-at") || 0);
+      if (Date.now() - last < 60000) return; // proteção contra loop
+      sessionStorage.setItem("galeria-sw-reloaded-at", String(Date.now()));
+    } catch (e) {}
+    location.reload();
+  };
+  const tryReload = () => {
+    if (document.hidden || !swUserBusy()) { clearInterval(waitTimer); waitTimer = null; reloadNow(); }
+  };
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (!hadController) { hadController = true; return; } // primeira instalação: sem recarga
-    queueReload(versaoRemota); /* unificado: ocupado/trava reagendam, não perdem */
+    if (waitTimer) return;
+    if (!swUserBusy()) { reloadNow(); return; }
+    try { snackbar("Nova versão do app pronta 🌻 Atualiza assim que você terminar.", 5000); } catch (e) {}
+    waitTimer = setInterval(tryReload, 3000);
+    document.addEventListener("visibilitychange", tryReload);
   });
   navigator.serviceWorker.register(path, { updateViaCache: "none" })
     .then((reg) => {
-      swRegAtual = reg;
-      reg.addEventListener("updatefound", () => {
-        versaoEstadoSW = "baixando nova versão…";
-        atualizarMarcadorVersao();
-        const w = reg.installing;
-        if (w) w.addEventListener("statechange", () => {
-          versaoEstadoSW = "service worker " + w.state;
-          atualizarMarcadorVersao();
-        });
+      if (reg.update) reg.update().catch(() => {});
+      /* PWA do iPhone/Android fica dias aberto: procura versão nova ao
+         voltar para o app (no máximo a cada 30 min). */
+      let lastCheck = Date.now();
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden || Date.now() - lastCheck < 1800000) return;
+        lastCheck = Date.now();
+        if (navigator.onLine !== false && reg.update) reg.update().catch(() => {});
       });
-      if (reg.waiting && navigator.serviceWorker.controller) {
-        versaoEstadoSW = "nova versão esperando";
-        atualizarMarcadorVersao();
-        try { reg.waiting.postMessage({ type: "SKIP_WAITING" }); } catch (e) {}
-      }
     })
-    .catch((e) => console.warn("service worker não registrou", e));
+    .catch(() => {});
 }
 /* Botão “Atualizar o app” (gate, em “Precisa de ajuda?”): limpa cache do service
    worker e a sessão velha, sem apagar fotos/textos locais
@@ -6759,10 +6374,7 @@ async function updateApp() {
       await Promise.all(regs.filter((r) => r.scope === swScope).map((r) => r.unregister()));
     }
   } catch (e) {}
-  try {
-    localStorage.setItem("galeria-sw-reloaded-at", String(Date.now()));
-    localStorage.removeItem("galeria-versao-recarga"); /* v106: manual não herda trava */
-  } catch (e) {}
+  try { sessionStorage.setItem("galeria-sw-reloaded-at", String(Date.now())); } catch (e) {}
   location.reload();
 }
 
@@ -6793,6 +6405,7 @@ function setupPullRefresh() {
       if (!pulling) { pulling = true; box.classList.add("pulling"); }
       const shown = Math.min(96, dist * 0.55);
       box.style.transform = "translate(-50%," + shown + "px)";
+      flower.style.transform = "rotate(" + (dist * 2.2) + "deg) scale(" + Math.min(1.25, 0.8 + dist / 220) + ")";
       const ready = dist >= THRESHOLD;
       if (ready !== lastReady) {
         lastReady = ready;
@@ -6817,12 +6430,15 @@ function setupPullRefresh() {
     text.textContent = "Atualizando…";
     vibrate(20);
     try {
-      checarVersaoNova(true); /* v106 */
-      reconectarSync(); /* v106 */
+      if ("serviceWorker" in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg && reg.update && navigator.onLine !== false) reg.update().catch(() => {});
+      }
       items = await idbAll();
       purgeExpiredStories();
       render(); renderChat();
-      if (!syncErroAtual) snackbar("Atualizado 🌻"); /* v107: erro já está no banner, sem duplicar */
+      if (window.GaleriaSync) GaleriaSync.flush();
+      snackbar("Atualizado 🌻");
     } catch (e) { snackbar("Não consegui atualizar. Confira a internet."); }
     setTimeout(() => { refreshing = false; box.classList.remove("refreshing"); reset(); }, 650);
   }, { passive: true });
@@ -6881,50 +6497,93 @@ function setupPullRefresh() {
      30s, só visível e dentro do gate; patch por assinatura troca só
      cabeçalho/ações e preserva rascunho/teclado do comentário. */
   setInterval(() => { if (!document.hidden && gateEntered) render(); }, 30000);
-  iniciarChecagemVersao(); /* v106 */
   registerServiceWorker("../sw.js");
   /* sem perfil/login autorizado, a tela de entrada obrigatória fica */
 })();
 
-/* v25: Ilha Dinâmica simulada + Início atualiza (v101: sem som ambiente) */
+/* v25: Ilha Dinâmica simulada + som ambiente + Início atualiza */
 let islandTimer=null;
 function island(icon,text,ms){
   const el=$("dynamicIsland"); if(!el) return;
   $("islandIcon").textContent=icon; $("islandText").textContent=text;
-  el.hidden=false; el.classList.add("show"); vibrate(12); /* v101: sem deslizar */
+  el.hidden=false; requestAnimationFrame(()=>el.classList.add("show")); vibrate(12);
   clearTimeout(islandTimer);
-  islandTimer=setTimeout(()=>{el.classList.remove("show"); el.hidden=true;},ms||3400);
+  islandTimer=setTimeout(()=>{el.classList.remove("show"); setTimeout(()=>el.hidden=true,350);},ms||3400);
 }
 const _syncStatus=syncStatus;
-syncStatus=function(text,seal,meta){ _syncStatus(text,seal,meta); /* v107: meta leitura×fila atravessa o wrapper */
+syncStatus=function(text,seal){ _syncStatus(text,seal);
   if(!gateEntered) return; /* v78: ilha dinâmica não aparece atrás do gate */
-  /* v106: erro fica no banner (não é descartado nem vira "sincronizado");
-     sem banner no DOM, a ilha mostra o erro. */
-  if(/⚠️|📴|🔐/.test(seal||"")) { if(!$("syncBanner")) island("⚠️",seal||text,5000); return; }
-  if(/sincronizado/i.test(text||"") && !syncErroAtual) island("☁️","Sincronizado entre vocês");
+  if(/sincronizado/i.test(text||"")) island("☁️","Sincronizado entre vocês");
   else if(/enviando|publicando/i.test(text||"")) island("⬆️",text);
 };
 const _snackbar=snackbar;
 snackbar=function(msg,ms){ _snackbar(msg,ms); /* v97: toast é o aviso único; ilha não duplica a mesma mensagem */ };
-/* v101: sem animações, sem música/som ambiente — só chat e ligação. */
+/* Som ambiente v31: faixas completas de bibliotecas públicas (CC BY), streaming, sem Spotify.
+   Licenças verificadas faixa a faixa: Matthew C. Wright e Purrple Cat CC BY 4.0 (Internet Archive),
+   Jason Shaw CC BY 3.0 US (Free Music Archive/Wikimedia Commons). Créditos visíveis no player. */
+const AMBIENT_TRACKS=[
+ {t:"This Here House",a:"Matthew C. Wright",src:"https://archive.org/download/matthew-c-wright-1234-this-here-house/This%20Here%20House.mp3",fonte:"https://archive.org/details/matthew-c-wright-1234-this-here-house",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
+ {t:"Brain Fog",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Brain%20Fog.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
+ {t:"Apple Picking",a:"Matthew C. Wright",src:"https://archive.org/download/matthew-c-wright-1537-apple-picking/Apple%20Picking.mp3",fonte:"https://archive.org/details/matthew-c-wright-1537-apple-picking",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
+ {t:"Entering The Dream World",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Entering%20The%20Dream%20World.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
+ {t:"Solo Acoustic Guitar",a:"Jason Shaw",src:"https://files.freemusicarchive.org/storage-freemusicarchive-org/music/ccCommunity/Jason_Shaw/Audionautix_Acoustic/Jason_Shaw_-_SOLO_ACOUSTIC_GUITAR.mp3",fonte:"https://commons.wikimedia.org/wiki/File:Jason_Shaw_-_SOLO_ACOUSTIC_GUITAR.mp3",lic:"CC BY 3.0 US",licUrl:"https://creativecommons.org/licenses/by/3.0/us/"},
+ {t:"Flickering Light In The Dark",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Flickering%20Light%20In%20The%20Dark.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
+ {t:"Ber Months",a:"Matthew C. Wright",src:"https://archive.org/download/matthew-c-wright-1538-ber-months/Ber%20Months.mp3",fonte:"https://archive.org/details/matthew-c-wright-1538-ber-months",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
+ {t:"Box Of Kittens",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Box%20Of%20Kittens.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
+ {t:"Stale Cookies Still Taste Pretty Good",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Stale%20Cookies%20Still%20Taste%20Pretty%20Good.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
+ {t:"Questioning The Universe",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Questioning%20The%20Universe.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"},
+ {t:"Sometimes I Feel Like I'm Stuck In Limbo",a:"Purrple Cat",src:"https://archive.org/download/purrplecat-brain-fog/Sometimes%20I%20Feel%20Like%20I%27m%20Stuck%20In%20Limbo.mp3",fonte:"https://archive.org/details/purrplecat-brain-fog",lic:"CC BY 4.0",licUrl:"https://creativecommons.org/licenses/by/4.0/"}
+];
+let ambIdx=0,ambStarted=false;
+try{ ambIdx=Math.min(AMBIENT_TRACKS.length-1,Math.max(0,parseInt(localStorage.getItem("galeria-amb-idx")||"0",10)||0)); }catch(e){}
+function ambEl(id){ return document.getElementById(id); }
+function ambLoad(i,autoplay){
+  ambIdx=(i+AMBIENT_TRACKS.length)%AMBIENT_TRACKS.length;
+  const tr=AMBIENT_TRACKS[ambIdx],au=ambEl("ambAudio"); if(!au) return;
+  ambEl("ambTitle").textContent=tr.t; ambEl("ambArtist").textContent=tr.a+" · "+tr.lic;
+  if(au.dataset.src!==tr.src){ au.src=tr.src; au.dataset.src=tr.src; }
+  try{localStorage.setItem("galeria-amb-idx",String(ambIdx));}catch(e){}
+  if("mediaSession" in navigator){ try{navigator.mediaSession.metadata=new MediaMetadata({title:tr.t,artist:tr.a,album:"V&L · Som ambiente"});}catch(e){} }
+  if(autoplay) au.play().catch(()=>island("🎵","Toque ▶ para ouvir"));
+}
+function ambToggle(){
+  const au=ambEl("ambAudio"); if(!au) return;
+  /* Sem barra na tela: só o botão 🎵 toca/pausa. */
+  if(au.paused){ ambStarted=true; ambLoad(ambIdx,true); island("🎵","Som ambiente ligado"); }
+  else { au.pause(); island("🔇","Som ambiente pausado"); }
+}
+document.addEventListener("DOMContentLoaded",()=>{
+  const b=$("soundBtn"); if(b) b.addEventListener("click",ambToggle);
+  const au=ambEl("ambAudio"); if(!au) return;
+  try{ au.volume=(parseInt(localStorage.getItem("galeria-amb-vol")||"70",10)||70)/100; ambEl("ambVolume").value=au.volume*100; }catch(e){}
+  ambEl("ambCredits").innerHTML=AMBIENT_TRACKS.map(tr=>`<p>“${tr.t}” — ${tr.a} · <a href="${tr.fonte}" target="_blank" rel="noopener noreferrer">fonte</a> · <a href="${tr.licUrl}" target="_blank" rel="noopener">${tr.lic}</a></p>`).join("")+"<p>Músicas completas em streaming das bibliotecas públicas Internet Archive e Free Music Archive. Sem Spotify.</p>";
+  ambLoad(ambIdx,false);
+  ambEl("ambPlay").addEventListener("click",()=>{ ambStarted=true; if(au.paused) au.play().catch(()=>island("🎵","Toque ▶ para ouvir")); else au.pause(); });
+  ambEl("ambNext").addEventListener("click",()=>ambLoad(ambIdx+1,true));
+  ambEl("ambPrev").addEventListener("click",()=>ambLoad(ambIdx-1,true));
+  au.addEventListener("play",()=>{ ambEl("ambPlay").textContent="⏸"; const sb=$("soundBtn"); if(sb){sb.textContent="🎶";sb.setAttribute("aria-pressed","true");} });
+  au.addEventListener("pause",()=>{ ambEl("ambPlay").textContent="▶️"; const sb=$("soundBtn"); if(sb){sb.textContent="🎵";sb.setAttribute("aria-pressed","false");} });
+  au.addEventListener("ended",()=>ambLoad(ambIdx+1,true));
+  let ambErrs=0; au.addEventListener("error",()=>{ if(ambStarted && ambErrs<AMBIENT_TRACKS.length){ ambErrs++; ambIdx=(ambIdx+1)%AMBIENT_TRACKS.length; ambLoad(ambIdx,true); } else island("🎵","Sem conexão para a música"); }); au.addEventListener("playing",()=>{ambErrs=0;});
+  au.addEventListener("timeupdate",()=>{ if(au.duration) ambEl("ambSeek").value=(au.currentTime/au.duration)*100; });
+  ambEl("ambSeek").addEventListener("input",e=>{ if(au.duration) au.currentTime=(e.target.value/100)*au.duration; });
+  ambEl("ambVolume").addEventListener("input",e=>{ au.volume=e.target.value/100; try{localStorage.setItem("galeria-amb-vol",e.target.value);}catch(err){} });
+  if("mediaSession" in navigator){ try{
+    navigator.mediaSession.setActionHandler("play",()=>au.play());
+    navigator.mediaSession.setActionHandler("pause",()=>au.pause());
+    navigator.mediaSession.setActionHandler("nexttrack",()=>ambLoad(ambIdx+1,true));
+    navigator.mediaSession.setActionHandler("previoustrack",()=>ambLoad(ambIdx-1,true));
+  }catch(e){} }
+});
 /* Início: volta ao topo e atualiza */
 const _tabHome=$("tabHome");
 if(_tabHome) _tabHome.addEventListener("click",async()=>{
+  window.scrollTo({top:0,behavior:"smooth"});
   island("🔄","Atualizando…",1800);
-  reconectarSync(); /* v106 */
-  checarVersaoNova(); /* v106, throttle 5min */
-  try{ items=await idbAll(); purgeExpiredStories(); renderNow(); renderChat(); }catch(e){}
-  /* v106: Início cai nos stories/feed (não no topo/vitrine);
-     já estando no feed, 2º toque vai ao topo. */
-  const alvo=document.querySelector(".stories-wrap");
-  const bar=document.querySelector(".topbar");
-  const alvoY=alvo?Math.max(0,alvo.getBoundingClientRect().top+window.scrollY-((bar&&bar.offsetHeight)||54)-8):0;
-  if(alvo && Math.abs(window.scrollY-alvoY)<60 && window.scrollY>120){
-    window.scrollTo({top:0,behavior:"auto"});
-  } else {
-    marcarVitrineVista();
-    rolarParaEl(alvo||$("gallery"));
-  }
+  try{ items=await idbAll(); purgeExpiredStories(); render(); renderChat();
+    if(window.GaleriaSync) GaleriaSync.flush();
+    if("serviceWorker" in navigator){const reg=await navigator.serviceWorker.getRegistration(); if(reg&&reg.update) reg.update().catch(()=>{});}
+  }catch(e){}
 });
 
 
@@ -7049,6 +6708,11 @@ function renderIgProfile(who, mine) {
     spotBtn.textContent = "🎧";
     spotBtn.setAttribute("aria-label", titulo ? "Nossa música no Spotify: " + titulo : "Nossa música no Spotify");
     spotBtn.title = titulo ? "Nossa música: " + titulo : "Nossa música no Spotify";
+  }
+  const musicName = $("igMusicName");
+  if (musicName) {
+    try { const tr = AMBIENT_TRACKS[ambIdx || 0];
+      if (tr) musicName.textContent = tr.t + " · " + tr.a; } catch (e) {}
   }
   const box = $("igHighlights"); if (!box) return;
   box.innerHTML = "";
@@ -7182,8 +6846,6 @@ function openCfg() {
   if ($("cfgSearch")) $("cfgSearch").value = "";
   if ($("cfgPoesiasFile")) $("cfgPoesiasFile").value = "";
   if ($("cfgPoesiasStatus")) $("cfgPoesiasStatus").textContent = "";
-  renderQuarantine();
-  if (typeof atualizarMarcadorVersao === "function") atualizarMarcadorVersao();
   const impDetails = $("cfgImportPoesiasDetails");
   if (impDetails) { impDetails.hidden = profile.role !== "Vitor"; impDetails.open = false; }
   $("cfgPanel").hidden = false;
@@ -7192,56 +6854,6 @@ function openCfg() {
 function closeCfg(fromPop) {
   $("cfgPanel").hidden = true;
   if (!fromPop && history.state && history.state.cfg) { overlayPopSkip++; history.back(); }
-}
-/* v107: quarentena — só metadados, descarte só local com confirmação */
-const QUARENTENA_MOTIVOS = {
-  "recusado-apos-reparo": "a nuvem recusou mesmo depois do reparo automático",
-  "video-sem-bytes": "vídeo sem o arquivo neste aparelho",
-  "midia-ilegivel": "mídia ilegível neste aparelho",
-  "texto-grande": "texto acima do limite da nuvem",
-};
-function itensQuarentena() {
-  return items.filter((i) => i.pendingSync &&
-    (i.syncState === "quarantine" || i.syncState === "blocked") &&
-    i.author === profile.role)
-    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-}
-function renderQuarantine() {
-  const box = $("cfgQuarantine"); if (!box) return;
-  const lista = itensQuarentena();
-  const cont = $("cfgQuarantineCount");
-  if (cont) cont.textContent = lista.length
-    ? lista.length + (lista.length === 1 ? " item travado neste aparelho" : " itens travados neste aparelho")
-    : "nenhum item travado";
-  box.innerHTML = "";
-  if (!lista.length) { box.textContent = "Nenhum item travado 🌻 Tudo que você publicou já subiu ou está a caminho."; return; }
-  const labels = { photo: "📷 foto", text: "✍️ texto", story: "⭕ story", like: "🌻 curtida",
-    comment: "💬 comentário", chat: "💬 mensagem", reaction: "💛 reação", profile: "👤 perfil" };
-  lista.forEach((i) => {
-    const row = document.createElement("div"); row.className = "cfg-act cfg-quarantine-row";
-    const t = document.createElement("span");
-    const motivo = i.syncState === "quarantine"
-      ? (QUARENTENA_MOTIVOS[(i.syncQuarantine || {}).motivo] || "aguardando correção")
-      : "recusado pela nuvem (" + (i.syncLastErrorCode || "erro") + ")";
-    t.textContent = (i.deleted ? "🗑️ exclusão" : (labels[i.type] || i.type)) + " — " + motivo;
-    const when = document.createElement("small");
-    when.textContent = timeAgo(i.updatedAt || i.createdAt, i.date) +
-      " · tentativas: " + (i.syncAttempts || 0);
-    const retry = document.createElement("button");
-    retry.type = "button"; retry.className = "google-btn"; retry.textContent = "Tentar de novo";
-    retry.addEventListener("click", async () => { await retrySyncItems([i]); renderQuarantine(); });
-    const discard = document.createElement("button");
-    discard.type = "button"; discard.className = "google-btn cfg-danger-btn";
-    discard.textContent = "Descartar deste aparelho";
-    discard.addEventListener("click", async () => {
-      if (!confirm("Descartar este item deste aparelho? Ele não chegou à nuvem nesta versão e não dá para desfazer. Se existia uma versão anterior na nuvem, ela pode voltar no próximo sync.")) return;
-      items = items.filter((x) => x.id !== i.id);
-      try { await idbDelete(i.id); } catch (e) {}
-      render(); renderChat(); renderQuarantine();
-      snackbar("Item descartado deste aparelho.");
-    });
-    row.append(t, when, retry, discard); box.appendChild(row);
-  });
 }
 function renderActivity() {
   const box = $("cfgActivity"); box.innerHTML = "";
@@ -7385,9 +6997,10 @@ function cfgAction(action) {
   else if (action === "saved") { closeCfg(); profileWho = profile.role; profileTab = "favs"; setView("profile"); }
   else if (action === "archived") { closeCfg(); profileWho = profile.role; profileTab = "archived"; setView("profile"); }
   else if (action === "activity") { const el = expand("cfgActivity"); if (!el.hidden) renderActivity(); }
-  else if (action === "quarantine") { const el = expand("cfgQuarantine"); if (!el.hidden) renderQuarantine(); }
   else if (action === "notif") expand("cfgNotif");
-  else if (action === "poesia") { closeCfg(); setView("home"); window.scrollTo({ top: 0, behavior: "auto" }); }
+  else if (action === "sound") { const el = $("cfgSound"); if (el) el.hidden = !el.hidden; }
+  else if (action === "appearance") expand("cfgAppearance");
+  else if (action === "poesia") { closeCfg(); setView("home"); window.scrollTo({ top: 0, behavior: "smooth" }); }
   else if (action === "importPoesias") { if (profile.role === "Vitor") expand("cfgImportPoesias"); }
   else if (action === "privacy") expand("cfgPrivacy");
   else if (action === "switch") { if (comSync("switchAccount")) GaleriaSync.switchAccount(); }
@@ -7416,6 +7029,7 @@ document.addEventListener("DOMContentLoaded", () => {
   on("cfgPoesiasImportBtn", "click", importarPoesiasArquivo);
   on("cfgAvatarBtn", "click", () => $("avatarInput").click());
   on("igEditBtn", "click", () => { openCfg(); $("cfgEdit").hidden = false; });
+  on("igMusicPill", "click", () => { if (typeof ambToggle === "function") ambToggle(); });
   on("igSpotifyBtn", "click", async () => {
     /* Sem embed (decisão CEO v51): cartão de link. Só aceita open.spotify.com. */
     const who = profileWho || profile.role;
@@ -7476,6 +7090,161 @@ document.addEventListener("DOMContentLoaded", () => {
   on("prefBackupEmail", "change", savePrefs);
 });
 
+/* ---- v44: efeitos premium (parallax, reveal, tilt, glow) ----
+   Isolado em IIFE: nao toca login, sync, chat nem feed.
+   Sem suporte/reduced-motion = app identico ao de antes. */
+(function () {
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const fine = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  if (reduced) return;
+
+  /* Scroll reveal: observa posts novos via MutationObserver */
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { e.target.classList.add("fx-in"); io.unobserve(e.target); }
+      });
+    }, { threshold: 0.08, rootMargin: "0px 0px -6% 0px" });
+    /* v57: le todas as posicoes ANTES de escrever classes (antes era
+       ler/escrever alternado = 1 layout forcado por card a cada render). */
+    const watch = function (root) {
+      const fresh = [];
+      root.querySelectorAll(".post-card,.month-title,.poesia-card,.profile-head")
+        .forEach(function (el) { if (!el.classList.contains("fx-reveal")) fresh.push(el); });
+      if (!fresh.length) return;
+      const limit = window.innerHeight * 0.94;
+      const tops = fresh.map(function (el) { return el.getBoundingClientRect().top; });
+      fresh.forEach(function (el, i) {
+        el.classList.add("fx-reveal");
+        /* Anti-flicker: card ja visivel (re-render de like/sync) entra sem animar */
+        if (tops[i] < limit) el.classList.add("fx-in", "fx-noanim");
+        else io.observe(el);
+      });
+    };
+    watch(document);
+    const gallery = document.getElementById("gallery");
+    if (gallery && "MutationObserver" in window) {
+      /* subtree: contagem de like etc. dispara muito; junta tudo em 1 rAF */
+      let watchQueued = false;
+      new MutationObserver(function () {
+        if (watchQueued) return; watchQueued = true;
+        requestAnimationFrame(function () { watchQueued = false; watch(gallery); });
+      }).observe(gallery, { childList: true, subtree: true });
+    }
+  }
+
+  /* Parallax: capa e ceu deslizam mais devagar que a rolagem */
+  /* v57: no celular (toque) o .sky-art nao tem will-change (v47, memoria
+     de GPU), entao mexer nele a cada frame repinta o fundo de tela cheia.
+     O ceu ja se move pelo .sky-svg (v49, camada propria). So desktop. */
+  const layers = fine ? [
+    { el: document.querySelector(".sky-art"), k: 0.03, max: 18, s: 1.08 }
+  ].filter(function (l) { return l.el; }) : [];
+  if (layers.length) {
+    FxSched.add(function (ev) {
+      /* leituras primeiro (offsetParent), escritas depois: sem thrash */
+      const vis = layers.map(function (l) { return l.el.offsetParent !== null; });
+      layers.forEach(function (l, i) {
+        if (!vis[i]) return;
+        const d = Math.round(Math.max(-l.max, Math.min(l.max, ev.y * l.k)) * 10) / 10;
+        if (l._lastD === d) return; l._lastD = d;
+        l.el.style.transform = "scale(" + l.s + ") translateY(" + d + "px)";
+      });
+    });
+    FxSched.wake();
+  }
+
+  if (!fine) return; /* tilt e glow: so desktop com mouse */
+
+  /* Tilt 3D + spotlight */
+  document.querySelectorAll(".poesia-card,.auth-card").forEach(function (card) {
+    card.addEventListener("pointermove", function (e) {
+      const r = card.getBoundingClientRect();
+      const px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
+      card.classList.add("fx-tilt");
+      card.style.setProperty("--mx", (px * 100) + "%");
+      card.style.setProperty("--my", (py * 100) + "%");
+      card.style.setProperty("--ry", ((px - 0.5) * 6).toFixed(2) + "deg");
+      card.style.setProperty("--rx", ((0.5 - py) * 6).toFixed(2) + "deg");
+    });
+    card.addEventListener("pointerleave", function () {
+      card.classList.remove("fx-tilt");
+      card.style.removeProperty("--rx"); card.style.removeProperty("--ry");
+    });
+  });
+
+  /* Cursor glow com perseguicao suave */
+  const glow = document.createElement("div");
+  glow.className = "cursor-glow"; glow.setAttribute("aria-hidden", "true");
+  document.body.appendChild(glow);
+  let gx = innerWidth / 2, gy = innerHeight / 3, tx = gx, ty = gy, raf = 0;
+  const chase = function () {
+    gx += (tx - gx) * 0.08; gy += (ty - gy) * 0.08;
+    glow.style.transform = "translate3d(" + (gx - 260) + "px," + (gy - 260) + "px,0)";
+    raf = (Math.abs(tx - gx) + Math.abs(ty - gy) > 0.5) ? requestAnimationFrame(chase) : 0;
+  };
+  window.addEventListener("pointermove", function (e) {
+    tx = e.clientX; ty = e.clientY; glow.classList.add("on");
+    if (!raf) raf = requestAnimationFrame(chase);
+  }, { passive: true });
+  document.documentElement.addEventListener("pointerleave", function () {
+    glow.classList.remove("on");
+  });
+})();
+
+/* v45: girassol 3D procedural + count-up do perfil (decorativo, isolado) */
+(function () {
+  try {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const flower = function () {
+      const f = document.createElement("div");
+      f.className = "sunfx-flower"; f.setAttribute("aria-hidden", "true");
+      const inn = document.createElement("div"); inn.className = "sunfx-in";
+      ["l", "r"].forEach(function (s) {
+        const leaf = document.createElement("span");
+        leaf.className = "sunfx-leaf " + s; inn.appendChild(leaf);
+      });
+      [["back", 18, 0], ["front", 14, 12]].forEach(function (cfg) {
+        const layer = document.createElement("div");
+        layer.className = "sunfx-petals " + cfg[0];
+        for (let i = 0; i < cfg[1]; i++) {
+          const p = document.createElement("span");
+          p.className = "sunfx-petal";
+          p.style.setProperty("--a", (cfg[2] + (i * 360) / cfg[1]) + "deg");
+          layer.appendChild(p);
+        }
+        inn.appendChild(layer);
+      });
+      const core = document.createElement("span");
+      core.className = "sunfx-core"; inn.appendChild(core);
+      f.appendChild(inn); return f;
+    };
+    ["#authGate"].forEach(function (sel) {
+      const host = document.querySelector(sel);
+      if (host && !host.querySelector(".sunfx-flower")) host.appendChild(flower());
+    });
+    const pv = document.getElementById("profileView");
+    let lastOpen = 0;
+    if (pv && "MutationObserver" in window) {
+      new MutationObserver(function () {
+        if (pv.hidden || Date.now() - lastOpen < 800) return;
+        lastOpen = Date.now();
+        ["countPosts", "countLikes", "countFavs"].forEach(function (id) {
+          const el = document.getElementById(id); if (!el) return;
+          const target = parseInt(el.textContent, 10) || 0, t0 = performance.now();
+          const tick = function (t) {
+            const k = Math.min(1, (t - t0) / 500);
+            el.textContent = String(Math.round(target * (1 - Math.pow(1 - k, 3))));
+            if (k < 1) requestAnimationFrame(tick); else el.textContent = String(target);
+          };
+          requestAnimationFrame(tick);
+        });
+      }).observe(pv, { attributes: true, attributeFilter: ["hidden"] });
+    }
+  } catch (e) { /* decorativo: nunca quebra o app */ }
+})();
+
+
 /* ===== v46: motor showcase (scrub GSAP-like, sem custo) ===== */
 /* ---- v46: showcase scrub (storytelling tela cheia, estilo Apple/TikTok) ----
    Colar no FIM do app.js. Sem dependencias. Isolado em IIFE + try/catch:
@@ -7496,7 +7265,7 @@ document.addEventListener("DOMContentLoaded", () => {
 (function () {
   "use strict";
   try {
-    var reduced = true; /* v101 sem animações: showcase estático no ato 0, Pular segue */
+    var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     var clamp = function (v, a, b) { return v < a ? a : v > b ? b : v; };
     /* Suaviza as pontas de cada trecho (sensacao GSAP, sem lib) */
@@ -7679,6 +7448,433 @@ document.addEventListener("DOMContentLoaded", () => {
   } catch (e) { /* decorativo: nunca quebra o app */ }
 })();
 
+
+/* ===== v46: parallax forte feed/poesia ===== */
+
+/* ============================================================
+   v46 · Frente 4 — Parallax forte no feed + poesia
+   COLAR NO FIM de app.js (depois das IIFEs v44/v45).
+   Par do feed-fx.css (colar no fim de styles.css).
+
+   O que faz (só transform/opacity, nenhum listener em mídia —
+   clique p/ lightbox, duplo toque p/ like e o scroll-snap
+   horizontal do .carousel-track ficam intactos):
+   1. Parallax interno forte, tipo Apple: .post-media img e
+      .carousel-slide img em scale(1.18) deslizando em Y
+      conforme o centro da mídia atravessa a viewport
+      (máx. 7,5% da altura; a folga do scale é 9%, nunca
+      aparece borda). Post de texto: deslize curto sem scale.
+   2. Entrada em scrub (não reveal binário): card vai de
+      scale(.94)+translateY(40px)+opacity(0) a 1/0/1 conforme
+      sobe pela viewport, com suavização (lerp) no rAF.
+   3. .month-title gigante deslizando na horizontal (±26px)
+      enquanto atravessa a tela. (Hoje nenhum nó .month-title
+      é criado pelo app — só existe no CSS; pronto p/ quando
+      ele entrar no #gallery.)
+   4. Poesia: .poesia-arte img em scale(1.22) com parallax +
+      glow de fundo (::before no CSS) via --fx46-py, e a mesma
+      entrada em scrub do card (ao assentar, o inline é limpo
+      e o tilt 3D da v44 volta a valer no desktop).
+
+   Re-render (like/sync fazem gallery.innerHTML="" e recriam
+   os cards; renderPoesia recria os filhos do #poesiaCard):
+   card já visto NÃO pisca nem reanima — identidade por
+   fingerprint (src da 1ª img + autor + legenda; o post-card
+   não tem data-id) guardada num Set + dataset.fx46Seen no nó,
+   e qualquer card que (re)aparece já dentro da viewport entra
+   assentado. Só a primeiríssima leva anima por tempo
+   (stagger de 80ms), como abertura do feed.
+
+   Performance: 1 rAF compartilhado, que só roda enquanto há
+   item perto da viewport (IntersectionObserver, rootMargin
+   30%) E algo ainda se movendo; posições vêm de cache de
+   layout (offsetTop/offsetHeight, sem getBoundingClientRect
+   no frame — e sem o feedback do próprio transform).
+   prefers-reduced-motion: nem liga; se mudar com o app
+   aberto, desmonta e limpa tudo.
+   ============================================================ */
+(function () {
+  "use strict";
+  try {
+    var mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    var gallery = document.getElementById("gallery");
+    var poesiaEl = document.getElementById("poesiaCard");
+    if (!gallery && !poesiaEl) return;
+
+    var entries = new Map(); /* el -> entry */
+    var active = new Set();  /* entries perto da viewport */
+    var seenKeys = new Set();
+    var io = null, moGallery = null, moPoesia = null;
+    var rafId = 0, lastT = 0, scanQueued = false;
+    var bootDone = false, enabled = false;
+
+    var clamp = function (v, a, b) { return v < a ? a : v > b ? b : v; };
+    var easeOut = function (p) { return 1 - Math.pow(1 - p, 3); };
+
+    /* Posição de layout (sem transform) no documento */
+    function docTop(el) {
+      var y = 0, n = el;
+      while (n) { y += n.offsetTop || 0; n = n.offsetParent; }
+      return y;
+    }
+    function refresh(e) {
+      e.top = docTop(e.el);
+      e.h = e.el.offsetHeight || 0;
+      if (e.host) { e.hostTop = docTop(e.host); e.hostH = e.host.offsetHeight || 0; }
+    }
+
+    /* Identidade estável entre re-renders (post-card não tem data-id).
+       src pode ser dataUrl/blob:/URL: comprimento + cabeça + cauda
+       distingue sem hashear a foto inteira. */
+    function fp(s) {
+      s = s || "";
+      return s.length + ":" + s.slice(0, 48) + ":" + s.slice(-48);
+    }
+    function keyOf(el, kind) {
+      if (kind === "month") return "m:" + el.textContent.trim();
+      if (kind === "poesia") {
+        var h = el.querySelector("h2"), t = el.querySelector(".poesia-texto");
+        return "p:" + (h ? h.textContent : "") + "|" +
+          (t ? t.textContent.slice(0, 60) : "");
+      }
+      var img = el.querySelector(".post-media img, .carousel-slide img");
+      var who = el.querySelector(".post-who strong");
+      var cap = el.querySelector(".post-caption");
+      var txt = el.querySelector(".post-text");
+      /* v67: src pode ter saído (memória do feed): fingerprint da criação primeiro */
+      return "f:" + (img ? (img.dataset.mfp || fp(img.getAttribute("src"))) : "txt:" + fp(txt ? txt.textContent : "")) +
+        "|" + (who ? who.textContent : "") + "|" + (cap ? cap.textContent.slice(0, 60) : "");
+    }
+
+    function layersOf(el, kind) {
+      var host = null, layers = [];
+      if (kind === "post") {
+        host = el.querySelector(".post-media, .carousel");
+        if (host) {
+          host.querySelectorAll(".post-media img, .carousel-slide img")
+            .forEach(function (im) {
+              layers.push({ el: im, scale: 1.08, k: 0.035, cap: 40, curY: null }); // v58: parallax leve, sem re-cortar a foto
+            });
+          /* .post-media img já está dentro de host; o seletor acima
+             cobre os dois casos sem duplicar (carousel não tem
+             .post-media e vice-versa). */
+        } else {
+          var txt = el.querySelector(".post-text");
+          if (txt) {
+            host = txt;
+            layers.push({ el: txt, scale: 1, k: 0.02, cap: 10, curY: null });
+          }
+        }
+      } else if (kind === "poesia") {
+        host = el.querySelector(".poesia-arte");
+        var arte = host && host.querySelector("img");
+        if (arte) layers.push({ el: arte, scale: 1.22, k: 0.085, cap: 40, curY: null });
+        if (!host) host = el; /* sem arte: glow usa o próprio card */
+      }
+      return { host: host, layers: layers };
+    }
+
+    function markSeen(e) {
+      e.seen = true;
+      e.bootAt = 0;
+      if (e.key) {
+        seenKeys.add(e.key);
+        if (seenKeys.size > 500) seenKeys.delete(seenKeys.values().next().value);
+      }
+      e.el.dataset.fx46Seen = "1";
+      e.el.classList.add("fx-in"); /* aposenta o reveal binário da v44 */
+    }
+
+    function apply(e) {
+      var p = easeOut(clamp(e.curP, 0, 1));
+      if (e.kind === "month") {
+        e.el.style.transform = "translate3d(" + e.curX.toFixed(1) + "px," +
+          ((1 - p) * 40).toFixed(1) + "px,0)"; // v58: sem scale(.94) na entrada
+        e.el.style.opacity = e.seen && e.curP >= 1 ? "" : Math.min(1, e.curP * 1.6).toFixed(3);
+      } else if (!(e.seen && e.curP >= 1)) {
+        e.el.style.transform = "translate3d(0," + ((1 - p) * 40).toFixed(1) +
+          "px,0)"; // v58: entrada só deslize+opacidade, foto nunca encolhe
+        e.el.style.opacity = Math.min(1, e.curP * 1.6).toFixed(3);
+      } else if (e.el.style.transform || e.el.style.opacity) {
+        /* Assentado: limpa o inline (devolve o card ao CSS —
+           inclusive o tilt .fx-tilt da v44 na poesia). */
+        e.el.style.transform = "";
+        e.el.style.opacity = "";
+      }
+      e.layers.forEach(function (l) {
+        if (l.curY === null) return;
+        l.el.style.transform = "translate3d(0," + l.curY.toFixed(1) +
+          "px,0) scale(" + l.scale + ")";
+      });
+      if (e.kind === "poesia" && e.curGlow !== null) {
+        e.el.style.setProperty("--fx46-py", e.curGlow.toFixed(1) + "px");
+      }
+    }
+
+    /* Alvos a partir do scroll atual; devolve true se algo ainda
+       está se movendo (loop continua), false se assentou. */
+    function step(e, now, lerpK) {
+      var vh = window.innerHeight || 1;
+      var sy = window.scrollY || 0;
+      var moving = false;
+
+      /* --- entrada (scrub ou boot) --- */
+      var targetP;
+      if (e.seen) targetP = 1;
+      else if (e.bootAt) {
+        targetP = clamp((now - e.bootAt) / 780, 0, 1);
+        if (targetP >= 1) markSeen(e);
+        else moving = true;
+      } else {
+        /* topo do card de vh (entrando) até 0.55vh (assentado) */
+        targetP = clamp((vh - (e.top - sy)) / (vh * 0.45), 0, 1);
+        if (targetP >= 1) markSeen(e);
+      }
+      if (Math.abs(targetP - e.curP) > 0.001) {
+        e.curP += (targetP - e.curP) * lerpK;
+        if (Math.abs(targetP - e.curP) <= 0.001) e.curP = targetP;
+        else moving = true;
+      } else e.curP = targetP;
+
+      /* --- parallax das camadas internas --- */
+      if (e.host && e.hostH > 0) {
+        var center = e.hostTop - sy + e.hostH / 2;
+        var t = clamp((center - vh / 2) / ((vh + e.hostH) / 2), -1, 1);
+        e.layers.forEach(function (l) {
+          var ty = t * Math.min(l.k * e.hostH, l.cap);
+          if (l.curY === null) l.curY = ty;
+          else if (Math.abs(ty - l.curY) > 0.1) {
+            l.curY += (ty - l.curY) * lerpK;
+            if (Math.abs(ty - l.curY) <= 0.1) l.curY = ty;
+            else moving = true;
+          } else l.curY = ty;
+        });
+        if (e.kind === "poesia") {
+          var tg = t * 34;
+          if (e.curGlow === null) e.curGlow = tg;
+          else if (Math.abs(tg - e.curGlow) > 0.1) {
+            e.curGlow += (tg - e.curGlow) * lerpK;
+            if (Math.abs(tg - e.curGlow) <= 0.1) e.curGlow = tg;
+            else moving = true;
+          } else e.curGlow = tg;
+        }
+      }
+
+      /* --- month-title: deslize horizontal contínuo --- */
+      if (e.kind === "month" && e.h > 0) {
+        var mc = e.top - sy + e.h / 2;
+        var mt = clamp((mc - vh / 2) / ((vh + e.h) / 2), -1, 1);
+        var tx = -mt * 26;
+        if (Math.abs(tx - e.curX) > 0.1) {
+          e.curX += (tx - e.curX) * lerpK;
+          if (Math.abs(tx - e.curX) <= 0.1) e.curX = tx;
+          else moving = true;
+        } else e.curX = tx;
+      }
+
+      apply(e);
+      return moving;
+    }
+
+    function frame(now) {
+      rafId = 0;
+      if (!enabled) return;
+      var dt = lastT ? Math.min(64, now - lastT) : 16;
+      lastT = now;
+      var lerpK = 1 - Math.exp(-dt / 90); /* ~90ms: suave sem arrastar */
+      var moving = false;
+      active.forEach(function (e) {
+        if (step(e, now, lerpK)) moving = true;
+      });
+      if (moving && active.size) rafId = requestAnimationFrame(frame);
+      else lastT = 0;
+    }
+    function wake() {
+      if (enabled && !rafId && active.size) rafId = requestAnimationFrame(frame);
+    }
+
+    function register(el, kind, bootIndex) {
+      var e = entries.get(el);
+      var isNew = !e;
+      if (isNew) {
+        e = {
+          el: el, kind: kind, key: "", seen: false, bootAt: 0,
+          curP: 1, curX: 0, curGlow: null,
+          top: 0, h: 0, host: null, hostTop: 0, hostH: 0, layers: []
+        };
+        entries.set(el, e);
+        el.classList.add("fx46");
+        if (kind === "poesia") el.classList.add("fx46-poesia");
+        if (kind === "month") el.classList.add("fx46-month");
+      }
+      /* Poesia é o mesmo nó com filhos recriados: recarrega
+         camadas/chave a cada scan. Post/month são nós novos. */
+      var key = keyOf(el, kind);
+      var found = layersOf(el, kind);
+      var layersChanged = found.layers.length !== e.layers.length ||
+        found.layers.some(function (l, i) { return !e.layers[i] || e.layers[i].el !== l.el; });
+      if (layersChanged) {
+        /* preserva o Y atual p/ a arte nova não saltar */
+        var prevY = e.layers.length ? e.layers[0].curY : null;
+        e.layers = found.layers;
+        if (prevY !== null && e.layers.length) e.layers[0].curY = prevY;
+      }
+      e.host = found.host;
+      refresh(e);
+
+      if (isNew || key !== e.key) {
+        e.key = key;
+        var vh = window.innerHeight || 1;
+        var inView = e.top - (window.scrollY || 0) < vh * 0.92 && e.h > 0;
+        if (seenKeys.has(key) || (inView && bootDone)) {
+          /* Já visto ou (re)apareceu na tela (like/sync): assentado,
+             sem piscar. Parallax interno continua normal. */
+          e.curP = 1;
+          markSeen(e);
+        } else if (inView && !bootDone) {
+          e.seen = false;
+          e.curP = 0;
+          e.bootAt = performance.now() + bootIndex * 80;
+        } else {
+          e.seen = false;
+          e.bootAt = 0;
+          /* nasce já no ponto do scrub (abaixo da dobra: sem flash) */
+          e.curP = clamp((vh - (e.top - (window.scrollY || 0))) / (vh * 0.45), 0, 1);
+          if (e.curP >= 1) markSeen(e);
+        }
+        /* camadas nascem no alvo (sem deslize a partir do zero):
+           step com lerp=1 assenta curP/curY/curGlow de uma vez */
+        e.layers.forEach(function (l) { if (l.curY === null) l.curY = 0; });
+        step(e, performance.now(), 1);
+      } else if (layersChanged) {
+        apply(e); /* arte recriada já entra com o transform atual */
+      }
+      if (io) io.observe(el);
+      else { active.add(e); el.classList.add("fx46-live"); }
+      return e;
+    }
+
+    function scan() {
+      scanQueued = false;
+      if (!enabled) return;
+      /* poda nós removidos pelo re-render */
+      entries.forEach(function (e, el) {
+        if (!el.isConnected) {
+          if (io) io.unobserve(el);
+          active.delete(e);
+          entries.delete(el);
+        }
+      });
+      var bootIndex = 0, foundAny = false;
+      if (poesiaEl && !poesiaEl.hidden && poesiaEl.children.length) {
+        register(poesiaEl, "poesia", bootIndex++);
+        foundAny = true;
+      }
+      if (gallery) {
+        gallery.querySelectorAll(".month-title").forEach(function (el) {
+          if (!el.closest(".post-card")) { register(el, "month", bootIndex++); foundAny = true; }
+        });
+        /* só o feed: busca/perfil usam .search-grid e ficam fora */
+        if (gallery.classList.contains("feed")) {
+          gallery.querySelectorAll(":scope > .post-card").forEach(function (el) {
+            register(el, "post", bootIndex++);
+            foundAny = true;
+          });
+        }
+      }
+      if (foundAny) bootDone = true;
+      /* layout pode ter mudado (posts novos acima, arquivo aberto…) */
+      entries.forEach(refresh);
+      wake();
+    }
+    function queueScan() {
+      if (scanQueued || !enabled) return;
+      scanQueued = true;
+      requestAnimationFrame(scan);
+    }
+
+    function onScroll() { wake(); }
+    function onResize() { entries.forEach(refresh); wake(); }
+    function onToggle() { queueScan(); } /* <details> da poesia abriu/fechou */
+    function onLoadCapture(ev) {
+      /* arte da poesia não tem aspect-ratio: altura muda ao carregar */
+      if (ev.target && ev.target.tagName === "IMG" &&
+          poesiaEl && poesiaEl.contains(ev.target)) queueScan();
+    }
+
+    var unsubFx = null;
+    function init() {
+      if (enabled || mq.matches) return;
+      enabled = true;
+      document.documentElement.classList.add("fx46-on");
+      if ("IntersectionObserver" in window) {
+        io = new IntersectionObserver(function (list) {
+          list.forEach(function (it) {
+            var e = entries.get(it.target);
+            if (!e) return;
+            if (it.isIntersecting) {
+              refresh(e);
+              active.add(e);
+              it.target.classList.add("fx46-live");
+            } else {
+              active.delete(e);
+              it.target.classList.remove("fx46-live");
+            }
+          });
+          wake();
+        }, { rootMargin: "30% 0px 30% 0px", threshold: 0 });
+      }
+      if ("MutationObserver" in window) {
+        if (gallery) {
+          /* childList direto: render() troca os filhos do #gallery;
+             mudanças internas (dots, contagem de like) não disparam */
+          moGallery = new MutationObserver(queueScan);
+          moGallery.observe(gallery, { childList: true, attributes: true, attributeFilter: ["class"] });
+        }
+        if (poesiaEl) {
+          moPoesia = new MutationObserver(queueScan);
+          moPoesia.observe(poesiaEl, { childList: true, attributes: true, attributeFilter: ["hidden"] });
+        }
+      }
+      unsubFx = FxSched.add(function (ev) { if (ev.resize) onResize(); else onScroll(); }, { resize: true });
+      document.addEventListener("toggle", onToggle, true);
+      document.addEventListener("load", onLoadCapture, true);
+      scan();
+    }
+
+    function teardown() {
+      if (!enabled) return;
+      enabled = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = 0; lastT = 0;
+      if (io) io.disconnect();
+      if (moGallery) moGallery.disconnect();
+      if (moPoesia) moPoesia.disconnect();
+      io = moGallery = moPoesia = null;
+      if (unsubFx) unsubFx(); unsubFx = null;
+      document.removeEventListener("toggle", onToggle, true);
+      document.removeEventListener("load", onLoadCapture, true);
+      entries.forEach(function (e) {
+        e.el.style.transform = "";
+        e.el.style.opacity = "";
+        e.el.style.removeProperty("--fx46-py");
+        e.el.classList.remove("fx46-live");
+        e.layers.forEach(function (l) { l.el.style.transform = ""; });
+      });
+      active.clear();
+      document.documentElement.classList.remove("fx46-on");
+    }
+
+    if (mq.addEventListener) {
+      mq.addEventListener("change", function () {
+        if (mq.matches) teardown(); else init();
+      });
+    }
+    init();
+  } catch (err) { /* decorativo: nunca quebra o app */ }
+})();
+
+
 /* v47/v61: arte fora do caminho crítico + notificação do aparelho.
    art.js (788 KB) NÃO carrega na abertura: só sob demanda, quando uma
    imagem [data-art] está prestes a aparecer (gate/fundo/showcase/chat)
@@ -7688,19 +7884,9 @@ document.addEventListener("DOMContentLoaded", () => {
    (conferido na v61) e não deve ganhar um; a frente do SW deve tirar
    "./art.js" do precache para ele sair da carga inicial de verdade. */
 (function(){
-  /* v100 crash iPhone: art.js (788KB) só depois do gate e só atribui
-     a arte que está prestes a aparecer — nunca todas no boot. A arte
-     do gate é JPG direto no HTML (65KB), sem art.js. */
-  var pendingArt=[];
-  function assignArt(){ var art=window.GALERIA_ART||{};
-    pendingArt=pendingArt.filter(function(img){
-      var src=art[img.getAttribute("data-art")];
-      if(src&&!img.src) img.src=src;
-      return !img.src;
-    }); }
+  function assignArt(){ var art=window.GALERIA_ART||{}; document.querySelectorAll("[data-art]").forEach(function(img){ var src=art[img.getAttribute("data-art")]; if(src&&!img.src) img.src=src; }); }
   var artLoading=null;
-  function loadArt(imgs){
-    (imgs||[]).forEach(function(img){ if(pendingArt.indexOf(img)<0) pendingArt.push(img); });
+  function loadArt(){
     if(window.GALERIA_ART){assignArt();return Promise.resolve(true);}
     if(artLoading) return artLoading;
     artLoading=new Promise(function(resolve){
@@ -7715,12 +7901,11 @@ document.addEventListener("DOMContentLoaded", () => {
   var artImgs=document.querySelectorAll("[data-art]");
   if(artImgs.length&&"IntersectionObserver" in window){
     var io=new IntersectionObserver(function(es){
-      es.forEach(function(e){ if(e.isIntersecting){ io.unobserve(e.target); loadArt([e.target]); } });
+      if(es.some(function(e){return e.isIntersecting;})){io.disconnect();loadArt();}
     },{rootMargin:"240px"});
     artImgs.forEach(function(img){io.observe(img);});
   } else if(artImgs.length){
-    var loadAll=function(){loadArt(artImgs);};
-    if("requestIdleCallback" in window) requestIdleCallback(loadAll,{timeout:3000}); else setTimeout(loadAll,1200);
+    if("requestIdleCallback" in window) requestIdleCallback(loadArt,{timeout:3000}); else setTimeout(loadArt,1200);
   }
   /* v72: botão real de push (Configurações → Notificações); ver pushIniciarUi. */
   pushIniciarUi();
@@ -7734,7 +7919,131 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=107",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=108",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
+})();
+
+/* ===== v49: mais animacoes de rolagem, sem lag =====
+   Progresso, chrome que encolhe, voltar-ao-topo girassol,
+   stagger (stories/grade/destaques/config/chat) e ceu em
+   parallax. So transform/opacity; 1 rAF por rolagem (passive),
+   IO p/ reveals, anti-flicker por chave vista (like/sync nao
+   reanima). Reduced-motion: nem liga. Isolado, nao toca
+   login/sync/feed. */
+(function () {
+  "use strict";
+  try {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    var clamp = function (v, a, b) { return v < a ? a : v > b ? b : v; };
+
+    /* --- progresso + voltar ao topo --- */
+    var bar = document.createElement("div");
+    bar.className = "fx49-progress"; bar.setAttribute("aria-hidden", "true");
+    document.body.appendChild(bar);
+    var topBtn = document.createElement("button");
+    topBtn.type = "button"; topBtn.className = "fx49-top";
+    topBtn.setAttribute("aria-label", "Voltar ao topo");
+    var flower = document.createElement("span");
+    flower.className = "fx49-flower"; flower.textContent = "🌻";
+    flower.setAttribute("aria-hidden", "true");
+    topBtn.appendChild(flower);
+    document.body.appendChild(topBtn);
+    topBtn.addEventListener("click", function () {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+
+    var sky = document.querySelector(".sky-svg");
+    var docH = 1, lastY = window.scrollY || 0, accDown = 0, accUp = 0, tick = false, lastSky = "";
+    var measure = function () {
+      docH = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    };
+    measure();
+
+    var frame = function (ev) {
+      tick = false;
+      if (ev && ev.resize) measure();
+      var y = ev ? ev.y : (window.scrollY || 0);
+      var p = clamp(y / docH, 0, 1);
+      bar.style.transform = "scaleX(" + p.toFixed(4) + ")";
+      bar.classList.toggle("on", y > 40);
+      topBtn.classList.toggle("on", y > 900);
+      if (y > 900) flower.style.transform = "rotate(" + (p * 540).toFixed(1) + "deg)";
+      if (sky) {
+        var skyT = "translate3d(0," + (-p * 34).toFixed(1) +
+          "px,0) rotate(" + (p * 5 - 2.5).toFixed(2) + "deg) scale(1.06)";
+        if (skyT !== lastSky) { lastSky = skyT; sky.style.transform = skyT; }
+      }
+      /* chrome encolhe descendo, volta subindo (com folga anti-tremida) */
+      var dy = y - lastY; lastY = y;
+      if (dy > 0) { accDown += dy; accUp = 0; } else if (dy < 0) { accUp -= dy; accDown = 0; }
+      var root = document.documentElement;
+      if (y < 420 || accUp > 26) root.classList.remove("fx49-compact");
+      else if (accDown > 80 && y > 620) root.classList.add("fx49-compact");
+    };
+    FxSched.add(frame, { resize: true });
+    frame();
+
+    /* --- stagger reveal com anti-flicker --- */
+    if (!("IntersectionObserver" in window)) return;
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { e.target.classList.add("fx49-in"); io.unobserve(e.target); }
+      });
+    }, { threshold: 0.12, rootMargin: "0px 0px -4% 0px" });
+    var chatBox = document.getElementById("chatMessages");
+    var ioChat = chatBox ? new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { e.target.classList.add("fx49-in"); ioChat.unobserve(e.target); }
+      });
+    }, { root: chatBox, threshold: 0.1 }) : null;
+
+    var keyOf = function (el) {
+      var img = el.querySelector("img");
+      var src = img ? (img.dataset.mfp || img.getAttribute("src") || "") : ""; /* v67 */
+      return el.className.split(" ")[0] + "|" +
+        (src ? src.length + ":" + src.slice(0, 40) : el.textContent.trim().slice(0, 48));
+    };
+    var SEL = ".story-bubble,.search-thumb,.ig-hl,.cfg-row";
+    var scan = function () {
+      document.querySelectorAll(SEL).forEach(function (el, i) {
+        if (el.dataset.fx49) return;
+        el.dataset.fx49 = "1";
+        var k = keyOf(el);
+        if (seen.has(k)) return; /* re-render: entra assentado, sem piscar */
+        seen.add(k);
+        if (seen.size > 600) seen.delete(seen.values().next().value);
+        el.style.setProperty("--fx49-d", ((i % 9) * 45) + "ms");
+        el.classList.add("fx49-rv");
+        io.observe(el);
+      });
+      if (chatBox && ioChat) {
+        chatBox.querySelectorAll(".chat-msg").forEach(function (el) {
+          if (el.dataset.fx49) return;
+          el.dataset.fx49 = "1";
+          var k = "chat|" + el.textContent.trim().slice(0, 64);
+          if (seen.has(k)) return;
+          seen.add(k);
+          el.classList.add("fx49-rv");
+          ioChat.observe(el);
+        });
+      }
+      measure(); /* altura mudou com conteudo novo */
+    };
+    var scanQueued = false;
+    var queueScan = function () {
+      if (scanQueued) return; scanQueued = true;
+      requestAnimationFrame(function () { scanQueued = false; scan(); });
+    };
+    if ("MutationObserver" in window) {
+      ["storyBar", "gallery", "profileContent", "igHighlights", "chatMessages"]
+        .forEach(function (id) {
+          var host = document.getElementById(id);
+          if (host) new MutationObserver(queueScan)
+            .observe(host, { childList: true, subtree: id === "profileContent" });
+        });
+    }
+    scan();
+  } catch (e) { /* decorativo: nunca quebra o app */ }
 })();
