@@ -867,7 +867,15 @@ async function toggleBoxVideo(box, p) {
 
 /* ---------------- Datas / filtros ---------------- */
 const MONTHS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
-function parseDate(s) { const d = new Date((s || "") + "T12:00:00"); return isNaN(d) ? null : d; }
+function parseDate(s) {
+  /* v111: valida os componentes — "2026-02-30" nao existe e nao pode
+     rolar silenciosamente para 02/03 (rollover do Date). */
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ""));
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0);
+  return d.getFullYear() === Number(m[1]) && d.getMonth() === Number(m[2]) - 1 &&
+    d.getDate() === Number(m[3]) ? d : null;
+}
 function monthLabel(s) { const d = parseDate(s); return d ? MONTHS[d.getMonth()] + " de " + d.getFullYear() : "sem data"; }
 function fmtDate(s) { const d = parseDate(s); return d ? String(d.getDate()).padStart(2,"0") + "/" + String(d.getMonth()+1).padStart(2,"0") + "/" + d.getFullYear() : ""; }
 const isStory = (i) => i.type === "story";
@@ -897,14 +905,50 @@ function activeStories() {
 }
 
 /* ---------------- Renderização ---------------- */
+/* v111 (ordem Vitor 30/12): tempo EXATO da acao, so exibicao do
+   timestamp gravado, sempre em America/Cuiaba (fuso do casal),
+   independente do fuso do aparelho. Guarda de magnitude: so ms
+   plausivel (depois de 1973, antes de 2100); segundos/true/1/lixo
+   nao viram data absurda ("ha 20817d") nem hora inventada. */
+function tsPlausivel(ts) {
+  const n = Number(ts);
+  return Number.isFinite(n) && n > 1e11 && n < 4102444800000 ? n : 0;
+}
+function fmtExato(ts) {
+  const n = tsPlausivel(ts);
+  if (!n) return "";
+  try {
+    const p = {};
+    new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Cuiaba",
+      day: "2-digit", month: "2-digit", year: "numeric",
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+      hourCycle: "h23" }).formatToParts(new Date(n))
+      .forEach((x) => { p[x.type] = x.value; });
+    return p.day + "/" + p.month + "/" + p.year + " às " +
+      p.hour + ":" + p.minute + ":" + p.second;
+  } catch (e) { return ""; }
+}
+/* Curtida/reacao revivida (descurtiu e recurtiu, trocou emoji) mantem
+   o createdAt antigo: a acao vale pelo updatedAt. So p/ essas duas. */
+function acaoTs(i) {
+  return Math.max(tsPlausivel(i && i.createdAt), tsPlausivel(i && i.updatedAt));
+}
+/* Relativo junto do exato; se o relativo ja e a mesma data do exato
+   (>=24h), mostra so o exato, sem repetir o dia. */
+function relExato(ts, date) {
+  const rel = timeAgo(ts, date), ex = fmtExato(ts);
+  if (!ex) return rel;
+  return ex.startsWith(rel + " ") ? ex : rel + " · " + ex;
+}
 function timeAgo(ts, date) {
   /* v100: tempo COMPLETADO (floor), nunca arredondado — antes 31 min
      já virava "há 1h" e 1h30 virava "há 2h" (print do Vitor 28/12).
      ts inválido/não-numérico cai na data; futuro (relógio adiantado)
-     mostra "agora", nunca negativo nem "há NaNd". */
-  const bruto = Number(ts);
-  const t = Number.isFinite(bruto) && bruto > 0 ? bruto
-    : (parseDate(date) ? parseDate(date).getTime() : Date.now());
+     mostra "agora", nunca negativo nem "há NaNd".
+     v111: ts fora da magnitude plausivel (segundos, true, 1) tambem
+     cai na data/"agora", nunca "ha 20817d". */
+  const bruto = tsPlausivel(ts);
+  const t = bruto || (parseDate(date) ? parseDate(date).getTime() : Date.now());
   const seg = Math.max(0, Math.floor((Date.now() - t) / 1000));
   if (seg < 60) return "agora";
   const mins = Math.floor(seg / 60);
@@ -1164,7 +1208,12 @@ function postHead(p) {
     name.addEventListener("click", () => openProfileOf(p.author));
   }
   const sub = document.createElement("small");
-  if (hasGeo(p) || p.place) {
+  /* v111: poesia so mostra a data do id — o createdAt dela e do lote
+     pre-publicado, mostrar hora seria inventar. Curtida/comentario
+     na poesia mostram o exato real deles (postActions/comentarios). */
+  const ehPoesia = /^poesia-\d{4}-\d{2}-\d{2}$/.test(p.id || "");
+  if (ehPoesia) sub.textContent = fmtDate(p.id.slice(7));
+  else if (hasGeo(p) || p.place) {
     const b = document.createElement("button");
     b.type = "button"; b.className = "place-link";
     b.textContent = "📍 " + (p.place || "Ver no mapa");
@@ -1174,7 +1223,17 @@ function postHead(p) {
     const t = timeAgo(p.createdAt, p.date);
     if (t) sub.appendChild(document.createTextNode(" · " + t));
   } else sub.textContent = timeAgo(p.createdAt, p.date);
-  who.append(name, sub); head.appendChild(who);
+  who.append(name, sub);
+  if (!ehPoesia) {
+    const ex = fmtExato(p.createdAt);
+    if (ex) {
+      const linha = document.createElement("small");
+      linha.className = "exact-time"; linha.textContent = ex;
+      linha.title = "Publicado em " + ex + " (horário de Cuiabá)";
+      who.appendChild(linha);
+    }
+  }
+  head.appendChild(who);
   if (p.pinned) { const pin = document.createElement("span"); pin.className = "post-pinned"; pin.textContent = "📌 Fixado"; head.appendChild(pin); }
   const menu = document.createElement("button"); menu.type = "button"; menu.className = "post-menu";
   menu.textContent = "•••"; menu.setAttribute("aria-label", "Opções da publicação");
@@ -1207,7 +1266,19 @@ function postActions(p, opts) {
   if (seloLike) wrap.appendChild(seloLike);
   if (likes && !p.hideLikes) {
     const l = document.createElement("p"); l.className = "post-likes";
-    l.textContent = "🌻 " + likesFor(p.id).map((i) => i.author).join(" e ") + (likes === 1 ? " curtiu" : " curtiram");
+    const lista = likesFor(p.id);
+    l.textContent = "🌻 " + lista.map((i) => i.author).join(" e ") + (likes === 1 ? " curtiu" : " curtiram");
+    /* v111: hora exata de cada curtida (revivida vale pelo updatedAt) */
+    const exatos = lista.map((i) => {
+      const ex = fmtExato(acaoTs(i));
+      return ex ? i.author + " · " + ex : "";
+    }).filter(Boolean);
+    if (exatos.length) {
+      const linha = document.createElement("small");
+      linha.className = "exact-time post-likes-exact";
+      linha.textContent = exatos.join("  ·  ");
+      l.appendChild(linha);
+    }
     wrap.appendChild(l);
   }
   if (p.commentsOff) {
@@ -1338,7 +1409,8 @@ function commentRow(p, c, rootId, isReply, reacts) {
     m.textContent = "@" + c.replyAuthor; text.append(m, document.createTextNode(" "));
   }
   text.appendChild(document.createTextNode(c.text || ""));
-  const t = document.createElement("small"); t.textContent = " · " + timeAgo(c.createdAt, c.date);
+  const t = document.createElement("small"); t.className = "exact-time";
+  t.textContent = " · " + relExato(c.createdAt, c.date);
   text.appendChild(t);
   li.appendChild(text);
   const seloComentario = syncRetryBadge([c]);
@@ -1393,6 +1465,8 @@ function commentRow(p, c, rootId, isReply, reacts) {
     if (iAm && otherNames.length) al = "Você e " + otherNames[0] + " reagiram com " + lab + ". Tocar para remover a sua reação.";
     else if (iAm) al = "Você reagiu com " + lab + ". Tocar para remover a reação.";
     else al = otherNames[0] + " reagiu com " + lab + ". Tocar para reagir com " + lab + " também.";
+    const exReacao = fmtExato(Math.max(...mine.filter((r) => r.emoji === emoji).map(acaoTs)));
+    if (exReacao) { chip.title = exReacao + " (horário de Cuiabá)"; al += " Em " + exReacao + "."; }
     chip.setAttribute("aria-label", al);
     chip.dataset.focusKey = "chip|" + c.id + "|" + emoji;
     chip.addEventListener("click", () => { toggleReaction(c, emoji); });
@@ -1760,7 +1834,7 @@ function feedIndex() {
   for (const i of items) {
     if (i.type === "reaction") continue; // reações (inclusive apagadas) entram no mapa canônico abaixo
     if (i.deleted) continue;
-    if (i.type === "like") push(likes, i.targetId, i.id + i.author + (syncBlocked(i) ? "!" : ""));
+    if (i.type === "like") push(likes, i.targetId, i.id + i.author + ":" + (i.updatedAt || 0) + (syncBlocked(i) ? "!" : "")); /* v111: updatedAt na assinatura p/ o exato da curtida revivida redesenhar */
     else if (i.type === "comment") {
       /* v60: vínculo da resposta entra na assinatura: reparentar redesenha mesmo com updatedAt igual */
       push(comments, i.targetId, i.id + ":" + (i.updatedAt || 0) + ":" + (i.parentId || "") + ":" + (i.replyAuthor || "") + ":" + timeAgo(i.createdAt, i.date) + (syncBlocked(i) ? ":!" : "")); /* v100: rótulo entra na assinatura p/ o tick atualizar "há X" do comentário */
@@ -2841,7 +2915,7 @@ function showLightbox() {
     small.appendChild(document.createTextNode(" · "));
   }
   small.appendChild(document.createTextNode(
-    [fmtDate(p.date), p.author ? "por " + p.author : ""].filter(Boolean).join(" · ")));
+    [fmtExato(p.createdAt) || fmtDate(p.date), p.author ? "por " + p.author : ""].filter(Boolean).join(" · ")));
   cap.appendChild(small);
   $("lbFav").textContent = isFav(p) ? "⭐ Salva para você" : "☆ Salvar";
   $("lbFav").setAttribute("aria-pressed", String(isFav(p)));
@@ -2937,8 +3011,9 @@ function showStory() {
   const sl = $("storyLike");
   if (sl) { const liked = !!myLike(s.id); sl.textContent = liked ? "🌻" : "🤍"; sl.setAttribute("aria-pressed", String(liked)); }
   /* v100: story usa o mesmo timeAgo do feed/comentários (antes tinha
-     fórmula própria: recém-postado mostrava "há 0 min"). */
-  $("storyTime").textContent = timeAgo(s.createdAt, s.date);
+     fórmula própria: recém-postado mostrava "há 0 min").
+     v111: relativo + exato, e o tick/retomada atualizam sem fechar. */
+  atualizarStoryTime();
   $("storyCaptionView").textContent = s.caption || "";
   const media = $("storyMedia");
   stopStoryMedia();
@@ -2991,6 +3066,12 @@ function showStory() {
     startProgress(5000);
   }
   if (document.hidden) pauseStory();
+}
+function atualizarStoryTime() {
+  const viewer = $("storyViewer"), el = $("storyTime");
+  if (!viewer || viewer.hidden || !el) return;
+  const s = storyList[storyIndex];
+  if (s) el.textContent = relExato(s.createdAt, s.date);
 }
 function nextStory() {
   if (storyIndex < storyList.length - 1) { storyIndex++; showStory(); }
@@ -3905,7 +3986,7 @@ function renderChat() {
   if ($("chatPanel").hidden) { chatRenderKey = ""; return; }
   const list = chatMessages();
   const hasMore = !!(window.GaleriaSync && GaleriaSync.chatHasMore && GaleriaSync.chatHasMore());
-  const key = profile.role + "|" + (hasMore ? 1 : 0) + "|" + list.map((m) => m.id + ":" + (m.updatedAt || 0) + ":" +
+  const key = profile.role + "|" + dataCuiaba() + "|" + (hasMore ? 1 : 0) + "|" + list.map((m) => m.id + ":" + (m.updatedAt || 0) + ":" +
     (m.pendingSync ? 1 : 0) + ":" + (m.syncState || "") + ":" + (m.syncLastErrorCode || "") + ":" + (m.readBy || []).join(",") + ":" + (m.dataUrl || m.thumb ? 1 : 0)).join(";");
   if (key === chatRenderKey) return;
   chatRenderKey = key;
@@ -3938,8 +4019,13 @@ function renderChat() {
   }
   let lastDay = "";
   for (const m of list) {
-    const d = new Date(m.createdAt || Date.now());
-    const day = d.toLocaleDateString("pt-BR", { day: "2-digit", month: "long" });
+    /* v111: dia/hora do chat em America/Cuiaba com ano; ts invalido
+       nao inventa "agora" (antes caia na hora atual). */
+    const tsChat = tsPlausivel(m.createdAt);
+    const day = tsChat
+      ? new Date(tsChat).toLocaleDateString("pt-BR",
+          { timeZone: "America/Cuiaba", day: "2-digit", month: "long", year: "numeric" })
+      : "sem data";
     if (day !== lastDay) {
       lastDay = day;
       const sep = document.createElement("div"); sep.className = "chat-day"; sep.textContent = day;
@@ -4037,11 +4123,11 @@ function renderChat() {
     } else {
       el.appendChild(document.createTextNode(m.text || ""));
     }
-    const meta = document.createElement("small");
+    const meta = document.createElement("small"); meta.className = "exact-time";
     const seen = (m.readBy || []).some((r) => r !== profile.role);
-    meta.textContent = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") +
+    meta.textContent = fmtExato(tsChat) +
       (mine ? (m.pendingSync ? " ◷" : seen ? " ✓✓" : " ✓") : "");
-    if (mine && seen) meta.className = "seen";
+    if (mine && seen) meta.classList.add("seen");
     el.appendChild(meta);
     const seloChat = syncRetryBadge([m]);
     if (seloChat) el.appendChild(seloChat);
@@ -4798,8 +4884,9 @@ function renderNotif() {
     const line = document.createElement("span");
     const b = document.createElement("strong"); b.textContent = n.author + " ";
     line.append(b, document.createTextNode(label + " " + icon));
-    const when = document.createElement("small");
-    when.textContent = timeAgo(n.createdAt, n.date);
+    const when = document.createElement("small"); when.className = "exact-time";
+    when.textContent = n.type === "like"
+      ? relExato(acaoTs(n), n.date) : relExato(n.createdAt, n.date);
     body.append(line, when); row.appendChild(body);
     const thumbItem = (n.type === "like" || n.type === "comment")
       ? items.find((i) => i.id === n.targetId) : n;
@@ -5542,7 +5629,7 @@ function openMapPicker() {
 function openMapView(p) {
   const place = (p.place || "").trim();
   $("mapTitle").textContent = "📍 " + (place || "Nosso lugar");
-  $("mapSub").textContent = [fmtDate(p.date), p.author ? "por " + p.author : ""].filter(Boolean).join(" · ");
+  $("mapSub").textContent = [fmtExato(p.createdAt) || fmtDate(p.date), p.author ? "por " + p.author : ""].filter(Boolean).join(" · ");
   $("mapSearchRow").hidden = true;
   $("mapNameField").hidden = true;
   $("mapExactRow").hidden = true;
@@ -6516,8 +6603,33 @@ function setupPullRefresh() {
   /* v100: tick do temporizador — "agora/há X min" não congela com o
      app aberto (antes só atualizava quando algo disparava render).
      30s, só visível e dentro do gate; patch por assinatura troca só
-     cabeçalho/ações e preserva rascunho/teclado do comentário. */
-  setInterval(() => { if (!document.hidden && gateEntered) render(); }, 30000);
+     cabeçalho/ações e preserva rascunho/teclado do comentário.
+     v111: o tick e a RETOMADA do PWA (pageshow + visibilitychange
+     visivel — antes o rotulo voltava congelado ate o proximo tick)
+     tambem atualizam as superficies abertas fora do feed: chat
+     (separador da meia-noite; rascunho mora fora da lista e a chave
+     so muda com o dia/mensagem), notificacoes (foco preservado),
+     atividade expandida e o relogio do story aberto. */
+  const atualizarTemposAbertos = () => {
+    if (document.hidden || !gateEntered) return;
+    render();
+    if (!$("chatPanel").hidden) renderChat();
+    if (!$("notifPanel").hidden) {
+      const linhas = [...$("notifList").querySelectorAll(".notif-row")];
+      const foco = linhas.indexOf(document.activeElement);
+      renderNotif();
+      if (foco >= 0) {
+        const nova = $("notifList").querySelectorAll(".notif-row")[foco];
+        if (nova) nova.focus({ preventScroll: true });
+      }
+    }
+    const atividade = $("cfgActivity");
+    if (atividade && !atividade.hidden) renderActivity();
+    atualizarStoryTime();
+  };
+  setInterval(atualizarTemposAbertos, 30000);
+  document.addEventListener("visibilitychange", atualizarTemposAbertos);
+  window.addEventListener("pageshow", atualizarTemposAbertos);
   registerServiceWorker("../sw.js");
   /* sem perfil/login autorizado, a tela de entrada obrigatória fica */
 })();
@@ -6826,7 +6938,9 @@ function renderActivity() {
   mine.forEach((i) => {
     const row = document.createElement("div"); row.className = "cfg-act";
     const t = document.createElement("span"); t.textContent = labels[i.type] || i.type;
-    const when = document.createElement("small"); when.textContent = timeAgo(i.createdAt, i.date);
+    const when = document.createElement("small"); when.className = "exact-time";
+    when.textContent = i.type === "like"
+      ? relExato(acaoTs(i), i.date) : relExato(i.createdAt, i.date);
     row.append(t, when); box.appendChild(row);
   });
 }
@@ -7879,7 +7993,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=110",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=111",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();

@@ -7,11 +7,14 @@
    atualizar, feriadosLocais, pascoa } (os 3 últimos p/ teste/refresh).
    Data do casal: NÃO há aniversário/namoro cadastrado no app.js
    (conferido por grep em 26/12/2026) — nada inventado; o cartão mostra
-   só próximo feriado + próxima virada. Ver frentes-v95/frente2-datas.md. */
+   só próximo feriado + próxima virada. Ver frentes-v95/frente2-datas.md.
+   v111: "hoje" calculado em America/Cuiaba (mesma base da poesia;
+   antes era o fuso do aparelho e o cartão discordava da poesia perto
+   da meia-noite) e número direto, sem contarAte animado de 0
+   (resíduo de animação JS contra o clean v110). */
 (function () {
   if (window.GaleriaDatas) return;
 
-  const reduzMovimento = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   let feriados = []; // [{data:"AAAA-MM-DD", nome:"..."}] ordenado
   let fonte = "local"; // api | cache | cache-vencido | local
@@ -26,25 +29,39 @@
   let elBotao = null;
   let expandido = false;
   let timerMeiaNoite = null;
-  let rafContagem = 0;
 
   function agora() {
     return agoraFixo ? new Date(agoraFixo.getTime()) : new Date();
   }
-  function meiaNoite(d) {
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  /* v111: dia civil em America/Cuiaba, nao no fuso do aparelho. */
+  function partesCuiaba(d) {
+    try {
+      const p = {};
+      new Intl.DateTimeFormat("en-CA", { timeZone: "America/Cuiaba",
+        year: "numeric", month: "2-digit", day: "2-digit" })
+        .formatToParts(d).forEach(function (x) { p[x.type] = x.value; });
+      return { ano: Number(p.year), mes: Number(p.month), dia: Number(p.day) };
+    } catch (e) {
+      return { ano: d.getFullYear(), mes: d.getMonth() + 1, dia: d.getDate() };
+    }
   }
-  function iso(d) {
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const dia = String(d.getDate()).padStart(2, "0");
-    return d.getFullYear() + "-" + m + "-" + dia;
+  function isoDe(ano, mes, dia) {
+    return ano + "-" + String(mes).padStart(2, "0") + "-" +
+      String(dia).padStart(2, "0");
   }
-  function deIso(s) {
-    const p = String(s).split("-");
-    return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+  function iso(d) { return isoDe(d.getFullYear(), d.getMonth() + 1, d.getDate()); }
+  function hojeIso(ref) {
+    const p = partesCuiaba(ref);
+    return isoDe(p.ano, p.mes, p.dia);
   }
-  function diasAte(dataIso, ref) {
-    return Math.round((meiaNoite(deIso(dataIso)) - meiaNoite(ref)) / 86400000);
+  /* Dias entre duas datas civis (AAAA-MM-DD), via UTC: sem fuso/DST. */
+  function diasEntre(deIsoStr, ateIsoStr) {
+    const a = String(deIsoStr).split("-").map(Number);
+    const b = String(ateIsoStr).split("-").map(Number);
+    if (a.length !== 3 || b.length !== 3 ||
+        a.some(isNaN) || b.some(isNaN)) return NaN;
+    return Math.round((Date.UTC(b[0], b[1] - 1, b[2]) -
+      Date.UTC(a[0], a[1] - 1, a[2])) / 86400000);
   }
 
   /* Computus (algoritmo gregoriano anônimo): domingo de Páscoa. */
@@ -113,7 +130,7 @@
 
   function carregar() {
     /* Só tabela local embutida: ano atual + próximo, sem rede/cache. */
-    const ano = agora().getFullYear();
+    const ano = partesCuiaba(agora()).ano;
     feriados = juntar({ a: feriadosLocais(ano), b: feriadosLocais(ano + 1) });
     fonte = "local";
     carregado = true;
@@ -121,42 +138,43 @@
     return Promise.resolve();
   }
 
+  function listaPara(ano) {
+    const coberto = feriados.some(function (f) {
+      return Number(f.data.slice(0, 4)) === ano;
+    });
+    return coberto ? feriados
+      : juntar({ a: feriadosLocais(ano), b: feriadosLocais(ano + 1) });
+  }
   function proximoFeriado(ref) {
     const base = ref ? new Date(ref) : agora();
-    const hoje = iso(base);
-    const coberto = feriados.some(function (f) {
-      return Number(f.data.slice(0, 4)) === base.getFullYear();
-    });
-    const lista = coberto
-      ? feriados
-      : juntar({ a: feriadosLocais(base.getFullYear()), b: feriadosLocais(base.getFullYear() + 1) });
+    if (isNaN(base)) return null;
+    const hoje = hojeIso(base);
+    const lista = listaPara(partesCuiaba(base).ano);
     for (let i = 0; i < lista.length; i++) {
       if (lista[i].data >= hoje) {
-        return { nome: lista[i].nome, data: lista[i].data, dias: diasAte(lista[i].data, base) };
+        return { nome: lista[i].nome, data: lista[i].data,
+          dias: diasEntre(hoje, lista[i].data) };
       }
     }
     return null;
   }
   function proximos(ref, quantos) {
     const base = ref ? new Date(ref) : agora();
-    const hoje = iso(base);
-    const coberto = feriados.some(function (f) {
-      return Number(f.data.slice(0, 4)) === base.getFullYear();
-    });
-    const lista = coberto
-      ? feriados
-      : juntar({ a: feriadosLocais(base.getFullYear()), b: feriadosLocais(base.getFullYear() + 1) });
-    return lista
+    if (isNaN(base)) return [];
+    const hoje = hojeIso(base);
+    return listaPara(partesCuiaba(base).ano)
       .filter(function (f) { return f.data >= hoje; })
       .slice(0, quantos)
       .map(function (f) {
-        return { nome: f.nome, data: f.data, dias: diasAte(f.data, base) };
+        return { nome: f.nome, data: f.data, dias: diasEntre(hoje, f.data) };
       });
   }
   function virada(ref) {
     const base = ref ? new Date(ref) : agora();
-    const alvo = new Date(base.getFullYear() + 1, 0, 1);
-    return { data: iso(alvo), dias: diasAte(iso(alvo), base), ano: alvo.getFullYear() };
+    if (isNaN(base)) return { data: "", dias: NaN, ano: 0 };
+    const ano = partesCuiaba(base).ano + 1;
+    const alvo = isoDe(ano, 1, 1);
+    return { data: alvo, dias: diasEntre(hojeIso(base), alvo), ano: ano };
   }
   function estado() {
     const prox = carregado || feriados.length ? proximoFeriado() : proximoFeriado();
@@ -172,37 +190,24 @@
   }
 
   function fmtData(dataIso) {
-    const d = deIso(dataIso);
+    const p = String(dataIso).split("-").map(Number);
+    if (p.length !== 3 || p.some(isNaN)) return "";
     const diasSemana = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
-    const dd = String(d.getDate()).padStart(2, "0");
-    const mm = String(d.getMonth() + 1).padStart(2, "0");
-    return diasSemana[d.getDay()] + ", " + dd + "/" + mm + "/" + d.getFullYear();
+    const semana = new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay();
+    return diasSemana[semana] + ", " + String(p[2]).padStart(2, "0") + "/" +
+      String(p[1]).padStart(2, "0") + "/" + p[0];
   }
   function textoDias(dias) {
+    if (!Number.isFinite(dias)) return "";
     if (dias === 0) return "é hoje 🎉";
     if (dias === 1) return "é amanhã";
     return "em " + dias + " dias";
   }
 
-  function contarAte(alvo) {
-    cancelAnimationFrame(rafContagem);
-    if (!elNumero) return;
-    if (reduzMovimento.matches || alvo <= 0) {
-      elNumero.textContent = String(alvo);
-      return;
-    }
-    let inicio = null;
-    const duracao = 700;
-    function passo(t) {
-      if (destruido || !elNumero) return;
-      if (inicio === null) inicio = t;
-      const p = Math.min(1, (t - inicio) / duracao);
-      const suave = 1 - (1 - p) ** 3;
-      elNumero.textContent = String(Math.round(alvo * suave));
-      if (p < 1) rafContagem = requestAnimationFrame(passo);
-    }
-    elNumero.textContent = "0";
-    rafContagem = requestAnimationFrame(passo);
+  /* v111: valor direto, sem animar de 0 (clean, sem animacao). */
+  function mostrarNumero(alvo) {
+    if (elNumero) elNumero.textContent =
+      Number.isFinite(alvo) ? String(alvo) : "–";
   }
 
   function renderizar() {
@@ -214,7 +219,7 @@
       return;
     }
     cartao.hidden = false;
-    contarAte(prox.dias);
+    mostrarNumero(prox.dias);
     elTexto.textContent =
       (prox.dias <= 1 ? "Próximo feriado: " + prox.nome + " — " + textoDias(prox.dias)
         : "Próximo feriado: " + prox.nome) +
@@ -304,15 +309,17 @@
   function agendarMeiaNoite() {
     clearTimeout(timerMeiaNoite);
     if (agoraFixo) return;
+    /* v111: meia-noite de America/Cuiaba (UTC-4 fixo), nao do aparelho. */
     const n = new Date();
-    const amanha = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1, 0, 0, 5);
+    const p = partesCuiaba(n);
+    const amanha = Date.UTC(p.ano, p.mes - 1, p.dia + 1, 4, 0, 5);
     timerMeiaNoite = setTimeout(function () {
       carregar();
       agendarMeiaNoite();
-    }, Math.max(1000, amanha - n));
+    }, Math.max(1000, amanha - n.getTime()));
   }
   function aoVoltar() {
-    if (!document.hidden && !destruido) renderizar();
+    if (!document.hidden && !destruido) { renderizar(); agendarMeiaNoite(); }
   }
 
   function atualizar(isoAgora) {
@@ -322,9 +329,9 @@
   }
   function destruir() {
     destruido = true;
-    cancelAnimationFrame(rafContagem);
     clearTimeout(timerMeiaNoite);
     document.removeEventListener("visibilitychange", aoVoltar);
+    window.removeEventListener("pageshow", aoVoltar);
     if (cartao?.parentNode) cartao.parentNode.removeChild(cartao);
     cartao = null;
     elNumero = elTexto = elVirada = elLista = elBotao = null;
@@ -358,6 +365,7 @@
     agendarMeiaNoite();
   }
   document.addEventListener("visibilitychange", aoVoltar);
+  window.addEventListener("pageshow", aoVoltar);
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", iniciar);
   } else {

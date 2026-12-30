@@ -4019,3 +4019,11 @@ html[data-theme="dark"] .ghost-btn{background:transparent!important;border:1px s
   .topbar{padding-left:calc((100vw - 470px)/2)!important;padding-right:calc((100vw - 470px)/2)!important}
 }
 #poesiaCard{background-image:none!important}
+
+/* v111: horario exato da acao (America/Cuiaba) em linha pequena,
+   visual v110 intacto, sem animacao */
+.exact-time{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.post-who .exact-time{font-size:11.5px;line-height:15px;color:var(--v110-text3)}
+.post-likes-exact{display:block;font-size:11.5px;font-weight:400;color:var(--v110-text3);margin-top:2px}
+#storyTime{overflow-wrap:anywhere}
+.cfg-act .exact-time{text-align:right}
