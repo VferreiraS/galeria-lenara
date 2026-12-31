@@ -142,6 +142,20 @@ let items = [];
 let view = "home";
 let profileWho = null, profileTab = "grid";
 let search = "";
+/* v116 — os 20 itens: estado só local (UI), nada vai p/ sync/payload */
+let itemsCarregados = false;
+const filtros20 = { tipo: "", autor: "", fav: false, mes: "", ordem: "recentes" };
+let selectMode20 = false; const selected20 = new Set();
+function debounce20(fn, ms) { let t = null; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+const trava20 = new Map();
+function podeAcao20(chave, ms) { const agora = Date.now(); if (agora - (trava20.get(chave) || 0) < (ms || 80)) return false; trava20.set(chave, agora); return true; }
+function renderLista20(container, itens, criar, vazioTexto) {
+  container.innerHTML = "";
+  if (!itens.length) { const p = document.createElement("p"); p.className = "vinte-empty"; p.textContent = vazioTexto; container.appendChild(p); return; }
+  const ul = document.createElement("ul"); ul.className = "vinte-lista";
+  itens.forEach((item) => { const li = document.createElement("li"); li.appendChild(criar(item)); ul.appendChild(li); });
+  container.appendChild(ul);
+}
 let publishType = "photo";
 let lightboxList = [], lightboxIndex = 0;
 let pendingFiles = [], storyFile = null, pendingCarouselId = "";
@@ -897,8 +911,21 @@ function timelineItems() {
         " " + (i.date || "") + " " + fmtDate(i.date) + (i.mediaType === "video" ? " video" : ""));
       return semAcento(search).split(/\s+/).filter(Boolean).every((tok) => hay.includes(tok));
     })
-    .sort((a, b) => (!!b.pinned - !!a.pinned) || (b.pinnedAt || 0) - (a.pinnedAt || 0) ||
-      (b.date || "").localeCompare(a.date || "") || (b.createdAt || 0) - (a.createdAt || 0));
+    .filter((i) => {
+      if (view !== "search") return true;
+      if (filtros20.tipo === "foto" && !(i.type !== "text" && i.mediaType !== "video")) return false;
+      if (filtros20.tipo === "video" && i.mediaType !== "video") return false;
+      if (filtros20.tipo === "texto" && i.type !== "text") return false;
+      if (filtros20.tipo === "lugar" && !i.place) return false;
+      if (filtros20.autor && i.author !== filtros20.autor) return false;
+      if (filtros20.fav && !isFav(i)) return false;
+      if (filtros20.mes && !(i.date || "").startsWith(filtros20.mes)) return false;
+      return true;
+    })
+    .sort((a, b) => filtros20.ordem === "antigas" && view === "search"
+      ? (a.date || "").localeCompare(b.date || "") || (a.createdAt || 0) - (b.createdAt || 0)
+      : (!!b.pinned - !!a.pinned) || (b.pinnedAt || 0) - (a.pinnedAt || 0) ||
+        (b.date || "").localeCompare(a.date || "") || (b.createdAt || 0) - (a.createdAt || 0));
 }
 function activeStories() {
   return items.filter(storyAlive).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
@@ -1250,7 +1277,10 @@ function postActions(p, opts) {
   likeBtn.textContent = (liked ? "🌻" : "🤍") + (likes && !p.hideLikes ? " " + likes : "");
   likeBtn.setAttribute("aria-label", liked ? "Descurtir" : "Curtir");
   likeBtn.setAttribute("aria-pressed", String(liked));
-  likeBtn.addEventListener("click", () => { vibrate(10); toggleLike(p); });
+  likeBtn.addEventListener("click", () => { if (typeof podeAcao20 === "function" && !podeAcao20("like:" + p.id)) return; vibrate(10);
+    const on = likeBtn.getAttribute("aria-pressed") !== "true";
+    likeBtn.classList.toggle("liked", on); likeBtn.setAttribute("aria-pressed", String(on));
+    likeBtn.textContent = on ? "🌻" : "🤍"; toggleLike(p); });
   const comBtn = document.createElement("button"); comBtn.type = "button"; comBtn.className = "action-btn";
   comBtn.textContent = "💬" + (comments.length && !p.commentsOff ? " " + comments.length : "");
   comBtn.setAttribute("aria-label", "Comentar");
@@ -1259,7 +1289,10 @@ function postActions(p, opts) {
   favBtn.textContent = isFav(p) ? "⭐" : "☆";
   favBtn.setAttribute("aria-label", isFav(p) ? "Remover dos seus salvos" : "Salvar para você");
   favBtn.setAttribute("aria-pressed", String(isFav(p)));
-  favBtn.addEventListener("click", async () => { await toggleFav(p); });
+  favBtn.addEventListener("click", async () => { if (typeof podeAcao20 === "function" && !podeAcao20("fav:" + p.id)) return;
+    const on = favBtn.getAttribute("aria-pressed") !== "true";
+    favBtn.classList.toggle("liked", on); favBtn.setAttribute("aria-pressed", String(on));
+    favBtn.textContent = on ? "⭐" : "☆"; await toggleFav(p); });
   if (opts && opts.semFav) bar.append(likeBtn, comBtn); else bar.append(likeBtn, comBtn, favBtn);
   wrap.appendChild(bar);
   const seloLike = syncRetryBadge(likesFor(p.id).filter((i) => i.author === profile.role));
@@ -1328,8 +1361,12 @@ function postActions(p, opts) {
     /* snapshot síncrono: duplo toque não anexa duas vezes */
     const reply = commentReplyTo && commentReplyTo.postId === post.id
       ? { parentId: commentReplyTo.parentId, replyAuthor: commentReplyTo.replyAuthor } : null;
+    if (form._enviando20) return; form._enviando20 = true;
+    const sendBtn = form.querySelector("[type=submit], .comment-send"); if (sendBtn) sendBtn.disabled = true;
+    input.value = "";
     const ok = await addComment(post, text, reply);
-    if (ok) { commentReplyTo = null; input.value = ""; syncReplyChip(form, post); }
+    form._enviando20 = false; if (sendBtn) sendBtn.disabled = false;
+    if (ok) { commentReplyTo = null; syncReplyChip(form, post); } else { input.value = text; }
   });
   input.addEventListener("keydown", (e) => {
     const f = input.form;
@@ -1438,7 +1475,7 @@ function commentRow(p, c, rootId, isReply, reacts) {
       db.className = "comment-act"; db.textContent = "Apagar";
       db.setAttribute("aria-label", "Apagar seu comentário");
       db.addEventListener("click", async () => {
-        if (!confirm("Apagar seu comentário?")) return;
+        if (!confirm("Apagar seu comentário para vocês dois? Não dá para desfazer.")) return;
         c.deleted = true; c.text = ""; c.updatedAt = Date.now(); c.pendingSync = true;
         await idbPut(c); render();
         if (window.GaleriaSync) GaleriaSync.flush();
@@ -2108,11 +2145,15 @@ function renderNow() {
     showcaseEl.hidden = view !== "home" || seenToday;
   }
   document.querySelector(".search-row").hidden = view !== "search";
+  const sf20 = $("searchFilters"); if (sf20) sf20.hidden = view !== "search";
+  const sk20 = $("skeletonFeed"); if (sk20) sk20.hidden = itemsCarregados || isProfile;
+  const gal20 = $("gallery"); if (gal20) gal20.setAttribute("aria-busy", String(!itemsCarregados));
+  const lm20 = $("loadingMore"); if (lm20) lm20.hidden = !olderPhotosBusy;
   const list = timelineItems();
   const gallery = $("gallery");
   const mode = view === "search" ? "search-grid" : "feed";
   if (gallery.className !== mode) gallery.className = mode;
-  $("emptyState").hidden = isProfile || list.length > 0;
+  $("emptyState").hidden = isProfile || list.length > 0 || !itemsCarregados;
   if (!list.length) {
     $("emptyState").querySelector("h2").textContent =
       view === "search" ? "Nada encontrado para essa busca 🌻" : "O jardim está esperando a primeira memória 🌻";
@@ -2121,7 +2162,8 @@ function renderNow() {
       ? "Tente outra palavra ou toque em Limpar busca para ver tudo de novo."
       : "Toque no + aqui embaixo e publique a primeira foto de vocês. Sem internet? Fica guardado neste aparelho e sobe depois.";
   }
-  const sc = $("searchClear"); if (sc) sc.hidden = !(view === "search" && search);
+  const sc = $("searchClear"); if (sc) sc.hidden = !(view === "search" && (search || filtros20.tipo || filtros20.autor || filtros20.fav || filtros20.mes));
+  if (view === "search") renderBuscaGlobal20(list.length);
   const idx = feedIndex(), keep = new Set();
   const existing = new Map([...gallery.children].map((el) => [el.dataset.key, el]));
   const flipFirst = new Map(), flipReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -2227,7 +2269,7 @@ function memForget(root) {
   root.querySelectorAll(".carousel, .post-media img, .search-thumb img").forEach((u) => memIO.unobserve(u));
 }
 function searchThumb(p, abrirPublicacao) {
-  const b = document.createElement("button"); b.type = "button"; b.className = "search-thumb";
+  const b = document.createElement("button"); b.type = "button"; b.className = "search-thumb"; b.dataset.postId = p.id;
   const img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async"; img.width = 360; img.height = 360;
   img.src = mediaThumbSrc(p); img.alt = p.caption || "Foto de Vitor e Lenara";
   memWatch(img); // v67: grade segue miniatura, só com memória
@@ -2247,7 +2289,7 @@ function searchThumb(p, abrirPublicacao) {
 }
 function textTile(p, abrirPublicacao) {
   const b = document.createElement("button"); b.type = "button";
-  b.className = "search-thumb text-tile";
+  b.className = "search-thumb text-tile"; b.dataset.postId = p.id;
   b.setAttribute("aria-expanded", "false");
   b.setAttribute("aria-label", "Expandir texto de " + (p.author || "Vitor e Lenara"));
   const body = document.createElement("span"); body.className = "text-tile-body";
@@ -2412,7 +2454,16 @@ function renderProfile() {
   box.innerHTML = "";
   if (!list.length) {
     const e = document.createElement("p"); e.className = "profile-empty";
-    e.textContent = "Nada aqui ainda 🌻"; box.appendChild(e); return;
+    e.textContent = { grid: "Nenhuma publicação ainda 🌻 Toque no + para publicar a primeira.",
+      texts: "Nenhum texto ainda ✍️", favs: "Nada salvo ainda ⭐ Toque na estrela de uma publicação.",
+      archived: "Nada arquivado 🗄️" }[profileTab] || "Nada aqui ainda 🌻";
+    box.appendChild(e);
+    if (profileTab === "grid" && who === profile.role) {
+      const cta = document.createElement("button"); cta.type = "button"; cta.className = "primary-btn";
+      cta.textContent = "Publicar a primeira 🌻"; cta.addEventListener("click", () => openSheet("photo"));
+      box.appendChild(cta);
+    }
+    return;
   }
   if (profileTab === "texts") { list.forEach((p) => box.appendChild(postCard(p))); return; }
   const grid = document.createElement("div"); grid.className = "search-grid";
@@ -2827,8 +2878,8 @@ async function touchItem(item) {
   await idbPut(item); render();
   if (window.GaleriaSync) GaleriaSync.flush();
 }
-async function deleteItem(item, msg) {
-  if (!confirm(msg)) return;
+async function deleteItem(item, msg, jaConfirmado) {
+  if (!jaConfirmado && !confirm(msg)) return false;
   if (item.mediaType === "video") {
     /* v70: para o vídeo, solta a URL e tira o arquivo deste aparelho; o
        tombstone guarda videoChunks e o sync apaga os chunks na nuvem. */
@@ -2842,7 +2893,7 @@ async function deleteItem(item, msg) {
     await idbDelete(item.id);
   }
   render(); renderChat();
-  snackbar("Apagado.");
+  snackbar("Apagado."); return true;
 }
 
 /* ---------------- Foto ampliada ---------------- */
@@ -4629,7 +4680,7 @@ function onAuth(email, ok) {
     const syncRole = window.GaleriaSync && typeof GaleriaSync.coupleRole === "function"
       ? GaleriaSync.coupleRole(email) : null;
     profile.role = syncRole !== null
-      ? (syncRole || "Vitor")
+      ? (syncRole || null)
       : (email === String(((window.GALERIA_FIREBASE || {}).coupleEmails || [])[1] || "").trim().toLowerCase() ? "Lenara" : "Vitor");
     saveProfile().catch(() => {}); // IndexedDB indisponível não pode travar a entrada
     if (gateEntered) {
@@ -5893,12 +5944,11 @@ function bind() {
   $("viewLenara").addEventListener("click", () => { profileWho = "Lenara"; render(); });
   document.querySelectorAll("[data-ptab]").forEach((b) =>
     b.addEventListener("click", () => { profileTab = b.dataset.ptab; render(); }));
-  $("searchInput").addEventListener("input", (e) => {
-    search = e.target.value.trim().toLowerCase(); render();
-  });
+  const buscaDeb20 = debounce20((v) => { search = v; render(); }, 150);
+  $("searchInput").addEventListener("input", (e) => buscaDeb20(e.target.value.trim().toLowerCase()));
   const searchClearBtn = $("searchClear");
   if (searchClearBtn) searchClearBtn.addEventListener("click", () => {
-    search = ""; $("searchInput").value = ""; render(); $("searchInput").focus();
+    search = ""; $("searchInput").value = ""; limparFiltros20(); render(); $("searchInput").focus();
   });
   const chatInputEl = $("chatInput"), chatSendEl = $("chatSendBtn"), chatMicEl = $("chatMicBtn");
   if (chatInputEl && chatSendEl) {
@@ -5948,14 +5998,16 @@ function bind() {
   });
   $("lbDelete").addEventListener("click", async () => {
     const p = currentPhoto(); if (!p) return;
+    const msg = p.mediaType === "video" ? "Apagar este vídeo para vocês dois? Não dá para desfazer." : "Apagar esta foto para vocês dois? Não dá para desfazer.";
+    if (!confirm(msg)) return; /* cancelar mantém você na foto */
     closeLightbox();
-    await deleteItem(p, p.mediaType === "video" ? "Apagar este vídeo da galeria?" : "Apagar esta foto da galeria?");
+    await deleteItem(p, msg, true);
   });
   $("lbShare").addEventListener("click", async () => {
     const p = currentPhoto(); if (!p) return;
-    const text = (p.caption || "Vitor & Lenara 🌻") + (p.place ? " · " + p.place : "");
+    const text = "Link privado da nossa galeria 🌻 Só os dois e-mails autorizados entram; quem receber não consegue abrir.";
     try {
-      if (navigator.share) await navigator.share({ title: "Vitor & Lenara 🌻", text, url: location.href });
+      if (navigator.share) await navigator.share({ title: "Galeria privada 🌻", text, url: location.href });
       else { await navigator.clipboard.writeText(text + " " + location.href); snackbar("Link copiado 🌻"); }
     } catch (e) {}
   });
@@ -6042,8 +6094,9 @@ function bind() {
   $("storyPrevZone").addEventListener("click", () => { if (storySwallowClick) { storySwallowClick = false; return; } prevStory(); });
   $("storyDelete").addEventListener("click", async () => {
     const s = storyList[storyIndex]; if (!s) return;
+    if (!confirm("Apagar este story agora para vocês dois? Não dá para desfazer.")) return;
     closeStory();
-    await deleteItem(s, "Apagar este story?");
+    await deleteItem(s, "", true);
   });
   let storyStartY = 0, storyStartX = 0;
   const sv = $("storyViewer");
@@ -6156,6 +6209,9 @@ function setView(v) {
     $("tabHome").classList.toggle("active", v === "home");
     $("tabSearch").classList.toggle("active", v === "search");
     $("tabProfile").classList.toggle("active", v === "profile");
+    [["tabHome","home"],["tabSearch","search"],["tabProfile","profile"]].forEach(([id,vv]) => {
+      const el = $(id); if (el) { if (v === vv) el.setAttribute("aria-current","page"); else el.removeAttribute("aria-current"); }
+    });
     renderNow(); // síncrono: a View Transition fotografa o DOM novo
   };
   vibrate(8);
@@ -6583,7 +6639,7 @@ function setupPullRefresh() {
       }
     } catch (e) {}
   }
-  try { items = await idbAll(); } catch (e) { items = []; }
+  try { items = await idbAll(); } catch (e) { items = []; } itemsCarregados = true;
   // migração sem perder nada: limpa marcas da era com servidor
   for (const i of items) {
     if (!i.type) i.type = /^poesia-/.test(i.id || "") ? "text"
@@ -6871,10 +6927,10 @@ function openPostMenu(p) {
     await toggleFav(p);
     snackbar(wasFav ? "Removido dos seus salvos" : "Salvo para você 🔖");
   });
-  row("↗", "Compartilhar", async () => {
-    const text = (p.caption || "Vitor & Lenara 🌻") + (p.place ? " · " + p.place : "");
+  row("↗", "Copiar link privado", async () => {
+    const text = "Link privado da nossa galeria 🌻 Só os dois e-mails autorizados entram; quem receber não consegue abrir.";
     try {
-      if (navigator.share) await navigator.share({ title: "Vitor & Lenara 🌻", text, url: location.href });
+      if (navigator.share) await navigator.share({ title: "Galeria privada 🌻", text, url: location.href });
       else { await navigator.clipboard.writeText(text + " " + location.href); snackbar("Link copiado 🌻"); }
     } catch (e) {}
   });
@@ -6916,7 +6972,7 @@ function openPostMenu(p) {
       snackbar(wasPin ? "Desafixado" : "Fixado no topo 📌");
     });
     row("🗑️", "Excluir", async () => {
-      if (!confirm("Excluir esta publicação" + (groupOf(p).length > 1 ? " (carrossel inteiro)" : "") + "?")) return;
+      if (!confirm("Excluir esta publicação" + (groupOf(p).length > 1 ? " e suas " + groupOf(p).length + " fotos/vídeos" : "") + " para vocês dois? Não dá para desfazer.")) return;
       for (const it of groupOf(p)) {
         it.deleted = true; it.updatedAt = Date.now(); it.pendingSync = true;
         await idbPut(it);
@@ -7165,9 +7221,8 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   document.querySelectorAll("[data-cfg]").forEach((b) =>
     b.addEventListener("click", () => cfgAction(b.dataset.cfg)));
-  on("cfgSearch", "input", (e) => {
-    const q = e.target.value.trim().toLowerCase();
-    document.querySelectorAll("[data-cfg]").forEach((b) => {
+  const cfgDeb20 = debounce20((q) => {
+    document.querySelectorAll("[data-cfg],[data-vinte]").forEach((b) => {
       const hay = (b.textContent + " " + (b.dataset.search || "")).toLowerCase();
       b.hidden = !!q && !hay.includes(q);
     });
@@ -7179,7 +7234,8 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       sec.hidden = !!q && !any;
     });
-  });
+  }, 120);
+  on("cfgSearch", "input", (e) => cfgDeb20(e.target.value.trim().toLowerCase()));
   const savePrefs = () => {
     try { localStorage.setItem("galeria-prefs", JSON.stringify({
       bell: $("prefBell").checked, email: $("prefEmail").checked, dark: true,
@@ -8021,7 +8077,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=115",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=116",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();
@@ -8148,4 +8204,253 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     scan();
   } catch (e) { /* decorativo: nunca quebra o app */ }
+})();
+
+/* ================= v116 — os 20 itens (só UI local) ================= */
+function limparFiltros20() {
+  filtros20.tipo = ""; filtros20.autor = ""; filtros20.fav = false; filtros20.mes = ""; filtros20.ordem = "recentes";
+  document.querySelectorAll("[data-vf-tipo],[data-vf-autor]").forEach((b) => {
+    const on = !(b.dataset.vfTipo || b.dataset.vfAutor);
+    b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+  });
+  const fav = document.querySelector("[data-vf-fav]"); if (fav) { fav.classList.remove("active"); fav.setAttribute("aria-pressed","false"); }
+  if ($("vfMes")) $("vfMes").value = ""; if ($("vfOrdem")) $("vfOrdem").value = "recentes";
+}
+function renderBuscaGlobal20(total) {
+  const box = $("globalResults"), count = $("searchCount");
+  if (!box || !count) return;
+  const q = semAcento(search).trim();
+  count.textContent = total + (total === 1 ? " resultado" : " resultados") +
+    (q ? " para “" + search + "”" : "") + " nos itens já carregados";
+  box.innerHTML = "";
+  if (!q) return;
+  const casa = (t) => semAcento(t || "").includes(q);
+  const secoes = [
+    ["💬 Comentários", items.filter((i) => i.type === "comment" && !i.deleted && casa(i.text)).slice(0,5),
+      (i) => ({ rotulo: (i.author || "") + ": " + i.text, abrir: () => openPostView(i.targetId) })],
+    ["💌 Chat", items.filter((i) => i.type === "chat" && !i.deleted && casa(i.text)).slice(0,5),
+      (i) => ({ rotulo: (i.author || "") + ": " + i.text, abrir: () => openChat() })],
+    ["🌻 Poesias", items.filter((i) => /^poesia-\d{4}-\d{2}-\d{2}$/.test(i.id || "") && !poesiaFutura(i) && (casa(i.caption) || casa(i.text))).slice(0,5),
+      (i) => ({ rotulo: i.caption || "Poesia", abrir: () => openPostView(i.id) })],
+    ["⭕ Stories", activeStories().filter((i) => casa(i.caption)).slice(0,5),
+      (i) => ({ rotulo: (i.author || "") + ": " + (i.caption || "story"), abrir: () => openStory(0, activeStories().filter((s) => s.author === i.author)) })],
+  ];
+  secoes.forEach(([titulo, lista, mapa]) => {
+    if (!lista.length) return;
+    const h = document.createElement("h3"); h.className = "vinte-global-title"; h.textContent = titulo; box.appendChild(h);
+    const holder = document.createElement("div"); box.appendChild(holder);
+    renderLista20(holder, lista, (i) => {
+      const d = mapa(i); const b = document.createElement("button");
+      b.type = "button"; b.className = "vinte-global-item"; b.textContent = d.rotulo;
+      b.addEventListener("click", d.abrir); return b;
+    }, "");
+  });
+}
+function abrirVinte20(titulo, montar) {
+  $("vinteTitle").textContent = titulo;
+  const body = $("vinteBody"); body.innerHTML = ""; montar(body);
+  $("vinteSheet").hidden = false; $("sheetBackdrop").hidden = false;
+  $("vinteClose").focus();
+}
+function fecharVinte20() { $("vinteSheet").hidden = true; if ($("publishSheet").hidden) $("sheetBackdrop").hidden = true; }
+function linha20(body, texto, forte) {
+  const p = document.createElement("p"); p.className = "vinte-line" + (forte ? " forte" : "");
+  p.textContent = texto; body.appendChild(p); return p;
+}
+function botao20(body, texto, fn) {
+  const b = document.createElement("button"); b.type = "button"; b.className = "primary-btn vinte-btn";
+  b.textContent = texto; b.addEventListener("click", fn); body.appendChild(b); return b;
+}
+async function mostrarPlano20() {
+  abrirVinte20("Plano do casal 🌻", (body) => {
+    linha20(body, "Plano atual: Grátis — R$ 0, sem cartão e sem cobrança aqui dentro.", true);
+    linha20(body, "Firebase Spark (grátis) guarda fotos, textos e chat; Vercel Hobby (grátis) serve o app.");
+    linha20(body, "Se um limite grátis acabar, o app avisa e espera a virada do limite — nada é cobrado sozinho.");
+    const uso = linha20(body, "Contando o que está neste aparelho…");
+    const total = items.filter((i) => !i.deleted).length;
+    let txt = total + " itens guardados neste aparelho.";
+    if (navigator.storage && navigator.storage.estimate) {
+      navigator.storage.estimate().then((e) => {
+        if (e && e.usage) uso.textContent = txt + " Uso local aproximado: " + Math.max(1, Math.round(e.usage / 1048576)) + " MB (só deste aparelho, não é cota da nuvem).";
+        else uso.textContent = txt;
+      }).catch(() => { uso.textContent = txt; });
+    } else uso.textContent = txt;
+  });
+}
+function mostrarBoasVindas20() {
+  abrirVinte20("Boas-vindas 🌻", (body) => {
+    linha20(body, profile.role ? "Você entrou como " + profile.role + " — quem você é vem do e-mail do login, ninguém publica como o outro." : "Entre com o e-mail do casal para começar.", true);
+    const instalado = window.matchMedia("(display-mode: standalone)").matches || !!navigator.standalone;
+    const notif = "Notification" in window && Notification.permission === "granted";
+    const jaPublicou = items.some((i) => i.author === profile.role && !["chat","like","comment","reaction","profile"].includes(i.type) && !i.deleted);
+    const jaChat = items.some((i) => i.type === "chat" && i.author === profile.role && !i.deleted);
+    [[instalado, "App instalado na tela inicial (no iPhone: Compartilhar → Adicionar à Tela de Início)"],
+     [notif, "Notificações ativadas neste aparelho (Configurações → Notificações)"],
+     [jaPublicou, "Primeira publicação feita (toque no + aqui embaixo)"],
+     [jaChat, "Primeira mensagem no chat"]].forEach(([ok, txt]) => linha20(body, (ok ? "✅ " : "⬜ ") + txt));
+    botao20(body, "Entendi 🌻", () => {
+      try { localStorage.setItem("galeria-onboarding-" + (profile.role || "casal"), "1"); } catch (e) {}
+      fecharVinte20();
+    });
+  });
+}
+function mostrarIndicar20() {
+  abrirVinte20("Indicar 💌", (body) => {
+    linha20(body, "A galeria de vocês é fechada: indicar não abre a porta para ninguém e não mostra foto, legenda, lugar nem o link privado de vocês.", true);
+    linha20(body, "Texto pronto para indicar a ideia (sem dados do casal):");
+    const ta = document.createElement("textarea"); ta.className = "vinte-textarea"; ta.readOnly = true; ta.rows = 4;
+    ta.value = "Conheço uma galeria privada feita sob medida para um casal, só os dois entram. Não é cadastro aberto — é um projeto fechado, feito com carinho. 🌻";
+    body.appendChild(ta);
+    botao20(body, "Copiar texto de indicação", async () => {
+      try { await navigator.clipboard.writeText(ta.value); snackbar("Texto copiado 💌"); }
+      catch (e) { ta.select(); snackbar("Selecione e copie o texto 🌻"); }
+    });
+    linha20(body, "E para quem tem loja, o StoK (estoque para lojas) é o produto aberto do Vitor:");
+    const a = document.createElement("a"); a.className = "primary-btn vinte-btn"; a.textContent = "Conhecer o StoK";
+    a.href = "https://vferreiras.github.io/ESTOQUE-G/"; a.target = "_blank"; a.rel = "noopener noreferrer";
+    body.appendChild(a);
+  });
+}
+function mostrarAtalhos20() {
+  abrirVinte20("Atalhos de teclado ⌨️", (body) => {
+    [["/", "Buscar"], ["1", "Início"], ["2", "Buscar"], ["3", "Chat"], ["4", "Perfil"],
+     ["n", "Publicar"], ["?", "Esta ajuda"], ["Esc", "Fechar tela aberta"],
+     ["← →", "Foto/story anterior e próximo"]].forEach(([k, d]) => linha20(body, k + "  —  " + d));
+    linha20(body, "Atalhos não disparam enquanto você digita numa mensagem ou legenda.");
+  });
+}
+(function init20() {
+  const on = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
+  on("vinteClose", "click", fecharVinte20);
+  document.querySelectorAll("[data-vinte]").forEach((b) => b.addEventListener("click", () => {
+    ({ plano: mostrarPlano20, boasvindas: mostrarBoasVindas20, indicar: mostrarIndicar20, atalhos: mostrarAtalhos20 })[b.dataset.vinte]?.();
+  }));
+  /* filtros avançados */
+  document.querySelectorAll("[data-vf-tipo]").forEach((b) => b.addEventListener("click", () => {
+    filtros20.tipo = b.dataset.vfTipo;
+    document.querySelectorAll("[data-vf-tipo]").forEach((x) => { const on2 = x === b; x.classList.toggle("active", on2); x.setAttribute("aria-pressed", String(on2)); });
+    render();
+  }));
+  document.querySelectorAll("[data-vf-autor]").forEach((b) => b.addEventListener("click", () => {
+    filtros20.autor = b.dataset.vfAutor;
+    document.querySelectorAll("[data-vf-autor]").forEach((x) => { const on2 = x === b; x.classList.toggle("active", on2); x.setAttribute("aria-pressed", String(on2)); });
+    render();
+  }));
+  document.querySelectorAll("[data-vf-fav]").forEach((b) => b.addEventListener("click", () => {
+    filtros20.fav = !filtros20.fav; b.classList.toggle("active", filtros20.fav);
+    b.setAttribute("aria-pressed", String(filtros20.fav)); render();
+  }));
+  on("vfMes", "change", (e) => { filtros20.mes = e.target.value; render(); });
+  on("vfOrdem", "change", (e) => { filtros20.ordem = e.target.value; render(); });
+  on("vfLimpar", "click", () => { limparFiltros20(); render(); });
+  on("vfAntigas", "click", async (e) => {
+    if (!window.GaleriaSync || !GaleriaSync.loadOlderPhotos) { snackbar("Entre para carregar memórias mais antigas 🌻"); return; }
+    e.target.disabled = true; e.target.textContent = "Carregando…";
+    try { const mais = await GaleriaSync.loadOlderPhotos(); snackbar(mais ? "Memórias mais antigas carregadas 🌻" : "Você já está vendo tudo que há 🌻"); }
+    catch (err) { snackbar("Não consegui carregar agora. Tente de novo."); }
+    e.target.disabled = false; e.target.textContent = "Carregar memórias mais antigas"; render();
+  });
+  /* rascunho que salva sozinho (só neste aparelho) */
+  const campos = ["chatInput","captionInput","placeInput","textInput","textPlaceInput","storyCaptionInput","cfgBioInput"];
+  const chave = (id) => "galeria-rascunho-" + (profile.role || "casal") + "-" + id;
+  const salvar = debounce20((id, v) => { try { v ? localStorage.setItem(chave(id), v) : localStorage.removeItem(chave(id)); } catch (e) {} }, 400);
+  campos.forEach((id) => {
+    const el = $(id); if (!el) return;
+    el.addEventListener("input", () => {
+      salvar(id, el.value);
+      const max = Number(el.getAttribute("maxlength") || 0);
+      if (max && el.value.length >= max) { el.setAttribute("aria-invalid", "true"); snackbar("Limite de " + max + " caracteres neste campo 🌻"); }
+      else el.removeAttribute("aria-invalid");
+    });
+  });
+  const restaurar = () => campos.forEach((id) => {
+    const el = $(id); if (!el || el.value) return;
+    try { const v = localStorage.getItem(chave(id)); if (v) { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); } } catch (e) {}
+  });
+  setInterval(restaurar, 2000); restaurar();
+  window.addEventListener("pagehide", () => campos.forEach((id) => {
+    const el = $(id); if (!el) return;
+    try { el.value ? localStorage.setItem(chave(id), el.value) : localStorage.removeItem(chave(id)); } catch (e) {}
+  }));
+  on("chatForm", "submit", () => { try { localStorage.removeItem(chave("chatInput")); } catch (e) {} });
+  /* fechar publicar: avisa antes de descartar mídia; texto fica no rascunho */
+  let tentouPublicar = false;
+  document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("#publishBtn")) tentouPublicar = true; }, true);
+  const closeSheetOrig = closeSheet;
+  closeSheet = function (fromPop) {
+    const temMidia = (pendingFiles && pendingFiles.length) || storyFile;
+    if (!fromPop && temMidia && !tentouPublicar &&
+        !confirm("Fechar sem publicar? A foto/vídeo escolhida sai daqui (o texto fica salvo como rascunho neste aparelho).")) return;
+    if (tentouPublicar) campos.forEach((id) => { try { localStorage.removeItem(chave(id)); } catch (e) {} });
+    tentouPublicar = false;
+    closeSheetOrig(fromPop);
+  };
+  /* selecionar vários na grade do perfil */
+  const atualizarSelecao = () => {
+    $("selectCount").textContent = selectMode20 ? selected20.size + " selecionado(s)" : "";
+    ["selectFavBtn","selectArchiveBtn","selectDeleteBtn"].forEach((id) => { $(id).hidden = !selectMode20 || !selected20.size; });
+    $("selectModeBtn").textContent = selectMode20 ? "Cancelar seleção" : "Selecionar vários";
+    $("selectModeBtn").setAttribute("aria-pressed", String(selectMode20));
+    document.querySelectorAll("#profileContent .search-thumb").forEach((t) =>
+      t.classList.toggle("vinte-selected", selected20.has(t.dataset.postId)));
+  };
+  on("selectModeBtn", "click", () => { selectMode20 = !selectMode20; if (!selectMode20) selected20.clear(); atualizarSelecao(); });
+  const pc = $("profileContent");
+  if (pc) pc.addEventListener("click", (e) => {
+    if (!selectMode20) return;
+    const t = e.target.closest && e.target.closest(".search-thumb");
+    if (!t || !t.dataset.postId) return;
+    e.preventDefault(); e.stopPropagation();
+    selected20.has(t.dataset.postId) ? selected20.delete(t.dataset.postId) : selected20.add(t.dataset.postId);
+    atualizarSelecao();
+  }, true);
+  const selecionados = () => [...selected20].map((id) => items.find((i) => i.id === id)).filter(Boolean);
+  on("selectFavBtn", "click", async () => { for (const p of selecionados()) if (!isFav(p)) await toggleFav(p); snackbar("Salvos ⭐"); });
+  on("selectArchiveBtn", "click", async () => {
+    const lista = selecionados().filter((p) => p.author === profile.role);
+    if (!lista.length) { snackbar("Só dá para arquivar publicações suas 🌻"); return; }
+    if (!confirm("Arquivar " + lista.length + " publicação(ões) suas? Dá para desarquivar depois.")) return;
+    for (const p of lista) await toggleGroupFlag(p, "archived", true);
+    selected20.clear(); atualizarSelecao(); snackbar("Arquivado 🗄️");
+  });
+  on("selectDeleteBtn", "click", async () => {
+    const lista = selecionados().filter((p) => p.author === profile.role);
+    if (!lista.length) { snackbar("Só dá para apagar publicações suas 🌻"); return; }
+    if (!confirm("Apagar " + lista.length + " publicação(ões) suas para vocês dois? Não dá para desfazer.")) return;
+    for (const p of lista) for (const it of groupOf(p)) await deleteItem(it, "", true);
+    selected20.clear(); atualizarSelecao();
+  });
+  new MutationObserver(() => { if (selectMode20) atualizarSelecao(); })
+    .observe(pc || document.body, { childList: true, subtree: true });
+  /* atalhos globais */
+  document.addEventListener("keydown", (e) => {
+    if (!authorized || !gateEntered || e.metaKey || e.ctrlKey || e.altKey) return;
+    const t = e.target;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+    if (!$("vinteSheet").hidden && e.key === "Escape") { fecharVinte20(); return; }
+    if (e.key === "/") { e.preventDefault(); setView("search"); setTimeout(() => $("searchInput").focus(), 60); }
+    else if (e.key === "1") setView("home");
+    else if (e.key === "2") { setView("search"); setTimeout(() => $("searchInput").focus(), 60); }
+    else if (e.key === "3") openChat();
+    else if (e.key === "4") setView("profile");
+    else if (e.key === "n" || e.key === "N") openSheet("photo");
+    else if (e.key === "?") mostrarAtalhos20();
+  });
+  /* instalar no Android quando o navegador oferece */
+  let promptInstalar = null;
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault(); promptInstalar = e;
+    const b = $("installAppBtn"); if (b) b.hidden = false;
+  });
+  window.addEventListener("appinstalled", () => { const b = $("installAppBtn"); if (b) b.hidden = true; snackbar("App instalado 🌻"); });
+  on("installAppBtn", "click", async () => { if (promptInstalar) { promptInstalar.prompt(); promptInstalar = null; } });
+  /* boas-vindas uma vez por aparelho+papel */
+  const checarOnboarding = setInterval(() => {
+    if (!authorized || !gateEntered || !profile.role) return;
+    clearInterval(checarOnboarding);
+    let visto = true;
+    try { visto = !!localStorage.getItem("galeria-onboarding-" + profile.role); } catch (e) {}
+    if (!visto) setTimeout(mostrarBoasVindas20, 1200);
+  }, 1000);
+  setTimeout(() => clearInterval(checarOnboarding), 120000);
 })();

@@ -4052,3 +4052,31 @@ body{font-family:var(--p-font)!important;background:var(--p-bg)!important;color:
 .exact-time,.poesia-credito{color:var(--p-t3)!important;font-variant-numeric:tabular-nums}
 :focus-visible{outline:2px solid var(--p-accent)!important;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* v116 — os 20 itens */
+.vinte-filters{padding:8px 16px;display:grid;gap:8px}
+.vinte-chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.vinte-chip{min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid var(--p-line,#333);background:var(--p-s1,#111);color:var(--p-t1,#fff);font:inherit}
+.vinte-chip.active{background:#f2c230;color:#111;border-color:#f2c230;font-weight:700}
+.vinte-periodo{display:flex;gap:6px;align-items:center;color:var(--p-t2,#aaa);font-size:14px}
+.vinte-periodo input,.vinte-periodo select{min-height:44px;border-radius:10px;background:var(--p-s1,#111);color:var(--p-t1,#fff);border:1px solid var(--p-line,#333);padding:6px}
+.vinte-count,.vinte-note{color:var(--p-t2,#aaa);font-size:14px;margin:0}
+.vinte-global-title{font-size:15px;margin:10px 0 4px}
+.vinte-lista{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.vinte-global-item{width:100%;min-height:44px;text-align:left;border-radius:12px;border:1px solid var(--p-line,#333);background:var(--p-s1,#111);color:var(--p-t1,#fff);padding:10px 12px;font:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vinte-skeleton{padding:16px;display:grid;gap:16px}
+.skel-card{display:grid;gap:10px}
+.skel-head{height:44px;width:55%;border-radius:12px;background:var(--p-s1,#161616)}
+.skel-media{aspect-ratio:4/5;border-radius:16px;background:var(--p-s1,#161616)}
+.skel-line{height:20px;width:70%;border-radius:8px;background:var(--p-s1,#161616)}
+.vinte-loading-more{text-align:center;color:var(--p-t2,#aaa);padding:12px}
+.vinte-select-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px}
+.vinte-danger{color:#ff8a80}
+.search-thumb.vinte-selected{outline:3px solid #f2c230;outline-offset:-3px}
+.vinte-body{display:grid;gap:10px;max-height:60dvh;overflow:auto}
+.vinte-line{margin:0;line-height:1.5}
+.vinte-line.forte{font-weight:700}
+.vinte-btn{display:block;text-align:center;text-decoration:none}
+.vinte-textarea{width:100%;box-sizing:border-box;border-radius:12px;background:var(--p-s1,#111);color:var(--p-t1,#fff);border:1px solid var(--p-line,#333);padding:12px;font:inherit}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (max-width:430px){.vinte-chip{padding:8px 11px}.vinte-filters{padding:8px 12px}}

@@ -65,17 +65,17 @@
 <script>try{var _p=JSON.parse(localStorage.getItem("galeria-prefs")||"{}");_p.dark=true;localStorage.setItem("galeria-prefs",JSON.stringify(_p));document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#000000";}catch(e){document.documentElement.dataset.theme="dark";}</script>
 <meta name="description" content="Galeria de Vitor e Lenara — fotos, textos e stories inspirados em Van Gogh e girassóis. Funciona offline.">
 <title>Vitor &amp; Lenara — Galeria 🌻</title>
-<link rel="manifest" href="../manifest.webmanifest?v=115">
-<link rel="icon" href="../icons/favicon-32.png?v=115" type="image/png" sizes="32x32">
-<link rel="icon" href="../icons/favicon.ico?v=115" sizes="any">
-<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=115">
-<link rel="stylesheet" href="../styles.css?v=115">
-<link rel="stylesheet" href="../datas.css?v=115">
-<link rel="stylesheet" href="../gifs.css?v=115">
-<link rel="stylesheet" href="../sentidos.css?v=115">
-<link rel="stylesheet" href="../chamada.css?v=115">
-<link rel="stylesheet" href="../ia.css?v=115">
-<link rel="stylesheet" href="../liquid-glass.css?v=115">
+<link rel="manifest" href="../manifest.webmanifest?v=116">
+<link rel="icon" href="../icons/favicon-32.png?v=116" type="image/png" sizes="32x32">
+<link rel="icon" href="../icons/favicon.ico?v=116" sizes="any">
+<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png?v=116">
+<link rel="stylesheet" href="../styles.css?v=116">
+<link rel="stylesheet" href="../datas.css?v=116">
+<link rel="stylesheet" href="../gifs.css?v=116">
+<link rel="stylesheet" href="../sentidos.css?v=116">
+<link rel="stylesheet" href="../chamada.css?v=116">
+<link rel="stylesheet" href="../ia.css?v=116">
+<link rel="stylesheet" href="../liquid-glass.css?v=116">
 </head>
 <body class="locked">
 
@@ -87,7 +87,7 @@
       <div class="gate-frame">
         <img class="auth-gate-art" data-art="conta" alt="Girassóis, pintura de Vincent van Gogh" loading="eager" decoding="async">
       </div>
-      <p class="gate-medal" aria-hidden="true"><img src="../icons/icon-192.png?v=115" alt="" width="56" height="56"></p>
+      <p class="gate-medal" aria-hidden="true"><img src="../icons/icon-192.png?v=116" alt="" width="56" height="56"></p>
       <h1 id="gateTitle" class="gate-title">Vitor &amp; Lenara</h1>
       <p class="gate-sub">A galeria só de vocês dois 🌻</p>
     </div>
@@ -138,7 +138,7 @@
         <span aria-hidden="true">·</span>
         <button id="gateTermsBtn" class="gate-legal-btn" type="button" aria-expanded="false" aria-controls="gateLegal">Termos de uso</button>
         <span aria-hidden="true">·</span>
-        <p class="app-version">versão v115</p>
+        <p class="app-version">versão v116</p>
       </footer>
     </div>
   </div>
@@ -166,7 +166,7 @@
 </div>
 
 <header class="topbar glass">
-  <span class="brand-logo"><img src="../icons/icon-192.png?v=115" alt="Vitor e Lenara" width="38" height="38"><span aria-hidden="true">V&amp;L</span></span>
+  <span class="brand-logo"><img src="../icons/icon-192.png?v=116" alt="Vitor e Lenara" width="38" height="38"><span aria-hidden="true">V&amp;L</span></span>
   <span class="local-seal sr-only" id="syncSeal" title="Estado da sincronização"></span>
   <div class="top-actions">
     <button id="notifBtn" class="bell-btn" type="button" aria-label="Notificações">🔔<span id="notifBadge" class="fav-count" hidden>0</span></button>
@@ -228,6 +228,35 @@
     </label>
     <button id="searchClear" class="chip-btn" type="button" hidden>Limpar busca</button>
   </div>
+  <div id="searchFilters" class="vinte-filters" hidden aria-label="Filtros da busca">
+    <div class="vinte-chips" role="group" aria-label="Tipo">
+      <button type="button" data-vf-tipo="" class="vinte-chip active" aria-pressed="true">Tudo</button>
+      <button type="button" data-vf-tipo="foto" class="vinte-chip" aria-pressed="false">Fotos</button>
+      <button type="button" data-vf-tipo="video" class="vinte-chip" aria-pressed="false">Vídeos</button>
+      <button type="button" data-vf-tipo="texto" class="vinte-chip" aria-pressed="false">Textos</button>
+      <button type="button" data-vf-tipo="lugar" class="vinte-chip" aria-pressed="false">Com lugar</button>
+    </div>
+    <div class="vinte-chips" role="group" aria-label="Autor e período">
+      <button type="button" data-vf-autor="" class="vinte-chip active" aria-pressed="true">Os dois</button>
+      <button type="button" data-vf-autor="Vitor" class="vinte-chip" aria-pressed="false">Vitor</button>
+      <button type="button" data-vf-autor="Lenara" class="vinte-chip" aria-pressed="false">Lenara</button>
+      <button type="button" data-vf-fav="1" class="vinte-chip" aria-pressed="false">⭐ Salvos</button>
+      <label class="vinte-periodo">Mês <input id="vfMes" type="month" aria-label="Filtrar por mês"></label>
+      <label class="vinte-periodo">Ordem <select id="vfOrdem" aria-label="Ordenar resultados"><option value="recentes">Mais recentes</option><option value="antigas">Mais antigas</option></select></label>
+      <button type="button" id="vfLimpar" class="vinte-chip">Limpar filtros</button>
+    </div>
+    <p id="searchCount" class="vinte-count" aria-live="polite"></p>
+    <div id="globalResults" class="vinte-global"></div>
+    <button type="button" id="vfAntigas" class="ghost-btn">Carregar memórias mais antigas</button>
+    <p class="vinte-note">A busca procura nos itens já carregados neste aparelho; carregue mais antigas para ampliar.</p>
+  </div>
+  <div id="skeletonFeed" class="vinte-skeleton" hidden aria-busy="true" aria-label="Carregando as memórias de vocês">
+    <p class="sr-only" role="status">Carregando as memórias de vocês…</p>
+    <div class="skel-card"><div class="skel-head"></div><div class="skel-media"></div><div class="skel-line"></div></div>
+    <div class="skel-card"><div class="skel-head"></div><div class="skel-media"></div><div class="skel-line"></div></div>
+    <div class="skel-card"><div class="skel-head"></div><div class="skel-media"></div><div class="skel-line"></div></div>
+  </div>
+  <p id="loadingMore" class="vinte-loading-more" role="status" hidden>Carregando mais memórias…</p>
 
 
   <section id="gallery" aria-live="polite"></section>
@@ -271,6 +300,13 @@
       <button type="button" role="tab" aria-selected="true" data-ptab="grid" class="active">▦ Grade</button>
       <button type="button" role="tab" aria-selected="false" data-ptab="texts">✍️ Textos</button>
       <button type="button" role="tab" aria-selected="false" data-ptab="favs">⭐ Salvos</button><button type="button" role="tab" aria-selected="false" data-ptab="archived" id="ptabArchived" aria-label="Arquivados" hidden>🗄️ Arquivo</button>
+    </div>
+    <div class="vinte-select-bar">
+      <button id="selectModeBtn" class="chip-btn" type="button" aria-pressed="false">Selecionar vários</button>
+      <span id="selectCount" aria-live="polite"></span>
+      <button id="selectFavBtn" class="chip-btn" type="button" hidden>⭐ Salvar</button>
+      <button id="selectArchiveBtn" class="chip-btn" type="button" hidden>🗄️ Arquivar</button>
+      <button id="selectDeleteBtn" class="chip-btn vinte-danger" type="button" hidden>🗑️ Apagar</button>
     </div>
     <div id="profileContent"></div>
   </section>
@@ -384,12 +420,18 @@
     <h3 class="cfg-sec">Quem pode ver seu conteúdo</h3>
     <button class="cfg-row" type="button" data-cfg="privacy" data-search="privacidade conta privado casal"><span class="cfg-ico" aria-hidden="true">🔒</span><span class="cfg-label">Privacidade da conta</span><span class="cfg-value">Só vocês dois</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <div id="cfgPrivacy" class="cfg-expand" hidden><p>🔒 Esta galeria só abre para os e-mails autorizados de Vitor e Lenara. Fotos, textos, stories, chat e localização (quando você adiciona) só vocês dois veem. E-mails ficam escondidos fora das configurações.</p></div>
+    <h3 class="cfg-sec">Sistema completo</h3>
+    <button class="cfg-row" type="button" data-vinte="plano" data-search="plano gratis spark hobby custo"><span class="cfg-ico" aria-hidden="true">🌻</span><span class="cfg-label">Plano do casal<small>grátis, sem cartão</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
+    <button class="cfg-row" type="button" data-vinte="boasvindas" data-search="boas vindas onboarding comecar instalar notificacoes"><span class="cfg-ico" aria-hidden="true">👋</span><span class="cfg-label">Boas-vindas<small>primeiros passos neste aparelho</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
+    <button class="cfg-row" type="button" data-vinte="indicar" data-search="indicar compartilhar galeria stok"><span class="cfg-ico" aria-hidden="true">💌</span><span class="cfg-label">Indicar<small>sem expor vocês dois</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
+    <button class="cfg-row" type="button" data-vinte="atalhos" data-search="atalhos teclado ajuda"><span class="cfg-ico" aria-hidden="true">⌨️</span><span class="cfg-label">Atalhos de teclado</span><span class="cfg-chev" aria-hidden="true">›</span></button>
+    <button class="cfg-row" type="button" id="installAppBtn" hidden data-search="instalar app celular pwa"><span class="cfg-ico" aria-hidden="true">📲</span><span class="cfg-label">Instalar app<small>na tela inicial deste celular</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <h3 class="cfg-sec">Conta</h3>
     <button class="cfg-row" type="button" data-cfg="switch" data-search="trocar conta outro email"><span class="cfg-ico" aria-hidden="true">⇄</span><span class="cfg-label">Trocar de conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row" type="button" data-cfg="update" data-search="atualizar app versao"><span class="cfg-ico" aria-hidden="true">↻</span><span class="cfg-label">Atualizar app</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logout" data-search="sair conta logout"><span class="cfg-ico" aria-hidden="true">🚪</span><span class="cfg-label">Sair da conta</span><span class="cfg-chev" aria-hidden="true">›</span></button>
     <button class="cfg-row cfg-danger" type="button" data-cfg="logoutErase" data-search="sair apagar aparelho limpar dados"><span class="cfg-ico" aria-hidden="true">🧹</span><span class="cfg-label">Sair e apagar deste aparelho<small>remove cópia local, preferências e notificações deste celular</small></span><span class="cfg-chev" aria-hidden="true">›</span></button>
-    <p class="cfg-version">V&amp;L · versão v115 🌻</p>
+    <p class="cfg-version">V&amp;L · versão v116 🌻</p>
   </div>
 </section>
 
@@ -628,7 +670,7 @@
   <button id="lbNext" class="lb-btn lb-next" type="button" aria-label="Mídia seguinte">›</button>
   <div class="lb-actions">
     <button id="lbFav" type="button">⭐ Favoritar</button>
-    <button id="lbShare" type="button">↗ Compartilhar</button>
+    <button id="lbShare" type="button">↗ Copiar link privado</button>
     <button id="lbEdit" type="button">✏️ Editar legenda</button>
     <button id="lbDelete" type="button" class="danger">🗑️ Apagar</button>
   </div>
@@ -651,21 +693,27 @@
   <button id="storyDelete" class="story-delete" type="button">🗑️ Apagar story</button>
 </section>
 
+<section id="vinteSheet" role="dialog" aria-modal="true" class="sheet vinte-sheet" hidden aria-labelledby="vinteTitle">
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <h2 id="vinteTitle">Galeria 🌻</h2>
+  <div id="vinteBody" class="vinte-body"></div>
+  <button id="vinteClose" class="ghost-btn" type="button">Fechar</button>
+</section>
 <div id="snackbar" class="snackbar" role="status" aria-live="polite" hidden></div>
 
-<script src="../vendor/firebase-app-compat.js?v=115" defer></script>
-<script src="../vendor/firebase-auth-compat.js?v=115" defer></script>
-<script src="../vendor/firebase-firestore-compat.js?v=115" defer></script>
-<script src="../firebase-config.js?v=115" defer></script>
-<script src="../firebase-sync.js?v=115" defer></script>
-<script src="../camera-fx.js?v=115" defer></script>
-<script src="../camera.js?v=115" defer></script>
-<script src="../app.js?v=115" defer></script>
-<script src="../datas.js?v=115" defer></script>
-<script src="../gifs.js?v=115" defer></script>
-<script src="../sentidos.js?v=115" defer></script>
-<script src="../chamada.js?v=115" defer></script>
-<script src="../ia.js?v=115" defer></script>
-<script src="../liquid-glass.js?v=115" defer></script>
+<script src="../vendor/firebase-app-compat.js?v=116" defer></script>
+<script src="../vendor/firebase-auth-compat.js?v=116" defer></script>
+<script src="../vendor/firebase-firestore-compat.js?v=116" defer></script>
+<script src="../firebase-config.js?v=116" defer></script>
+<script src="../firebase-sync.js?v=116" defer></script>
+<script src="../camera-fx.js?v=116" defer></script>
+<script src="../camera.js?v=116" defer></script>
+<script src="../app.js?v=116" defer></script>
+<script src="../datas.js?v=116" defer></script>
+<script src="../gifs.js?v=116" defer></script>
+<script src="../sentidos.js?v=116" defer></script>
+<script src="../chamada.js?v=116" defer></script>
+<script src="../ia.js?v=116" defer></script>
+<script src="../liquid-glass.js?v=116" defer></script>
 </body>
 </html>

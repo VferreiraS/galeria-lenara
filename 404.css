@@ -1,0 +1,7 @@
+body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#000;color:#f5f5f4;font:16px/1.5 system-ui,sans-serif;text-align:center;padding:24px;box-sizing:border-box}
+main{display:grid;gap:14px;justify-items:center;max-width:420px}
+.flor{font-size:64px}
+h1{margin:0;font-size:26px}
+p{margin:0;color:#a8a8ad}
+.btn{display:block;width:100%;box-sizing:border-box;padding:14px 22px;border-radius:999px;background:#f2c230;color:#111;font-weight:700;text-decoration:none}
+.btn.ghost{background:#161616;color:#f5f5f4;border:1px solid #333}
