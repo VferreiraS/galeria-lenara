@@ -1,0 +1,169 @@
+/* ============================================================
+   Galeria Lenara v112 — Liquid Glass (.lg)
+   Uso: adicionar a classe "lg" ao elemento. Não muda tamanho,
+   posição no fluxo nem raio (herda o border-radius do elemento).
+   Variáveis: --x/--y (reflexo, via JS), --lg-fg (cor do texto).
+   ============================================================ */
+
+.lg {
+  /* Reflexo segue o ponteiro; sem JS fica centrado */
+  --x: 50%;
+  --y: 50%;
+  --lg-fg: #fff;
+
+  position: relative; /* âncora p/ ::before (alvo 44px) e ::after (reflexo); não altera fluxo/tamanho */
+  isolation: isolate;
+  box-sizing: border-box;
+  color: var(--lg-fg);
+  border: 1px solid rgba(255, 255, 255, .22); /* borda semitransparente */
+  /* Pilha: brilho de topo + tint. Fica atrás do texto. */
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 50%),
+    linear-gradient(135deg, rgba(255, 255, 255, .12), rgba(255, 255, 255, .04));
+  /* Fallback sem backdrop-filter: quase opaco e legível sobre qualquer foto */
+  background-color: rgba(20, 20, 23, .88);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .35),          /* fio de luz no topo */
+    inset 0 -14px 24px -14px rgba(255, 255, 255, .14), /* sombra/luz interna inferior */
+    inset 0 0 0 1px rgba(255, 255, 255, .04),
+    0 8px 32px rgba(0, 0, 0, .35);                    /* externa: só aparece sobre foto */
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 240ms cubic-bezier(.34, 1.56, .64, 1); /* elástico, ≤300ms, só transform */
+}
+
+/* Vidro de verdade onde há suporte (Safari antigo via -webkit-) */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .lg {
+    background-color: rgba(255, 255, 255, .07);
+    -webkit-backdrop-filter: blur(12px) saturate(180%);
+    backdrop-filter: blur(12px) saturate(180%);
+  }
+}
+
+/* Sem backdrop: reforça contorno e opacidade (contraste garantido) */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .lg {
+    background-color: rgba(24, 24, 27, .94);
+    border-color: rgba(255, 255, 255, .3);
+  }
+}
+
+/* --- Reflexo especular que segue --x/--y (só opacity anima) --- */
+.lg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(120px circle at var(--x) var(--y),
+              rgba(255, 255, 255, .18), rgba(255, 255, 255, 0) 60%);
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+}
+@media (hover: hover) and (pointer: fine) {
+  .lg:hover::after { opacity: 1; }
+}
+.lg:focus-visible::after,
+.lg:active::after { opacity: 1; }
+
+/* --- Alvo de toque ≥ 44×44 sem mudar layout nem tamanho visual ---
+   Expande a área clicável invisível só o quanto falta para 44px.
+   Se o elemento já tem ≥44px, o inset é 0 (nada muda). */
+.lg:where(button, a, [role="button"], input, select, textarea, label)::before {
+  content: "";
+  position: absolute;
+  inset: calc(min(0px, (100% - 44px) / 2));
+  border-radius: inherit;
+}
+
+/* --- Pressão elástica: só em interativos, cartão não encolhe --- */
+.lg:where(button, a, [role="button"], input, select, textarea):active {
+  transform: scale(.94);
+}
+
+/* --- Foco visível (teclado) --- */
+.lg:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+.lg:focus:not(:focus-visible) { outline: none; }
+
+/* --- Desabilitado --- */
+.lg:disabled,
+.lg[aria-disabled="true"] {
+  opacity: .45;
+}
+.lg[aria-disabled="true"] { cursor: not-allowed; }
+.lg:disabled:active,
+.lg[aria-disabled="true"]:active { transform: none; }
+
+/* --- Modificadores opt-in (nada muda sem pedir) --- */
+.lg--pill  { border-radius: 999px; }   /* só onde o desenho pede pílula */
+.lg--card  { border-radius: 20px; }    /* só onde o desenho pede cartão */
+.lg--touch { min-width: 44px; min-height: 44px; } /* min-size só onde não quebra o layout */
+.lg--keep-color { color: inherit; }    /* elemento que já tem cor de texto própria */
+.lg--flat::after  { content: none; }   /* onde ::after já é usado pelo app */
+.lg--no-hit::before { content: none; } /* onde ::before já é usado, ou vizinhos colados */
+.lg--no-scale:active { transform: none; } /* onde o elemento já usa transform (ex.: translate(-50%)) */
+
+/* --- Movimento reduzido: sem scale, sem transição, sem reflexo --- */
+@media (prefers-reduced-motion: reduce) {
+  .lg { transition: none; }
+  .lg::after { transition: none; opacity: 0; }
+  .lg:where(button, a, [role="button"], input, select, textarea):active {
+    transform: none;
+  }
+}
+
+/* --- Transparência reduzida: vidro vira sólido legível --- */
+@media (prefers-reduced-transparency: reduce) {
+  .lg {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: #1c1c1f;
+    background-image: none;
+    border-color: rgba(255, 255, 255, .35);
+  }
+  .lg::after { content: none; }
+}
+
+/* --- Alto contraste forçado (Windows) --- */
+@media (forced-colors: active) {
+  .lg {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+  .lg::after { content: none; }
+  .lg:focus-visible { outline-color: Highlight; }
+}
+
+/* --- Integração v112: ganchos do liquid-glass.js --- */
+.lg.is-pressed { transform: scale(.94); }
+.lg.is-pressed::after { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .lg.is-pressed { transform: none; }
+}
+/* Refração SVG: só onde o JS confirmou suporte (nunca Safari/iOS) */
+html.lg-refraction .lg {
+  backdrop-filter: url(#lg-refraction) blur(12px) saturate(180%);
+}
+@media (prefers-reduced-transparency: reduce) {
+  html.lg-refraction .lg { backdrop-filter: none; }
+}
+/* Marca preservada: botões dourados viram vidro dourado, texto escuro */
+.lg.primary-btn, .lg.fab, .lg.gate-enter-btn, .lg.publish-main-btn {
+  background-color: rgba(242, 194, 48, .82);
+  color: #3d2c00;
+  border-color: rgba(255, 255, 255, .45);
+}
+/* Vence os !important do bloco v110 só nos botões com .lg */
+.lg.ig-btn, .lg.chip-btn, .lg.ghost-btn, .lg.gate-email-btn {
+  background-color: rgba(255, 255, 255, .07) !important;
+  border: 1px solid rgba(255, 255, 255, .22) !important;
+}
+.lg-filter-svg { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
+.lg-probe { position: absolute; visibility: hidden; pointer-events: none; backdrop-filter: url(#lg-refraction); }
