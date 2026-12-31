@@ -4033,3 +4033,22 @@ html[data-theme="dark"] .ghost-btn{background:transparent!important;border:1px s
 .poesia-arte img{display:block;width:100%;max-width:100%;height:auto;aspect-ratio:4/3;object-fit:contain;background:#000;transform:none!important;will-change:auto!important}
 .poesia-arte .poesia-credito{margin:0!important;padding:8px 10px;font-size:11.5px!important;line-height:1.45;opacity:1;color:var(--v110-text3,#b8b8b8);background:var(--v110-s1,#0b0b0d);overflow-wrap:anywhere}
 .poesia-arte.sem-img img{display:none}
+
+/* v115: design StoK copiado (tokens --p-* verbatim do ESTOQUE-G v189/v201;
+   acento dourado girassol no lugar do vermelho de marca StoK) */
+:root{--p-bg:#000;--p-s1:#111113;--p-s2:#0f0c0c;--p-s3:#1a1515;--p-line:rgba(255,255,255,.08);--p-line-2:rgba(255,255,255,.14);--p-t1:#fff;--p-t2:#c3c1c1;--p-t3:#a6a5a6;--p-accent:#f2c230;--p-accent-hover:#ffd34d;--p-accent-press:#d9a91f;--p-accent-text:#ffd34d;--p-accent-soft:rgba(242,194,48,.12);--p-r-xs:8px;--p-r-ctl:12px;--p-r-card:18px;--p-r-sheet:28px;--p-r-pill:999px;--p-h-ctl:44px;--p-shadow-pop:0 10px 28px rgba(0,0,0,.38);--p-font:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"Segoe UI",Roboto,sans-serif}
+body{font-family:var(--p-font)!important;background:var(--p-bg)!important;color:var(--p-t1)!important}
+.post-card,.text-card,#poesiaCard,.empty,.datas-card{background:var(--p-s1)!important;border:1px solid var(--p-line)!important;border-radius:var(--p-r-card)!important;box-shadow:var(--p-shadow-pop)!important}
+.sheet,.pm-sheet,.map-sheet{background:var(--p-s1)!important;border-radius:var(--p-r-sheet) var(--p-r-sheet) 0 0!important}
+.choice-card,.search-box,.field input,.field textarea,.field select{background:var(--p-s2)!important;border:1px solid var(--p-line)!important;border-radius:var(--p-r-ctl)!important}
+.field input:focus,.field textarea:focus,.field select:focus{outline:none!important;border-color:var(--p-accent)!important;box-shadow:0 0 0 3px rgba(242,194,48,.22)!important}
+.primary-btn,.publish-main-btn,.gate-enter-btn{background:linear-gradient(180deg,var(--p-accent-hover),var(--p-accent))!important;color:#1a1400!important;border-radius:var(--p-r-pill)!important;font-weight:600!important;min-height:var(--p-h-ctl)}
+.primary-btn:active,.publish-main-btn:active{background:var(--p-accent-press)!important}
+.chip-btn,.type-tab{border-radius:var(--p-r-pill)!important}
+.chip-btn[aria-pressed="true"],.type-tab[aria-selected="true"]{background:var(--p-accent-soft)!important;color:var(--p-accent-text)!important}
+.cfg-row{border-bottom:1px solid var(--p-line)!important}
+.cfg-sec{font-size:12px!important;letter-spacing:.08em;text-transform:uppercase;color:var(--p-t3)!important}
+.chat-msg{border-radius:var(--p-r-card)!important}
+.exact-time,.poesia-credito{color:var(--p-t3)!important;font-variant-numeric:tabular-nums}
+:focus-visible{outline:2px solid var(--p-accent)!important;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
