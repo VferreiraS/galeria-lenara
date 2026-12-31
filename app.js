@@ -1560,6 +1560,45 @@ function poesiaParse(item) {
   return { titulo, texto: blocos.join("\n\n"), acrostico,
     assinatura: "Para Lenara.", credito };
 }
+/* v114: a arte do dia volta a aparecer. O item sincronizado só traz
+   o crédito em texto (a URL foi descartada na pré-publicação v82);
+   mapa fechado crédito -> imagem hospedada no próprio domínio
+   (obras de Van Gogh em domínio público, via Wikimedia Commons).
+   Sem mapa, mantém só o crédito — nunca imagem inventada. */
+const POESIA_ARTES = {
+  "Girassóis": "poesia-girassois.jpg",
+  "A Noite Estrelada": "poesia-a-noite-estrelada.jpg",
+  "Terraço do Café à Noite": "poesia-terraco-do-cafe-a-noite.jpg",
+  "Íris": "poesia-iris.jpg",
+  "Campo de Trigo com Ciprestes": "poesia-campo-de-trigo-com-ciprestes.jpg",
+  "Amendoeira em Flor": "poesia-amendoeira-em-flor.jpg",
+  "Noite Estrelada sobre o Ródano": "poesia-noite-estrelada-sobre-o-rodano.jpg",
+  "A Casa Amarela": "poesia-a-casa-amarela.jpg",
+  "O Café Noturno": "poesia-o-cafe-noturno.jpg",
+  "O Quarto": "poesia-o-quarto.jpg",
+  "A Igreja de Auvers": "poesia-a-igreja-de-auvers.jpg",
+  "Campo de Trigo com Centáureas": "poesia-campo-de-trigo-com-centaureas.jpg",
+  "Vaso com Doze Girassóis": "poesia-vaso-com-doze-girassois.jpg",
+  "Vaso com Três Girassóis": "poesia-vaso-com-tres-girassois.jpg"
+};
+function poesiaArteEl(credito) {
+  const titulo = String(credito || "").split(",")[0].trim();
+  const arquivo = POESIA_ARTES[titulo];
+  if (!arquivo) {
+    const p = document.createElement("p"); p.className = "poesia-credito";
+    p.textContent = "🎨 " + credito; return p;
+  }
+  const fig = document.createElement("figure"); fig.className = "poesia-arte";
+  const img = document.createElement("img");
+  img.src = "../art/" + arquivo;
+  img.alt = titulo + ", pintura de Vincent van Gogh";
+  img.loading = "lazy"; img.decoding = "async";
+  img.addEventListener("error", () => fig.classList.add("sem-img"), { once: true });
+  const cap = document.createElement("figcaption"); cap.className = "poesia-credito";
+  cap.textContent = "🎨 " + credito;
+  fig.append(img, cap);
+  return fig;
+}
 /* Só poesias já sincronizadas e já vencidas (hoje ou antes, em
    Cuiaba): uma poesia futura nunca aparece antes do dia, mesmo se
    um item adiantado chegar ao aparelho. Mais recentes primeiro. */
@@ -1682,8 +1721,8 @@ function renderPoesia() {
   }
   /* A de hoje, se já sincronizou; senão a mais recente anterior,
      com a data dela (nunca fingindo ser a de hoje). O item não
-     traz URL de arte, só o crédito no texto: cartão sem figura,
-     crédito em texto — nenhuma imagem inventada. */
+     traz URL de arte, só o crédito no texto: a figura vem do mapa
+     fechado POESIA_ARTES (v114), hospedada no próprio domínio. */
   const atual = lista[0], p = poesiaParse(atual.item);
   kicker.textContent = previa && atual.data === hoje
     ? "🌻 Prévia de hoje — para Lenara" : "🌻 Para Lenara";
@@ -1694,11 +1733,7 @@ function renderPoesia() {
   card.append(kicker, titulo, meta, texto);
   if (p.acrostico) card.appendChild(acrosticoEl(p.acrostico));
   card.appendChild(assinatura);
-  if (p.credito) {
-    const credito = document.createElement("p"); credito.className = "poesia-credito";
-    credito.textContent = "🎨 " + p.credito;
-    card.appendChild(credito);
-  }
+  if (p.credito) card.appendChild(poesiaArteEl(p.credito));
   /* 29/12 (ordem do Vitor): curtir e comentar também no cartão,
      mesmo sistema dos posts (targetId = id da poesia). */
   card.appendChild(postActions(atual.item, { semFav: true }));
@@ -1720,10 +1755,7 @@ function renderPoesia() {
         art.append(h, d, t);
         art.appendChild(ass);
         if (pa.acrostico) art.appendChild(acrosticoEl(pa.acrostico));
-        if (pa.credito) {
-          const c = document.createElement("p"); c.className = "poesia-credito";
-          c.textContent = "🎨 " + pa.credito; art.appendChild(c);
-        }
+        if (pa.credito) art.appendChild(poesiaArteEl(pa.credito));
         art.appendChild(postActions(antiga.item, { semFav: true }));
         arquivo.appendChild(art);
       });
@@ -1759,11 +1791,7 @@ function poesiaViewCard(item) {
   corpo.append(kicker, titulo, meta, texto);
   if (p.acrostico) corpo.appendChild(acrosticoEl(p.acrostico));
   corpo.appendChild(assinatura);
-  if (p.credito) {
-    const credito = document.createElement("p"); credito.className = "poesia-credito";
-    credito.textContent = "🎨 " + p.credito;
-    corpo.appendChild(credito);
-  }
+  if (p.credito) corpo.appendChild(poesiaArteEl(p.credito));
   card.appendChild(corpo);
   card.appendChild(postActions(item));
   return card;
@@ -7993,7 +8021,7 @@ document.addEventListener("DOMContentLoaded", () => {
       var n=list[0]; lastNotified=n.createdAt||Date.now();
       try{localStorage.setItem("galeria-notif-aparelho",String(lastNotified));}catch(e){}
       var label=(NOTIF_TYPES[n.type]||["🌻","fez algo na galeria"])[1];
-      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=112",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
+      if(navigator.serviceWorker&&navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function(reg){ reg.showNotification("Vitor & Lenara 🌻",{body:n.author+" "+label,icon:"../icons/icon-192.png?v=114",tag:"galeria-"+n.id,data:{url:"./app/"}}); }).catch(function(){});
     }catch(e){}
   },12000);
 })();
