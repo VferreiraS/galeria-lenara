@@ -19,9 +19,11 @@
  * toque sonoro original via Web Audio + vibração ao receber.
  * Listener de chamadas recebidas SÓ depois de login autorizado
  * (GaleriaSync.userEmail() + coupleRole() nos dois e-mails do casal).
- * Se as regras publicadas no console ainda não tiverem `chamadas`,
- * permission-denied vira aviso claro na tela ("falta ativar as regras
- * da chamada no Firebase") — nunca silêncio nem sucesso fingido.
+ * v117: permission-denied NÃO é mais lido como "regras não ativadas"
+ * (a regra enxuta publicada já tem `chamadas`; a recusa pode ser
+ * cláusula de payload/clock/App Check). A tela diz a verdade simples
+ * ("não conseguiu falar com a nuvem"), tenta de novo uma vez e nunca
+ * pede para o casal colar regra no console.
  * ZERO innerHTML, sem inline style (CSP forte), alvos ≥44px, dois
  * temas, prefers-reduced-motion = quadro parado.
  * API: window.GaleriaChamada = { ligar, encerrar, estado, destruir }.
@@ -40,11 +42,11 @@
   const TIMEOUT_CONECTANDO_MS = 30000;
   const MAX_RESTARTS = 3;
   const MSG_REGRAS_VITOR =
-    "A chamada ainda não foi ativada: falta ativar as regras da chamada no Firebase. " +
-    "Cole o bloco de chamadas nas regras do Firestore (console) e publique.";
+    "A ligação não conseguiu falar com a nuvem agora 🌻 " +
+    "Tenta de novo em instantes. Se repetir, avisa o JÚNIOR — não precisa mexer em nada.";
   const MSG_REGRAS_LENARA =
-    "Amor, a ligação ainda está sendo ativada 🌻 " +
-    "Avisa o Vitor que apareceu esta tela, tá? Não é erro seu.";
+    "Amor, a ligação não conseguiu falar com a nuvem agora 🌻 " +
+    "Tenta de novo em instantes e avisa o Vitor se repetir, tá? Não é erro seu.";
   function msgRegras() {
     const id = identidade();
     return id && id.meuNome === "Lenara" ? MSG_REGRAS_LENARA : MSG_REGRAS_VITOR;
@@ -341,7 +343,7 @@
   const aviso = el("div", "chamada-aviso");
   aviso.hidden = true;
   aviso.setAttribute("role", "alert");
-  const avisoTexto = el("span", "chamada-aviso-texto", "Chamada ainda não ativada 🌻");
+  const avisoTexto = el("span", "chamada-aviso-texto", "Ligação sem falar com a nuvem agora 🌻");
   const avisoFechar = el("button", "chamada-aviso-fechar", "✕");
   avisoFechar.type = "button";
   avisoFechar.setAttribute("aria-label", "Fechar o aviso da chamada");
@@ -456,6 +458,31 @@
   function ehPermissaoNegada(e) {
     const codigo = (e && e.code) || "";
     return codigo === "permission-denied" || /permission-denied|insufficient permissions/i.test(String((e && e.message) || ""));
+  }
+  /* v117: candidato só com campos válidos (sem nulls): a regra antiga
+     recusava candidato fora do molde e a falha era silenciosa. */
+  function montarCandidato(meuEmail, c) {
+    if (!c || typeof c.candidate !== "string" || !c.candidate) return null;
+    const cand = { de: meuEmail, candidate: c.candidate, criadaEm: Date.now() };
+    if (typeof c.sdpMid === "string" && c.sdpMid) cand.sdpMid = c.sdpMid;
+    if (Number.isInteger(c.sdpMLineIndex) && c.sdpMLineIndex >= 0) {
+      cand.sdpMLineIndex = c.sdpMLineIndex;
+    }
+    if (typeof c.usernameFragment === "string" && c.usernameFragment) {
+      cand.usernameFragment = c.usernameFragment;
+    }
+    return cand;
+  }
+  /* v117: permission-denied transitório (propagação de regra/token)
+     ganha UMA segunda tentativa antes de virar erro na tela. */
+  async function comRetryPermissao(fn) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (!ehPermissaoNegada(e)) throw e;
+      await new Promise(function (r) { setTimeout(r, 800); });
+      return fn();
+    }
   }
   function marcarRegrasPendentes() {
     regrasPendentes = true;
@@ -736,14 +763,8 @@
     conexao.onicecandidate = function (ev) {
       if (!ev.candidate || minhaSessao !== sessao) return;
       const c = ev.candidate;
-      const cand = {
-        de: id.meuEmail,
-        candidate: c.candidate,
-        sdpMid: c.sdpMid != null ? c.sdpMid : null,
-        sdpMLineIndex: c.sdpMLineIndex != null ? c.sdpMLineIndex : null,
-        usernameFragment: c.usernameFragment != null ? c.usernameFragment : null,
-        criadaEm: Date.now()
-      };
+      const cand = montarCandidato(id.meuEmail, c);
+      if (!cand) return;
       if (!chamada) { candidatosLocaisFila.push(cand); return; }
       t.adicionarCandidato(chamada.id, cand)
         .catch(function () { /* candidato perdido: os próximos seguem */ });
@@ -1076,14 +1097,15 @@
       const oferta = await pc.createOffer();
       await pc.setLocalDescription(oferta);
       if (minhaSessao !== sessao) return false;
-      const agora = Date.now();
-      const callId = await t.criar({
-        de: id.meuEmail,
-        para: id.outroEmail,
-        estado: "chamando",
-        criadaEm: agora,
-        atualizadaEm: agora,
-        offer: { type: oferta.type, sdp: oferta.sdp }
+      const callId = await comRetryPermissao(function () {
+        return t.criar({
+          de: id.meuEmail,
+          para: id.outroEmail,
+          estado: "chamando",
+          criadaEm: Date.now(),
+          atualizadaEm: Date.now(),
+          offer: { type: oferta.type, sdp: oferta.sdp }
+        });
       });
       if (minhaSessao !== sessao) { apagarDocDepois(t, callId, 0); return false; }
       chamada = { id: callId, direcao: "saida" };
@@ -1286,10 +1308,12 @@
       const resposta = await pc.createAnswer();
       await pc.setLocalDescription(resposta);
       if (minhaSessao !== sessao) return false;
-      await t.atualizar(callId, {
-        estado: "aceita",
-        answer: { type: resposta.type, sdp: resposta.sdp },
-        atualizadaEm: Date.now()
+      await comRetryPermissao(function () {
+        return t.atualizar(callId, {
+          estado: "aceita",
+          answer: { type: resposta.type, sdp: resposta.sdp },
+          atualizadaEm: Date.now()
+        });
       });
       const unsub = t.ouvirChamada(callId, function (doc) {
         if (minhaSessao !== sessao) return;
@@ -1492,6 +1516,7 @@
     injetarMidia: function (fn) { midiaTeste = typeof fn === "function" ? fn : null; },
     simularRecebida: function (doc) { aoReceberDoc(doc); },
     obterIceServers: obterIceServers,
+    montarCandidato: montarCandidato,
     atender: atender,
     recusar: recusar
   };
